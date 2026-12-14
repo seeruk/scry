@@ -12,8 +12,10 @@ import net.minecraft.world.level.block.state.BlockState;
  * @param state The block's state, with the defaults for any properties that say what's hidden.
  * @param sides The sides that can be seen, as a bit for each, in the order of {@link Direction}.
  *     There's also {@link #INSIDE}, if the block can be seen into or around.
+ * @param waterSides Which of those sides show water that the block is in, e.g. a waterlogged
+ *     fence's. Water itself has none, as its {@code sides} already say so.
  */
-public record VisibleBlock(int x, int y, int z, BlockState state, int sides) {
+public record VisibleBlock(int x, int y, int z, BlockState state, int sides, int waterSides) {
     /** The bit for the inside of a block. */
     public static final int INSIDE = 1 << 6;
 }

@@ -83,9 +83,10 @@ properties has one state, with an empty name:
 }
 ```
 
-The water in a waterlogged block isn't part of its look, and has to be drawn as well. Some blocks
-always have water in them, but no `waterlogged` property to say so: `kelp`, `kelp_plant`,
-`seagrass`, `tall_seagrass`, and `bubble_column`.
+The water in a waterlogged block isn't part of its look, so it has to be drawn as well, on the sides
+that [its chunk gives](chunk-format.md#water-in-blocks). Some blocks always have water in them, but
+they have no `waterlogged` property that says so: `kelp`, `kelp_plant`, `seagrass`, `tall_seagrass`,
+and `bubble_column`.
 
 ### Looks
 

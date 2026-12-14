@@ -41,26 +41,34 @@ public class ChunkMessageTest {
     @Test
     void writesTheFormatInTheDocs() throws IOException {
         final var stone = Blocks.STONE.defaultBlockState();
+        final var seagrass = Blocks.SEAGRASS.defaultBlockState();
         final var chunk = new VisibleChunk(
             new ChunkPos(-1, 70),
-            List.of(new VisibleBlock(1, -64, 0, stone, 2), new VisibleBlock(3, -63, 1, stone, 2)),
-            new byte[]{(byte) 0xF0, (byte) 0xE4},
+            List.of(
+                new VisibleBlock(1, -64, 0, stone, 2, 0),
+                new VisibleBlock(3, -63, 1, stone, 2, 0),
+                new VisibleBlock(3, -62, 1, seagrass, 66, 2)
+            ),
+            new byte[]{(byte) 0xF0, (byte) 0xE4, (byte) 0xF0},
             Collections.nCopies(256, "minecraft:plains")
         );
 
         final var expected = new ByteArrayOutputStream();
         // Format 1, and -64
         expected.writeBytes(new byte[]{1, 127});
-        expected.writeBytes(new byte[]{1, 15});
+        expected.writeBytes(new byte[]{2, 15});
         expected.writeBytes("minecraft:stone".getBytes());
+        expected.write(18);
+        expected.writeBytes("minecraft:seagrass".getBytes());
         expected.writeBytes(new byte[]{1, 16});
         expected.writeBytes("minecraft:plains".getBytes());
         // One chunk, at -1 and 70, with the first biome in each column
         expected.writeBytes(new byte[]{1, 1, (byte) 0x8C, 1});
         expected.writeBytes(new byte[256]);
-        // Two blocks, at 1 and 275, which are both the first state, with their tops visible
-        expected.writeBytes(new byte[]{2, 1, (byte) 0x92, 2, 0, 0, 2, 2});
-        expected.writeBytes(new byte[]{(byte) 0xF0, (byte) 0xE4});
+        // Three blocks, at 1, 275, and 531. The first two are the first state, and the last is the
+        // second, with their tops visible. The last one's inside is too, and its top shows water.
+        expected.writeBytes(new byte[]{3, 1, (byte) 0x92, 2, (byte) 0x80, 2, 0, 0, 1, 2, 2, (byte) 0xC2, 2});
+        expected.writeBytes(new byte[]{(byte) 0xF0, (byte) 0xE4, (byte) 0xF0});
 
         assertArrayEquals(expected.toByteArray(), unzip(ChunkMessage.write(List.of(chunk), -64)));
     }

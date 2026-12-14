@@ -128,7 +128,16 @@ func (w *writer) chunk(chunk Chunk, minY int) {
 		w.number(w.states.index(block.State))
 	}
 	for _, block := range chunk.Blocks {
-		w.chunks = append(w.chunks, byte(block.Sides))
+		sides := block.Sides
+		if block.WaterSides != 0 {
+			sides |= showsWater
+		}
+		w.chunks = append(w.chunks, byte(sides))
+	}
+	for _, block := range chunk.Blocks {
+		if block.WaterSides != 0 {
+			w.chunks = append(w.chunks, byte(block.WaterSides))
+		}
 	}
 	w.chunks = append(w.chunks, chunk.Light...)
 }

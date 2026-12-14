@@ -7,10 +7,12 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.JukeboxBlock;
+import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.NoteBlock;
 import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.Half;
 import net.minecraft.world.level.block.state.properties.NoteBlockInstrument;
 import net.minecraft.world.level.block.state.properties.SlabType;
@@ -138,13 +140,65 @@ public class ChunkSightTest {
 
     @Test
     void leavesOutWaterInsideWater() {
-        final var grids = new Grids().fill(-16, 1, -16, 31, 10, 31, Blocks.WATER);
+        final var visible = sea().visible();
 
-        final var visible = grids.visible();
         // The bottom layer's lower side is the bottom of the world, which can't be seen
         assertEquals(16 * 16, visible.stream().filter(block -> block.y() == 10).count());
         assertEquals(16 * 16, visible.stream().filter(block -> block.y() == 1).count());
         assertEquals(2 * 16 * 16, visible.size());
+    }
+
+    @Test
+    void leavesOutWaterThatOnlyTouchesOtherWater() {
+        final var fence = Blocks.OAK_FENCE.defaultBlockState().setValue(BlockStateProperties.WATERLOGGED, true);
+        final var flowing = Blocks.WATER.defaultBlockState().setValue(LiquidBlock.LEVEL, 3);
+        for (final var wet : List.of(Blocks.SEAGRASS.defaultBlockState(), fence, flowing)) {
+            final var visible = sea().set(6, 5, 6, wet).visible();
+
+            assertEquals(2 * 16 * 16, of(visible, Blocks.WATER).size(), () -> "Water sent around " + wet);
+        }
+    }
+
+    @Test
+    void showsNoWaterOnBlocksDeepInWater() {
+        final var seagrass = of(sea().set(6, 5, 6, Blocks.SEAGRASS).visible(), Blocks.SEAGRASS).getFirst();
+
+        assertEquals(EVERY_SIDE | VisibleBlock.INSIDE, seagrass.sides());
+        assertEquals(0, seagrass.waterSides());
+    }
+
+    @Test
+    void showsWaterOnBlocksAtTheSurface() {
+        final var seagrass = of(sea().set(6, 10, 6, Blocks.SEAGRASS).visible(), Blocks.SEAGRASS).getFirst();
+
+        assertEquals(sides(Direction.UP), seagrass.waterSides());
+    }
+
+    @Test
+    void showsNoWaterOnSidesThatItsBlockCovers() {
+        final var slab = Blocks.OAK_SLAB.defaultBlockState().setValue(BlockStateProperties.WATERLOGGED, true);
+        final var visible = new Grids().set(4, 10, 4, slab).visible().getFirst();
+
+        assertEquals(EVERY_SIDE, visible.sides() & EVERY_SIDE);
+        assertEquals(EVERY_SIDE & ~sides(Direction.DOWN), visible.waterSides());
+    }
+
+    @Test
+    void showsWaterOnBlocksWithNoLookOfTheirOwn() {
+        final var barrier = Blocks.BARRIER.defaultBlockState().setValue(BlockStateProperties.WATERLOGGED, true);
+        for (final var wet : List.of(Blocks.BUBBLE_COLUMN.defaultBlockState(), barrier)) {
+            final var visible = new Grids().set(4, 10, 4, wet).visible().getFirst();
+
+            assertEquals(EVERY_SIDE, visible.waterSides(), () -> "No water shown on " + wet);
+        }
+    }
+
+    @Test
+    void givesWaterItselfNoWaterSides() {
+        final var visible = new Grids().set(4, 10, 4, Blocks.WATER).visible().getFirst();
+
+        assertEquals(EVERY_SIDE | VisibleBlock.INSIDE, visible.sides());
+        assertEquals(0, visible.waterSides());
     }
 
     @Test
@@ -182,7 +236,7 @@ public class ChunkSightTest {
     void listsLightFromTheBottomUpThenNorthToSouthThenWestToEast() {
         final var grid = new Grids().set(0, 10, 4, Blocks.STONE).set(2, 10, 4, Blocks.GLOWSTONE).lit();
 
-        final var stone = List.of(new VisibleBlock(0, 10, 4, Blocks.STONE.defaultBlockState(), EVERY_SIDE));
+        final var stone = List.of(new VisibleBlock(0, 10, 4, Blocks.STONE.defaultBlockState(), EVERY_SIDE, 0));
         final var daylight = 15 << 4;
         assertArrayEquals(
             new byte[]{
@@ -196,6 +250,11 @@ public class ChunkSightTest {
             },
             ChunkSight.light(grid, Grids.CHUNK, stone)
         );
+    }
+
+    // Every visible side of its water is at its top or bottom
+    private static Grids sea() {
+        return new Grids().fill(-16, 1, -16, 31, 10, 31, Blocks.WATER);
     }
 
     private static Grids ground() {

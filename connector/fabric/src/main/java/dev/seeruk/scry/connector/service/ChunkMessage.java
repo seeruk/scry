@@ -25,6 +25,8 @@ public final class ChunkMessage {
     static final int FORMAT = 1;
 
     private static final int LAYER = 16 * 16;
+    // The bit in a block's sides that says it has some that show water
+    private static final int SHOWS_WATER = 1 << 7;
 
     private final ByteArrayOutputStream chunks = new ByteArrayOutputStream();
     private final Map<BlockState, Integer> states = new LinkedHashMap<>();
@@ -90,7 +92,12 @@ public final class ChunkMessage {
             writeNumber(chunks, index);
         }
         for (final var block : chunk.blocks()) {
-            chunks.write(block.sides());
+            chunks.write(block.waterSides() == 0 ? block.sides() : block.sides() | SHOWS_WATER);
+        }
+        for (final var block : chunk.blocks()) {
+            if (block.waterSides() != 0) {
+                chunks.write(block.waterSides());
+            }
         }
         chunks.writeBytes(chunk.light());
     }

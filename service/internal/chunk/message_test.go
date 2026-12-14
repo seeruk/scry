@@ -20,19 +20,21 @@ var (
 		Blocks: []Block{
 			{X: 1, Y: -64, Z: 0, State: "minecraft:stone", Sides: Up},
 			{X: 3, Y: -63, Z: 1, State: "minecraft:stone", Sides: Up},
+			{X: 3, Y: -62, Z: 1, State: "minecraft:seagrass", Sides: Up | Inside, WaterSides: Up},
 		},
-		Light: []byte{0xF0, 0xE4},
+		Light: []byte{0xF0, 0xE4, 0xF0},
 	}
 	plainsBytes = slices.Concat(
 		// Version 1, and -64
 		[]byte{1, 127},
-		[]byte{1, 15}, []byte("minecraft:stone"),
+		[]byte{2, 15}, []byte("minecraft:stone"), []byte{18}, []byte("minecraft:seagrass"),
 		[]byte{1, 16}, []byte("minecraft:plains"),
 		// One chunk, at -1 and 70, with the first biome in each column
 		[]byte{1, 1, 0x8C, 1}, make([]byte, 256),
-		// Two blocks, at 1 and 275, which are both the first state, with their tops visible
-		[]byte{2, 1, 0x92, 2, 0, 0, 2, 2},
-		[]byte{0xF0, 0xE4},
+		// Three blocks, at 1, 275, and 531. The first two are the first state, and the last is the
+		// second, with their tops visible. The last one's inside is too, and its top shows water.
+		[]byte{3, 1, 0x92, 2, 0x80, 2, 0, 0, 1, 2, 2, 0xC2, 2},
+		[]byte{0xF0, 0xE4, 0xF0},
 	)
 )
 
@@ -108,16 +110,21 @@ func TestUnmarshal(t *testing.T) {
 	t.Run("should return an error for a damaged message", func(t *testing.T) {
 		// Where the first biome, and the first block's parts, are in plainsBytes
 		const (
-			biome    = 41
+			biome    = 60
 			position = biome + 257
-			state    = position + 3
-			sides    = state + 2
+			state    = position + 5
+			water    = state + 6
 		)
 		tests := map[string]func(data []byte) []byte{
 			"not zipped":         func([]byte) []byte { return nil },
 			"biome out of range": func(data []byte) []byte { data[biome] = 1; return data },
-			"state out of range": func(data []byte) []byte { data[state] = 1; return data },
-			"unknown side":       func(data []byte) []byte { data[sides] = 0x80; return data },
+			"state out of range": func(data []byte) []byte { data[state] = 2; return data },
+			"no water":           func(data []byte) []byte { data[water] = 0; return data },
+			"water on a hidden side": func(data []byte) []byte {
+				data[water] = byte(Up | Down)
+				return data
+			},
+			"water on an inside": func(data []byte) []byte { data[water] = byte(Inside); return data },
 			"world too low": func(data []byte) []byte {
 				// -2049
 				return slices.Replace(data, 1, 2, 0x81, 0x20)

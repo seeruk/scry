@@ -150,10 +150,18 @@ final class BlockPalette {
     }
 
     /**
-     * Whether a side isn't drawn when it's next to the same state, e.g. on glass or water.
+     * Whether a side isn't drawn when it's next to the same state, e.g. on glass.
      */
     boolean joins(char number, int side) {
         return (joinedSides[number] >> side & 1) != 0;
+    }
+
+    /**
+     * Whether two blocks have the same fluid in them, e.g. water and seagrass.
+     */
+    boolean shareFluid(char a, char b) {
+        final var fluid = state(a).getFluidState();
+        return !fluid.isEmpty() && state(b).getFluidState().is(fluid.getType());
     }
 
     /**

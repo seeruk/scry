@@ -26,6 +26,9 @@ type Block struct {
 	// State is the block's ID and properties, e.g. "minecraft:oak_log[axis=y]".
 	State string
 	Sides Sides
+	// WaterSides is which of Sides show water that the block is in, e.g. a waterlogged fence's.
+	// Water itself has none, as its Sides already say so.
+	WaterSides Sides
 }
 
 // Sides has a bit for each of a block's sides that can be seen, and one for its inside.
@@ -43,6 +46,8 @@ const (
 	Inside
 
 	allSides = 1<<iota - 1
+	// showsWater is the bit that the format sets on blocks with any WaterSides
+	showsWater = allSides + 1
 )
 
 const (

@@ -68,18 +68,36 @@ func (r *reader) chunk(minY int, states, biomes []string) Chunk {
 	for i := range chunk.Blocks {
 		chunk.Blocks[i].State = r.nameIn(states)
 	}
-	for i, sides := range r.bytes(len(chunk.Blocks)) {
-		if sides > allSides {
-			r.fail("unknown side")
-		}
-		chunk.Blocks[i].Sides = Sides(sides)
-	}
+	r.sides(chunk.Blocks)
 
 	if r.err != nil {
 		return Chunk{}
 	}
 	chunk.Light = r.bytes(spacesFaced(chunk.Blocks))
 	return chunk
+}
+
+// sides reads each block's sides into it, including which of them show water.
+func (r *reader) sides(blocks []Block) {
+	for i, sides := range r.bytes(len(blocks)) {
+		blocks[i].Sides = Sides(sides & allSides)
+		if sides&showsWater != 0 {
+			blocks[i].WaterSides = r.waterSides(blocks[i].Sides)
+		}
+	}
+}
+
+func (r *reader) waterSides(visible Sides) Sides {
+	read := r.bytes(1)
+	if r.err != nil {
+		return 0
+	}
+
+	water := Sides(read[0])
+	if water == 0 || water&^(visible&^Inside) != 0 {
+		r.fail("no water, or water on a side that can't be seen")
+	}
+	return water
 }
 
 func (r *reader) names() []string {

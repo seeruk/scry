@@ -55,8 +55,8 @@ which depends on the block under it.
 ## Chunks
 
 Everything in a chunk goes from the bottom layer up, then from north to south, then from west to
-east. It has the same number of blocks, states, and sides, so each block has the one in the same
-place in each list:
+east. It has the same number of blocks, states, and visible sides, so each block has the one in the
+same place in each list:
 
 | What | Written as |
 | --- | --- |
@@ -66,6 +66,7 @@ place in each list:
 | Where each block is | Numbers, which are how far each is from the last |
 | Each block's state | Numbers, which are indexes in the message's states |
 | Each block's visible sides | A byte each |
+| Which of those sides show water, for each block that has some | A byte each |
 | The light in each space that those sides face | A byte each |
 
 Indexes start from 0. A chunk with no visible blocks is still sent, as it's been explored.
@@ -86,7 +87,20 @@ doesn't have it if only its top can be seen, for example.
 
 A side isn't there if daylight doesn't reach the space it faces, or if the block in that space
 covers it, as a slab or carpet does to the top of the block below. It's also left out between two
-blocks with the same state, if the game doesn't draw it there, e.g. inside water.
+blocks with the same state if the game doesn't draw it there (e.g. between two blocks of glass), and
+between water or lava and any block with the same fluid in it.
+
+### Water in blocks
+
+A block can have water in it as well as its own look, e.g. a waterlogged fence, or seagrass. If its
+water can be seen, the highest bit of its sides is set, and it has a byte in the next list. That has
+a bit for each of its visible sides that show water, in the same order, so it's never 0, and never
+has the seventh bit.
+
+Water isn't shown against other water, or on a side that the block covers itself, e.g. the bottom of
+a bottom slab. That means a fence deep underwater shows none, and is drawn as if it were dry.
+
+`minecraft:water` itself never has a byte in this list, as all of its visible sides show water.
 
 ### Light
 

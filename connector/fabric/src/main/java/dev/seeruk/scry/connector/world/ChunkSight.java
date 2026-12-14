@@ -1,10 +1,12 @@
 package dev.seeruk.scry.connector.world;
 
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.NoteBlockInstrument;
+import net.minecraft.world.level.material.Fluids;
 
 import java.util.ArrayList;
 import java.util.BitSet;
@@ -55,8 +57,38 @@ final class ChunkSight {
                 continue;
             }
             final var next = grid.blocks()[i + BlockGrid.step(side)];
-            final var joined = next == block && palette.joins(block, side);
-            if (!joined && !palette.covers(next, opposite(side))) {
+            if (!isJoined(palette, block, next, side) && !palette.covers(next, opposite(side))) {
+                sides |= 1 << side;
+            }
+        }
+        return sides;
+    }
+
+    // Whether a side isn't drawn because of what's in the block next to it, e.g. inside water
+    private static boolean isJoined(BlockPalette palette, char block, char next, int side) {
+        if (isOnlyFluid(palette.state(block))) {
+            return palette.shareFluid(block, next);
+        }
+        return next == block && palette.joins(block, side);
+    }
+
+    // Which of a block's visible sides show the water that it's in, e.g. a waterlogged fence's. As
+    // in the game, that's any that aren't against more water, or covered by the block itself.
+    private static int waterSides(BlockGrid grid, int i, int visibleSides) {
+        final var palette = grid.palette();
+        final var block = grid.blocks()[i];
+        final var state = palette.state(block);
+        if (state.is(Blocks.WATER) || !state.getFluidState().is(Fluids.WATER)) {
+            return 0;
+        }
+
+        var sides = 0;
+        for (var side = 0; side < SIDES; side++) {
+            if ((visibleSides >> side & 1) == 0) {
+                continue;
+            }
+            final var next = grid.blocks()[i + BlockGrid.step(side)];
+            if (!palette.shareFluid(block, next) && !palette.covers(block, side)) {
                 sides |= 1 << side;
             }
         }
@@ -92,18 +124,26 @@ final class ChunkSight {
         return side ^ 1;
     }
 
-    // Barriers, light blocks, and structure voids. Fluids and some blocks like end portals look
-    // invisible too, but the game draws those in other ways.
+    // Barriers, light blocks, and structure voids
     private static boolean isNeverDrawn(BlockState state) {
-        return state.getRenderShape() == RenderShape.INVISIBLE
-            && state.getFluidState().isEmpty()
-            && !state.hasBlockEntity();
+        return hasNoLook(state) && state.getFluidState().isEmpty();
+    }
+
+    // Water, lava, and bubble columns, along with waterlogged barriers and light blocks
+    private static boolean isOnlyFluid(BlockState state) {
+        return hasNoLook(state) && !state.getFluidState().isEmpty();
+    }
+
+    // Some blocks like end portals look invisible too, but the game draws those in other ways
+    private static boolean hasNoLook(BlockState state) {
+        return state.getRenderShape() == RenderShape.INVISIBLE && !state.hasBlockEntity();
     }
 
     private static VisibleBlock block(BlockGrid grid, int i, int x, int y, int z, int visibleSides) {
         final var state = grid.palette().state(grid.blocks()[i]);
         final var sides = isInsideVisible(grid, i, visibleSides) ? visibleSides | VisibleBlock.INSIDE : visibleSides;
-        return new VisibleBlock(x, grid.minY() + y, z, withoutSecrets(state), sides);
+        final var waterSides = waterSides(grid, i, visibleSides);
+        return new VisibleBlock(x, grid.minY() + y, z, withoutSecrets(state), sides, waterSides);
     }
 
     // Some states say more than can be seen. A note block's instrument depends on the block under
