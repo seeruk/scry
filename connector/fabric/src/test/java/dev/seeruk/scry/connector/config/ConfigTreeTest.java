@@ -26,18 +26,10 @@ public class ConfigTreeTest {
     }
 
     @Test
-    void findsUnknownKeys() {
-        assertEquals(
-            List.of("naem", "section.c"),
-            ConfigTree.unknownKeys(DEFAULTS, ConfigTree.parse("test", "naem: x\nsection:\n  c: 3\n"))
-        );
-    }
+    void findsUnknownSettingsWithoutTheirNames() {
+        final var settings = ConfigTree.parse("test", "secret: x\nsection: {b: 3, secret: x, key:secret}\n");
 
-    @Test
-    void leavesOutUnknownKeysThatAreNotNames() {
-        final var settings = ConfigTree.parse("test", "section: {b: 'x', key:secret}\n");
-
-        assertEquals(List.of("section.?"), ConfigTree.unknownKeys(DEFAULTS, settings));
+        assertEquals(List.of("?", "section.?", "section.?"), ConfigTree.unknownSettings(DEFAULTS, settings));
     }
 
     @Test

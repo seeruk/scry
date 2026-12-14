@@ -70,28 +70,25 @@ final class ConfigTree {
     }
 
     /**
-     * Lists every setting in {@code overrides} that's not in {@code defaults}, as dotted paths
-     * (e.g. {@code service.address}).
+     * Lists every setting in {@code overrides} that's not in {@code defaults}, as dotted paths that
+     * end in {@code ?} (e.g. {@code service.?}). Their names are left out, as one could be a secret
+     * that's been put in the wrong place (e.g. {@code key:secret}).
      */
-    static List<String> unknownKeys(Map<?, ?> defaults, Map<?, ?> overrides) {
+    static List<String> unknownSettings(Map<?, ?> defaults, Map<?, ?> overrides) {
         final var unknown = new ArrayList<String>();
-        collectUnknownKeys("", defaults, overrides, unknown);
+        collectUnknownSettings("", defaults, overrides, unknown);
         return unknown;
     }
 
-    private static void collectUnknownKeys(String path, Map<?, ?> defaults, Map<?, ?> overrides, List<String> unknown) {
+    private static void collectUnknownSettings(
+        String path, Map<?, ?> defaults, Map<?, ?> overrides, List<String> unknown
+    ) {
         overrides.forEach((key, value) -> {
             if (!defaults.containsKey(key)) {
-                unknown.add(path + nameOf(key));
+                unknown.add(path + "?");
             } else if (defaults.get(key) instanceof Map<?, ?> defaultSection && value instanceof Map<?, ?> section) {
-                collectUnknownKeys(path + key + ".", defaultSection, section, unknown);
+                collectUnknownSettings(path + key + ".", defaultSection, section, unknown);
             }
         });
-    }
-
-    // Leaves out anything that isn't a name, as it can have a secret in it, e.g. `key:secret`
-    private static String nameOf(Object key) {
-        final var name = String.valueOf(key);
-        return name.matches("\\w+") ? name : "?";
     }
 }

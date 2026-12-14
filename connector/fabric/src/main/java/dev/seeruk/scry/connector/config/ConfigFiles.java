@@ -37,8 +37,8 @@ public final class ConfigFiles {
 
         final var defaultTree = ConfigTree.parse(DEFAULTS, defaults);
         final var settings = Files.exists(settingsFile) ? ConfigTree.parse(SETTINGS, read(settingsFile)) : Map.of();
-        for (final var key : ConfigTree.unknownKeys(defaultTree, settings)) {
-            LOGGER.warn("Unknown setting '{}' in {} (a typo, or no longer used?)", key, settingsFile);
+        for (final var setting : ConfigTree.unknownSettings(defaultTree, settings)) {
+            LOGGER.warn("Unknown setting at '{}' in {} (a typo, or no longer used?)", setting, settingsFile);
         }
 
         return ConnectorConfig.CODEC.parse(JavaOps.INSTANCE, ConfigTree.merge(defaultTree, settings))
