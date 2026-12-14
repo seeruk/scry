@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/seeruk/scry/service/internal/chunk"
+	"github.com/seeruk/scry/service/internal/storage"
 	"github.com/shoenig/test/must"
 )
 
@@ -134,10 +135,9 @@ func openStore(t *testing.T) (*Store, string) {
 	t.Helper()
 
 	folder := t.TempDir()
-	store, err := OpenStore(folder)
+	opened, err := storage.OpenFolder(folder)
 	must.NoError(t, err)
-	t.Cleanup(func() { _ = store.root.Close() })
-	return store, folder
+	return NewStore(opened), folder
 }
 
 func readTile(t *testing.T, folder, file string) chunk.Message {

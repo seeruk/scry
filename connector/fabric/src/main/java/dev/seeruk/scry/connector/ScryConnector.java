@@ -4,6 +4,7 @@ import com.mojang.brigadier.CommandDispatcher;
 import dev.seeruk.scry.connector.config.ConfigFiles;
 import dev.seeruk.scry.connector.config.ConnectorConfig;
 import dev.seeruk.scry.connector.imports.Importer;
+import dev.seeruk.scry.connector.looks.LooksSender;
 import dev.seeruk.scry.connector.service.ServiceClient;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
@@ -28,6 +29,7 @@ public final class ScryConnector implements ModInitializer {
     // There's only a server, and something to connect to, some of the time
     private Optional<ServiceClient> service = Optional.empty();
     private Optional<Importer> importer = Optional.empty();
+    private Optional<LooksSender> looks = Optional.empty();
 
     @Override
     public void onInitialize() {
@@ -48,11 +50,17 @@ public final class ScryConnector implements ModInitializer {
         service = Optional.of(client);
         importer = Optional.of(new Importer(server, client, config.imports()));
         importer.get().start();
+        looks = Optional.of(new LooksSender(
+            server.registryAccess(), client, config.assetPack(), FabricLoader.getInstance().getGameDir()
+        ));
+        looks.get().start();
     }
 
     private void disconnect() {
+        looks.ifPresent(LooksSender::stop);
         importer.ifPresent(Importer::stop);
         service.ifPresent(ServiceClient::close);
+        looks = Optional.empty();
         importer = Optional.empty();
         service = Optional.empty();
     }

@@ -16,5 +16,6 @@ logger:
   level: info
 
 storage:
-  # The folder to keep your maps in. It doesn't need backing up, as an import puts it all back.
+  # The folder to keep your maps in, and what they're drawn with. It doesn't need backing up, as the
+  # connector can send it all again.
   path: data

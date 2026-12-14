@@ -1,6 +1,7 @@
 package dev.seeruk.scry.connector.imports;
 
 import dev.seeruk.scry.connector.service.ChunkMessage;
+import dev.seeruk.scry.connector.service.Retries;
 import dev.seeruk.scry.connector.service.ServiceClient;
 import dev.seeruk.scry.connector.world.Tile;
 import dev.seeruk.scry.connector.world.TileReader;
@@ -23,8 +24,6 @@ import java.util.List;
  */
 final class Import {
     private static final Logger LOGGER = LoggerFactory.getLogger(Import.class);
-    private static final Duration FIRST_RETRY = Duration.ofSeconds(1);
-    private static final Duration LONGEST_RETRY = Duration.ofMinutes(1);
     private static final Duration BETWEEN_REPORTS = Duration.ofMinutes(1);
 
     private final ServerLevel level;
@@ -117,7 +116,8 @@ final class Import {
             return;
         }
 
-        send(ChunkMessage.write(chunks, level.getMinY()));
+        final var message = ChunkMessage.write(chunks, level.getMinY());
+        Retries.sendUntilAccepted(map, () -> service.sendChunks(map, message));
         chunksSent += chunks.size();
         Thread.sleep(pace.pauseAfter(chunks.size(), Duration.ofNanos(System.nanoTime() - start), tickLoad()));
     }
@@ -130,28 +130,6 @@ final class Import {
             LOGGER.warn("Couldn't read {} of {}, so it's left off the map", tile, map, e);
             return List.of();
         }
-    }
-
-    // Keeps trying until the service has the message, as the import would have a gap otherwise
-    private void send(byte[] message) throws InterruptedException {
-        var retry = FIRST_RETRY;
-        while (true) {
-            try {
-                service.sendChunks(map, message);
-                return;
-            } catch (IOException e) {
-                // An exception's message can be empty, so its type has to be logged too
-                final var seconds = retry.toSeconds();
-                LOGGER.warn("Couldn't send {} to the service, so trying again in {}s: {}", map, seconds, e.toString());
-            }
-            Thread.sleep(retry);
-            retry = nextRetry(retry);
-        }
-    }
-
-    private static Duration nextRetry(Duration retry) {
-        final var doubled = retry.multipliedBy(2);
-        return doubled.compareTo(LONGEST_RETRY) < 0 ? doubled : LONGEST_RETRY;
     }
 
     private double tickLoad() {

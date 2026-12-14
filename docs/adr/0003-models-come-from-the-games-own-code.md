@@ -10,9 +10,12 @@ banners, and heads). Those go through one interface in the client, so an impleme
 records their faces too. I tried this with 26.4: it made models for about 37,700 block states in
 three seconds, including all 86 of the blocks drawn in code.
 
-The connector runs the asset exporter as a process of its own when the server starts on a version of
-the game that the service has no asset pack for, then sends the pack to the service. The server
-already has the right version of Java, so the service doesn't need any.
+The connector comes with the asset exporter, and runs it as a process of its own when the server
+starts with a different version of the game, or different resource packs. It then sends the asset
+pack to the service. The server already has the right version of Java, so the service doesn't need
+any. It takes about 7 seconds on one core, and 500 MB of memory, after downloading about 110 MB the
+first time. Owners whose servers can't do that can make one on another machine, and give it to the
+service themselves.
 
 It doesn't use any native code, as the client's native libraries don't cover every server (there are
 none for Linux on ARM, e.g. a Raspberry Pi). The client only needs them for textures, so we read
@@ -38,5 +41,9 @@ and models.
 - **Reading the game's model files ourselves**: there'd be no Java needed, but we'd have to copy the
   client's rules for inheritance, rotation, and multipart blocks, and blocks drawn in code aren't in
   the files at all.
+- **Owners always making the asset pack themselves**: nothing extra would run on the server, but
+  they'd have to do it again after every update, and new blocks wouldn't be drawn until they did.
+- **The service running the asset exporter**: nothing extra would run on the server here either, but
+  the service would need Java, and to be told the game's version and resource packs.
 - **Making models by hand for the blocks drawn in code**: what I'd expected to need, until it turned
   out that the client gives us all of them.

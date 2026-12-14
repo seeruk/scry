@@ -1,7 +1,7 @@
 # Scry's service
 
 Stores what the [connector](../connector) sends, and serves the maps. So far, it only serves their
-tiles, without a page to see them on.
+tiles, and what they're drawn with, without a page to see them on.
 
 ## Running it
 
@@ -29,6 +29,11 @@ what's in the file, or instead of one with `-config=`:
 Each [tile](../GLOSSARY.md#maps) is a file, e.g. `maps/overworld/r.-1.0/t.-4.3.gz` is the one at -4
 and 3, in the same region as `r.-1.0.mca`. They're in the same
 [format](../docs/chunk-format.md) as the connector sends, and browsers get them as they are.
+
+What maps are drawn with is in `asset-pack.zip` and `biomes.json`. The connector sends both when the
+Minecraft server starts, but only makes an asset pack once you've accepted the Minecraft EULA in its
+config. You can also put one there that you've
+[made yourself](../docs/asset-pack.md#making-one-yourself).
 
 To start a map again, delete its folder, then run `/scry import` on the Minecraft server.
 

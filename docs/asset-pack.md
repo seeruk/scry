@@ -21,7 +21,30 @@ The `resourcePacks` are in the order they were given, with the top one first.
 The version goes up whenever something that reads packs would have to change. New fields don't
 count, so ignore any you don't know. A field is left out if it has no value.
 
-## Making one
+## How it gets to the service
+
+The connector makes one when the server starts, unless it already has one made from the same version
+of the game and the same resource packs. The owner has to accept the Minecraft EULA in the
+connector's config first. It's made in the `scry` folder, in the server's own folder.
+
+The connector then asks for the SHA-256 of the one that the service has, which is the reply's
+`ETag`, or a 404 if there isn't one. It only sends its own if they're different, and keeps trying
+until it gets a status from 200 to 299:
+
+```
+HEAD /connector/asset-pack
+PUT /connector/asset-pack
+Authorization: Bearer <key>
+```
+
+The service replies with 415 if it doesn't know the pack's format, and 400 if it isn't a pack. It
+can be up to 128 MB. Visitors' browsers get it as it was sent, from `GET /asset-pack`.
+
+If the server can't make one (e.g. it's short on memory, or can't reach Mojang), make it on another
+machine, and put it in the service's storage folder as `asset-pack.zip`. Leave the connector's
+`accept_minecraft_eula` as false, or it'll replace yours with its own.
+
+## Making one yourself
 
 ```bash
 cd connector
@@ -160,8 +183,39 @@ x = floor((1 - temperature) * 255)
 y = floor((1 - downfall * temperature) * 255)
 ```
 
-Some biomes have colours of their own instead, which come from the server, as does the colour of
-their water.
+Some biomes have colours of their own instead, which come from the [server](#biomes), as does the
+colour of their water.
+
+## Biomes
+
+Data packs can add biomes, and change the game's own, so the connector sends how they look each time
+the server starts, with `PUT /connector/biomes`. Visitors' browsers get them from `GET /biomes`.
+This is version 1 of their format:
+
+```json
+{
+  "format": 1,
+  "biomes": {
+    "minecraft:plains": {"temperature": 0.8, "downfall": 0.4, "water": "#3f76e4"},
+    "minecraft:swamp": {
+      "temperature": 0.8, "downfall": 0.9, "water": "#617b64",
+      "foliage": "#6a7039", "dryFoliage": "#7b5334", "grassModifier": "swamp"
+    }
+  }
+}
+```
+
+| Field | What it means |
+| --- | --- |
+| `temperature`, `downfall` | Its climate, to find its colours in the [colormaps](#colormaps) |
+| `water` | The colour of its water |
+| `grass`, `foliage`, `dryFoliage` | Its own colours, to use instead of the colormaps' |
+| `grassModifier` | How its grass's colour is changed, after working it out |
+
+A `grassModifier` is one of these:
+
+- **`dark_forest`** mixes the colour evenly with `#28340a`.
+- **`swamp`** replaces it with `#6a7039`, or `#4c763c` in patches.
 
 ## What isn't in it
 

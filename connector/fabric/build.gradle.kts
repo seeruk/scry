@@ -11,6 +11,15 @@ base {
     archivesName = "scry-fabric"
 }
 
+val assetExporter = configurations.dependencyScope("assetExporter")
+val assetExporterJar = configurations.resolvable("assetExporterJar") {
+    extendsFrom(assetExporter.get())
+    isTransitive = false
+    attributes {
+        attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.JAVA_RUNTIME))
+    }
+}
+
 dependencies {
     minecraft(libs.minecraft)
     implementation(libs.fabric.loader)
@@ -18,6 +27,8 @@ dependencies {
 
     implementation(libs.snakeyaml.engine)
     include(libs.snakeyaml.engine)
+
+    assetExporter(project(":exporter"))
 
     testImplementation(libs.fabric.loader.junit)
 }
@@ -45,6 +56,14 @@ tasks.withType<ProcessResources>().configureEach {
 
     filesMatching("fabric.mod.json") {
         expand("version" to version)
+    }
+}
+
+// The connector runs the asset exporter as a process of its own, so it's kept whole
+tasks.processResources {
+    from(assetExporterJar) {
+        into("scry")
+        rename { "asset-exporter.jar" }
     }
 }
 

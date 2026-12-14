@@ -7,15 +7,18 @@ import com.mojang.serialization.JavaOps;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 
 import java.net.URI;
+import java.util.List;
 import java.util.Optional;
 
 /**
  * @param service How to reach the service.
+ * @param assetPack How the asset pack is made.
  * @param imports How imports are done.
  */
-public record ConnectorConfig(Service service, Imports imports) {
+public record ConnectorConfig(Service service, AssetPack assetPack, Imports imports) {
     static final Codec<ConnectorConfig> CODEC = RecordCodecBuilder.create(instance -> instance.group(
         Service.CODEC.fieldOf("service").forGetter(ConnectorConfig::service),
+        AssetPack.CODEC.fieldOf("asset_pack").forGetter(ConnectorConfig::assetPack),
         Imports.CODEC.fieldOf("import").forGetter(ConnectorConfig::imports)
     ).apply(instance, ConnectorConfig::new));
 
@@ -87,6 +90,17 @@ public record ConnectorConfig(Service service, Imports imports) {
         public String toString() {
             return "Service[address=" + address + "]";
         }
+    }
+
+    /**
+     * @param eulaAccepted Whether the owner accepts the Minecraft EULA.
+     * @param resourcePacks Paths to the resource packs to use, with the top one first.
+     */
+    public record AssetPack(boolean eulaAccepted, List<String> resourcePacks) {
+        static final Codec<AssetPack> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+            Codec.BOOL.fieldOf("accept_minecraft_eula").forGetter(AssetPack::eulaAccepted),
+            Codec.STRING.listOf().fieldOf("resource_packs").forGetter(AssetPack::resourcePacks)
+        ).apply(instance, AssetPack::new));
     }
 
     /**

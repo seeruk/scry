@@ -27,6 +27,17 @@ public class ConfigFilesTest {
     }
 
     @Test
+    void leavesTheEulaForTheOwnerToAccept() throws IOException {
+        assertFalse(ConfigFiles.load(folder).assetPack().eulaAccepted());
+
+        writeSettings("asset_pack:\n  accept_minecraft_eula: true\n  resource_packs: [a.zip, b.zip]\n");
+
+        assertEquals(
+            new ConnectorConfig.AssetPack(true, List.of("a.zip", "b.zip")), ConfigFiles.load(folder).assetPack()
+        );
+    }
+
+    @Test
     void writesTheDefaultsForOwnersToRead() {
         ConfigFiles.load(folder);
 

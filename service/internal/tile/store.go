@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"log/slog"
 	"maps"
-	"os"
 	"path"
 	"regexp"
 	"slices"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/seeruk/go-errslog"
 	"github.com/seeruk/scry/service/internal/chunk"
+	"github.com/seeruk/scry/service/internal/storage"
 )
 
 // ErrMapID is returned for a map ID that can't be used.
@@ -26,21 +26,14 @@ var mapID = regexp.MustCompile(`^[a-z0-9_-]+$`)
 // Store keeps tiles as files, in folders for each map and region. Each file is a chunk.Message with
 // all of the tile's chunks.
 type Store struct {
-	root *os.Root
+	folder *storage.Folder
 	// Held while changing a tile, so that two changes to one can't undo each other
 	changing sync.Mutex
 }
 
-// OpenStore returns a store that keeps its tiles in folder, making the folder if there isn't one.
-func OpenStore(folder string) (*Store, error) {
-	if err := os.MkdirAll(folder, 0o750); err != nil {
-		return nil, err
-	}
-	root, err := os.OpenRoot(folder)
-	if err != nil {
-		return nil, err
-	}
-	return &Store{root: root}, nil
+// NewStore returns a store that keeps its tiles in folder.
+func NewStore(folder *storage.Folder) *Store {
+	return &Store{folder: folder}
 }
 
 // Read returns a tile as it's stored, which is a chunk.Message from chunk.Marshal. It returns
@@ -50,7 +43,7 @@ func (s *Store) Read(mapID string, pos Pos) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return s.root.ReadFile(tilePath(folder, pos))
+	return s.folder.Read(tilePath(folder, pos))
 }
 
 // ReplaceChunks stores a message's chunks, replacing any that the map already has. The rest of each
@@ -93,14 +86,14 @@ func (s *Store) replaceInTile(ctx context.Context, file string, replacements chu
 	if err != nil {
 		return err
 	}
-	return s.write(file, data)
+	return s.folder.Replace(file, data)
 }
 
 // existingChunks returns a tile's chunks, or none if it isn't stored yet. A damaged tile has none
 // either, as an import can put them back, but refusing to replace it would stop the import. One from
 // a newer version of the service isn't damaged, so that's an error.
 func (s *Store) existingChunks(ctx context.Context, file string) (chunk.Message, error) {
-	data, err := s.root.ReadFile(file)
+	data, err := s.folder.Read(file)
 	if errors.Is(err, fs.ErrNotExist) {
 		return chunk.Message{}, nil
 	}
@@ -118,31 +111,6 @@ func (s *Store) existingChunks(ctx context.Context, file string) (chunk.Message,
 		return chunk.Message{}, nil
 	}
 	return message, nil
-}
-
-// write swaps the file in once it's complete, so it's never read half written. The last few can
-// still go back to how they were after a power cut, until the map's next import.
-func (s *Store) write(file string, data []byte) error {
-	if err := s.root.MkdirAll(path.Dir(file), 0o750); err != nil {
-		return err
-	}
-
-	unfinished := file + ".tmp"
-	if err := s.writeSynced(unfinished, data); err != nil {
-		return err
-	}
-	return s.root.Rename(unfinished, file)
-}
-
-// writeSynced only returns once the file's on the disk, not just in memory.
-func (s *Store) writeSynced(file string, data []byte) error {
-	out, err := s.root.Create(file)
-	if err != nil {
-		return err
-	}
-
-	_, err = out.Write(data)
-	return errors.Join(err, out.Sync(), out.Close())
 }
 
 // merge returns a tile's chunks with any replacements, from north to south, then from west to east.

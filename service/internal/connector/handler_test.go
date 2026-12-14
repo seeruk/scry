@@ -1,8 +1,11 @@
 package connector
 
 import (
+	"archive/zip"
 	"bytes"
 	"compress/gzip"
+	"crypto/sha256"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -10,11 +13,13 @@ import (
 	"testing"
 
 	"github.com/seeruk/scry/service/internal/chunk"
+	"github.com/seeruk/scry/service/internal/looks"
+	"github.com/seeruk/scry/service/internal/storage"
 	"github.com/seeruk/scry/service/internal/tile"
 	"github.com/shoenig/test/must"
 )
 
-func TestHandler(t *testing.T) {
+func TestHandler_chunks(t *testing.T) {
 	message, err := chunk.Marshal(chunk.Message{MinY: -64, Chunks: []chunk.Chunk{{}}})
 	must.NoError(t, err)
 
@@ -62,9 +67,9 @@ func TestHandler(t *testing.T) {
 				body:   message,
 				want:   http.StatusNotFound,
 			},
-			"unsupported version": {body: zip(t, []byte{99}), want: http.StatusUnsupportedMediaType},
+			"unsupported version": {body: gzipped(t, []byte{99}), want: http.StatusUnsupportedMediaType},
 			"damaged":             {body: message[:len(message)/2], want: http.StatusBadRequest},
-			"too big":             {body: make([]byte, maxBodySize+1), want: http.StatusRequestEntityTooLarge},
+			"too big":             {body: make([]byte, maxChunksSize+1), want: http.StatusRequestEntityTooLarge},
 		}
 
 		for name, tt := range tests {
@@ -85,16 +90,85 @@ func TestHandler(t *testing.T) {
 	})
 }
 
+func TestHandler_assetPack(t *testing.T) {
+	pack := assetPack(t, `{"format": 1}`)
+
+	t.Run("should store the asset pack it's sent, and describe it by its hash", func(t *testing.T) {
+		handler, folder := newHandler(t)
+		must.Eq(t, http.StatusNotFound, send(handler, request(http.MethodHead, "/connector/asset-pack", nil)).Code)
+
+		must.Eq(t, http.StatusNoContent, send(handler, request(http.MethodPut, "/connector/asset-pack", pack)).Code)
+
+		stored, err := os.ReadFile(filepath.Join(folder, "asset-pack.zip"))
+		must.NoError(t, err)
+		must.Eq(t, pack, stored)
+		reply := send(handler, request(http.MethodHead, "/connector/asset-pack", nil))
+		must.Eq(t, http.StatusNoContent, reply.Code)
+		must.Eq(t, fmt.Sprintf(`"%x"`, sha256.Sum256(pack)), reply.Header().Get("ETag"))
+	})
+
+	t.Run("should keep the asset pack it has if the new one can't be used", func(t *testing.T) {
+		tests := map[string]struct {
+			body []byte
+			want int
+		}{
+			"unsupported format": {body: assetPack(t, `{"format": 2}`), want: http.StatusUnsupportedMediaType},
+			"not a zip":          {body: []byte("pack"), want: http.StatusBadRequest},
+			"cut short":          {body: pack[:len(pack)/2], want: http.StatusBadRequest},
+			"damaged details":    {body: assetPack(t, `{`), want: http.StatusBadRequest},
+		}
+
+		for name, tt := range tests {
+			t.Run(name, func(t *testing.T) {
+				handler, folder := newHandler(t)
+				send(handler, request(http.MethodPut, "/connector/asset-pack", pack))
+
+				must.Eq(t, tt.want, send(handler, request(http.MethodPut, "/connector/asset-pack", tt.body)).Code)
+
+				stored, err := os.ReadFile(filepath.Join(folder, "asset-pack.zip"))
+				must.NoError(t, err)
+				must.Eq(t, pack, stored)
+			})
+		}
+	})
+}
+
+func TestHandler_biomes(t *testing.T) {
+	tests := map[string]struct {
+		body string
+		want int
+	}{
+		"supported":          {body: `{"format": 1, "biomes": {}}`, want: http.StatusNoContent},
+		"unsupported format": {body: `{"format": 2}`, want: http.StatusUnsupportedMediaType},
+		"damaged":            {body: `{"format": 1`, want: http.StatusBadRequest},
+	}
+
+	for name, tt := range tests {
+		t.Run("should only store biomes that can be used: "+name, func(t *testing.T) {
+			handler, folder := newHandler(t)
+
+			must.Eq(t, tt.want, send(handler, request(http.MethodPut, "/connector/biomes", []byte(tt.body))).Code)
+
+			stored, _ := os.ReadFile(filepath.Join(folder, "biomes.json"))
+			if tt.want == http.StatusNoContent {
+				must.Eq(t, tt.body, string(stored))
+			} else {
+				must.SliceEmpty(t, stored)
+			}
+		})
+	}
+}
+
 func newHandler(t *testing.T) (http.Handler, string) {
 	t.Helper()
 
 	folder := t.TempDir()
-	store, err := tile.OpenStore(folder)
+	opened, err := storage.OpenFolder(folder)
 	must.NoError(t, err)
-	return NewHandler("test-key", store), folder
+	return NewHandler("test-key", tile.NewStore(opened), looks.NewStore(opened)), folder
 }
 
-func zip(t *testing.T, data []byte) []byte {
+func gzipped(t *testing.T, data []byte) []byte {
 	t.Helper()
 
 	var out bytes.Buffer
@@ -106,10 +180,30 @@ func zip(t *testing.T, data []byte) []byte {
 }
 
 func chunksRequest(body []byte) *http.Request {
-	request := httptest.NewRequest(http.MethodPost, "/connector/maps/overworld/chunks", bytes.NewReader(body))
-	request.Header.Set("Authorization", "Bearer test-key")
-	request.Header.Set("Content-Encoding", "gzip")
-	return request
+	r := request(http.MethodPost, "/connector/maps/overworld/chunks", body)
+	r.Header.Set("Content-Encoding", "gzip")
+	return r
+}
+
+// request returns a request with the right key.
+func request(method, path string, body []byte) *http.Request {
+	r := httptest.NewRequest(method, path, bytes.NewReader(body))
+	r.Header.Set("Authorization", "Bearer test-key")
+	return r
+}
+
+// assetPack returns an asset pack that only has its details.
+func assetPack(t *testing.T, details string) []byte {
+	t.Helper()
+
+	var out bytes.Buffer
+	pack := zip.NewWriter(&out)
+	file, err := pack.Create("pack.json")
+	must.NoError(t, err)
+	_, err = file.Write([]byte(details))
+	must.NoError(t, err)
+	must.NoError(t, pack.Close())
+	return out.Bytes()
 }
 
 func send(handler http.Handler, request *http.Request) *httptest.ResponseRecorder {

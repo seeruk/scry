@@ -13,6 +13,8 @@ import (
 	"github.com/seeruk/go-daemon/httpdaemon"
 	"github.com/seeruk/go-errslog"
 	"github.com/seeruk/scry/service/internal/connector"
+	"github.com/seeruk/scry/service/internal/looks"
+	"github.com/seeruk/scry/service/internal/storage"
 	"github.com/seeruk/scry/service/internal/tile"
 	"github.com/seeruk/scry/service/internal/visitor"
 	"golang.org/x/term"
@@ -25,6 +27,8 @@ type Container struct {
 
 	httpServerRoutine *httpdaemon.Routine
 	logger            *slog.Logger
+	looksStore        *looks.Store
+	storageFolder     *storage.Folder
 	tileStore         *tile.Store
 }
 
@@ -42,9 +46,10 @@ func (c *Container) HTTPServerRoutine() *httpdaemon.Routine {
 				Handler:           c.Handler(),
 				ErrorLog:          slog.NewLogLogger(c.Logger().Handler(), slog.LevelWarn),
 				ReadHeaderTimeout: 10 * time.Second,
-				ReadTimeout:       time.Minute,
-				WriteTimeout:      time.Minute,
-				IdleTimeout:       2 * time.Minute,
+				// Long enough for an asset pack with big textures, on a slow connection
+				ReadTimeout:  10 * time.Minute,
+				WriteTimeout: 10 * time.Minute,
+				IdleTimeout:  2 * time.Minute,
 			},
 			httpdaemon.OnServe(func(listener net.Listener, _ *http.Server) {
 				slog.Info("started HTTP server", "address", listener.Addr().String())
@@ -64,8 +69,8 @@ func (c *Container) HTTPServerRoutine() *httpdaemon.Routine {
 // Handler returns the handler for every HTTP request.
 func (c *Container) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.Handle("/connector/", connector.NewHandler(c.config.Connector.Key, c.TileStore()))
-	mux.Handle("/maps/", visitor.NewHandler(c.TileStore()))
+	mux.Handle("/connector/", connector.NewHandler(c.config.Connector.Key, c.TileStore(), c.LooksStore()))
+	mux.Handle("/", visitor.NewHandler(c.TileStore(), c.LooksStore()))
 	return mux
 }
 
@@ -77,14 +82,30 @@ func (c *Container) Logger() *slog.Logger {
 	return c.logger
 }
 
-// TileStore returns the singleton store of tiles.
-func (c *Container) TileStore() *tile.Store {
-	if c.tileStore == nil {
-		store, err := tile.OpenStore(c.config.Storage.Path)
+// LooksStore returns the singleton store of what maps are drawn with.
+func (c *Container) LooksStore() *looks.Store {
+	if c.looksStore == nil {
+		c.looksStore = looks.NewStore(c.StorageFolder())
+	}
+	return c.looksStore
+}
+
+// StorageFolder returns the singleton folder that everything's stored in.
+func (c *Container) StorageFolder() *storage.Folder {
+	if c.storageFolder == nil {
+		folder, err := storage.OpenFolder(c.config.Storage.Path)
 		if err != nil {
 			c.fatal("couldn't open the storage folder", err)
 		}
-		c.tileStore = store
+		c.storageFolder = folder
+	}
+	return c.storageFolder
+}
+
+// TileStore returns the singleton store of tiles.
+func (c *Container) TileStore() *tile.Store {
+	if c.tileStore == nil {
+		c.tileStore = tile.NewStore(c.StorageFolder())
 	}
 	return c.tileStore
 }

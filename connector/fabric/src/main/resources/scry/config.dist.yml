@@ -13,6 +13,16 @@ service:
   # The same secret key as in the service's own config. It must be set if the address is.
   key: ""
 
+# Maps are drawn with an asset pack, which has the game's models and textures. It's made when the
+# server starts, if the game or any of these settings have changed, then sent to the service.
+asset_pack:
+  # Set this to true if you accept the Minecraft EULA (https://aka.ms/MinecraftEULA). Making an
+  # asset pack downloads the game from Mojang (about 110 MB), so there isn't one until you do.
+  accept_minecraft_eula: false
+  # Resource packs to use, with the top one first, as in the game. Each is the path to a zip file,
+  # starting from the server's folder, e.g. `["resourcepacks/faithful.zip"]`.
+  resource_packs: []
+
 # An import sends every explored chunk to the service. It happens once for a new map, and you can do
 # it again with `/scry import`.
 import:

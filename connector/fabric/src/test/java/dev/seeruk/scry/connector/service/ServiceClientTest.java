@@ -5,25 +5,32 @@ import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class ServiceClientTest {
     private record Request(String method, String path, String key, byte[] body) {}
 
     private final List<Request> requests = new ArrayList<>();
     private int status = 200;
+    private int headStatus = 200;
+    private String etag = "";
     private boolean stalls;
     private HttpServer service;
 
@@ -48,6 +55,47 @@ public class ServiceClientTest {
         assertEquals("/connector/maps/overworld/chunks", request.path());
         assertEquals("Bearer secret", request.key());
         assertArrayEquals(new byte[]{1, 2, 3}, request.body());
+    }
+
+    @Test
+    void sendsBiomes() throws IOException, InterruptedException {
+        try (final var client = client("")) {
+            client.sendBiomes("{}");
+        }
+
+        final var request = requests.getFirst();
+        assertEquals("PUT", request.method());
+        assertEquals("/connector/biomes", request.path());
+        assertArrayEquals("{}".getBytes(), request.body());
+    }
+
+    @Test
+    void sendsAnAssetPackOnlyIfItIsNew(@TempDir Path folder) throws IOException, InterruptedException {
+        final var pack = Files.writeString(folder.resolve("pack.zip"), "pack");
+        // The SHA-256 of "pack", from shasum
+        final var hash = "4862f447f2c7f272fa2f4aaf89dadb3b1ac09105bd5864f8d1a0c9452bb0a226";
+
+        try (final var client = client("")) {
+            etag = "\"another\"";
+            assertTrue(client.sendAssetPackIfNew(pack));
+            assertEquals(List.of("HEAD", "PUT"), requests.stream().map(Request::method).toList());
+            assertArrayEquals("pack".getBytes(), requests.getLast().body());
+
+            requests.clear();
+            etag = "\"" + hash + "\"";
+            assertFalse(client.sendAssetPackIfNew(pack));
+            assertEquals(List.of("HEAD"), requests.stream().map(Request::method).toList());
+        }
+    }
+
+    @Test
+    void sendsAnAssetPackIfTheServiceHasNone(@TempDir Path folder) throws IOException, InterruptedException {
+        final var pack = Files.writeString(folder.resolve("pack.zip"), "pack");
+        headStatus = 404;
+
+        try (final var client = client("")) {
+            assertTrue(client.sendAssetPackIfNew(pack));
+        }
     }
 
     @Test
@@ -79,10 +127,13 @@ public class ServiceClientTest {
     }
 
     private void send(String path) throws IOException, InterruptedException {
-        final var address = URI.create("http://127.0.0.1:" + service.getAddress().getPort() + path);
-        try (final var client = new ServiceClient(address, "secret")) {
+        try (final var client = client(path)) {
             client.sendChunks("overworld", new byte[]{1, 2, 3});
         }
+    }
+
+    private ServiceClient client(String path) {
+        return new ServiceClient(URI.create("http://127.0.0.1:" + service.getAddress().getPort() + path), "secret");
     }
 
     private void reply(HttpExchange exchange) throws IOException {
@@ -92,6 +143,12 @@ public class ServiceClientTest {
             exchange.getRequestHeaders().getFirst("Authorization"),
             exchange.getRequestBody().readAllBytes()
         ));
+        if (exchange.getRequestMethod().equals("HEAD")) {
+            exchange.getResponseHeaders().set("ETag", etag);
+            exchange.sendResponseHeaders(headStatus, -1);
+            exchange.close();
+            return;
+        }
         if (stalls) {
             // Says that there are 10 bytes to come, but only sends one
             exchange.sendResponseHeaders(status, 10);

@@ -5,29 +5,42 @@ import (
 	"crypto/subtle"
 	"errors"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"strings"
 
 	"github.com/seeruk/go-errslog"
 	"github.com/seeruk/scry/service/internal/chunk"
+	"github.com/seeruk/scry/service/internal/looks"
 	"github.com/seeruk/scry/service/internal/tile"
 )
 
-// maxBodySize is far more than the connector sends at once, which is 35 to 60 KB for a tile.
-const maxBodySize = 4 << 20
+// The most that can be sent at once, which is far more than the connector does
+const (
+	// A tile's chunks are 35 to 60 KB
+	maxChunksSize = 4 << 20
+	// The game's own textures are about 2 MB, but a resource pack's can be much bigger
+	maxAssetPackSize = 128 << 20
+	// The game's own biomes are about 6 KB
+	maxBiomesSize = 4 << 20
+)
 
 type handler struct {
 	tiles *tile.Store
+	looks *looks.Store
 }
 
 // NewHandler returns a handler for the connector's requests, all under /connector/. Requests
 // without the right key are refused.
-func NewHandler(key string, tiles *tile.Store) http.Handler {
-	h := &handler{tiles: tiles}
+func NewHandler(key string, tiles *tile.Store, looks *looks.Store) http.Handler {
+	h := &handler{tiles: tiles, looks: looks}
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /connector/maps/{map}/chunks", h.receiveChunks)
+	mux.HandleFunc("POST /connector/maps/{map}/chunks", receive("chunks", maxChunksSize, h.storeChunks))
+	mux.HandleFunc("HEAD /connector/asset-pack", h.describeAssetPack)
+	mux.HandleFunc("PUT /connector/asset-pack", receive("asset pack", maxAssetPackSize, h.storeAssetPack))
+	mux.HandleFunc("PUT /connector/biomes", receive("biomes", maxBiomesSize, h.storeBiomes))
 	return requireKey(key, mux)
 }
 
@@ -45,32 +58,44 @@ func requireKey(key string, next http.Handler) http.Handler {
 	})
 }
 
-func (h *handler) receiveChunks(w http.ResponseWriter, r *http.Request) {
-	status, err := h.storeChunks(w, r)
-	if r.Context().Err() != nil {
-		slog.DebugContext(r.Context(), "the connector stopped waiting for its chunks to be stored")
-		return
+// receive returns a handler that passes each request's body to store, then replies with the status
+// that store returns. In the log, the body is called what.
+func receive(what string, maxSize int64, store func(r *http.Request, body []byte) (int, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		status, body, err := readBody(w, r, maxSize)
+		if err == nil {
+			status, err = store(r, body)
+		}
+
+		if r.Context().Err() != nil {
+			slog.DebugContext(r.Context(), "the connector stopped waiting for what it sent to be stored", "what", what)
+			return
+		}
+		if err != nil {
+			slog.ErrorContext(r.Context(), "couldn't store what the connector sent",
+				"what", what, "status", status, "error", err)
+			http.Error(w, http.StatusText(status), status)
+			return
+		}
+		w.WriteHeader(status)
 	}
-	if err != nil {
-		slog.ErrorContext(r.Context(), "couldn't store chunks from the connector", "status", status, "error", err)
-		http.Error(w, http.StatusText(status), status)
-		return
-	}
-	w.WriteHeader(status)
 }
 
-// storeChunks stores the chunks in a request, and returns the status to reply with.
-func (h *handler) storeChunks(w http.ResponseWriter, r *http.Request) (int, error) {
-	if encoding := r.Header.Get("Content-Encoding"); encoding != "gzip" {
-		return http.StatusUnsupportedMediaType, errslog.New("chunks must be sent with gzip", "encoding", encoding)
-	}
-
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodySize))
+// readBody returns what's in a request, or the status to reply with if there's an error.
+func readBody(w http.ResponseWriter, r *http.Request, maxSize int64) (int, []byte, error) {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxSize))
 	if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
-		return http.StatusRequestEntityTooLarge, err
+		return http.StatusRequestEntityTooLarge, nil, err
 	}
 	if err != nil {
-		return http.StatusBadRequest, errslog.Wrap(err, "read request")
+		return http.StatusBadRequest, nil, errslog.Wrap(err, "read request")
+	}
+	return 0, body, nil
+}
+
+func (h *handler) storeChunks(r *http.Request, body []byte) (int, error) {
+	if encoding := r.Header.Get("Content-Encoding"); encoding != "gzip" {
+		return http.StatusUnsupportedMediaType, errslog.New("chunks must be sent with gzip", "encoding", encoding)
 	}
 
 	message, err := chunk.Unmarshal(body)
@@ -91,4 +116,49 @@ func (h *handler) storeChunks(w http.ResponseWriter, r *http.Request) (int, erro
 	}
 	slog.DebugContext(r.Context(), "stored chunks", "map", mapID, "chunks", len(message.Chunks))
 	return http.StatusNoContent, nil
+}
+
+func (h *handler) storeAssetPack(r *http.Request, body []byte) (int, error) {
+	if err := h.looks.ReplaceAssetPack(body); err != nil {
+		return looksStatus(err), err
+	}
+	slog.InfoContext(r.Context(), "stored a new asset pack", "bytes", len(body))
+	return http.StatusNoContent, nil
+}
+
+func (h *handler) storeBiomes(r *http.Request, body []byte) (int, error) {
+	if err := h.looks.ReplaceBiomes(body); err != nil {
+		return looksStatus(err), err
+	}
+	slog.DebugContext(r.Context(), "stored biomes", "bytes", len(body))
+	return http.StatusNoContent, nil
+}
+
+// looksStatus returns the status to reply with when what maps are drawn with can't be stored.
+func looksStatus(err error) int {
+	switch {
+	case errors.Is(err, looks.ErrFormat):
+		return http.StatusUnsupportedMediaType
+	case errors.Is(err, looks.ErrDamaged):
+		return http.StatusBadRequest
+	default:
+		return http.StatusInternalServerError
+	}
+}
+
+// describeAssetPack replies with the asset pack's hash, so that the connector can tell if it needs
+// to send another.
+func (h *handler) describeAssetPack(w http.ResponseWriter, r *http.Request) {
+	hash, err := h.looks.AssetPackHash()
+	if errors.Is(err, fs.ErrNotExist) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		slog.ErrorContext(r.Context(), "couldn't read the asset pack", "error", err)
+		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("ETag", `"`+hash+`"`)
+	w.WriteHeader(http.StatusNoContent)
 }

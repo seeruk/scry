@@ -6,15 +6,18 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/seeruk/scry/service/internal/chunk"
+	"github.com/seeruk/scry/service/internal/looks"
+	"github.com/seeruk/scry/service/internal/storage"
 	"github.com/seeruk/scry/service/internal/tile"
 	"github.com/shoenig/test/must"
 )
 
 const tilePath = "/maps/overworld/tiles/-1/2"
 
-func TestHandler(t *testing.T) {
+func TestHandler_tiles(t *testing.T) {
 	t.Run("should serve a tile as it's stored", func(t *testing.T) {
 		handler, store, _ := newHandler(t)
 		storeTile(t, store, 100)
@@ -77,13 +80,46 @@ func TestHandler(t *testing.T) {
 	})
 }
 
+func TestHandler_looks(t *testing.T) {
+	for path, file := range map[string]string{
+		"/asset-pack": "asset-pack.zip",
+		"/biomes":     "biomes.json",
+	} {
+		t.Run("should serve "+path+", and only send it again once it's changed", func(t *testing.T) {
+			handler, _, folder := newHandler(t)
+			must.Eq(t, http.StatusNotFound, get(handler, path, "").Code)
+			// Put there by hand, as an owner can
+			stored := filepath.Join(folder, file)
+			must.NoError(t, os.WriteFile(stored, []byte("looks"), 0o600))
+
+			reply := get(handler, path, "")
+			must.Eq(t, http.StatusOK, reply.Code)
+			must.Eq(t, "looks", reply.Body.String())
+			must.Eq(t, "no-cache", reply.Header().Get("Cache-Control"))
+
+			again := httptest.NewRequest(http.MethodGet, path, nil)
+			again.Header.Set("If-Modified-Since", reply.Header().Get("Last-Modified"))
+			unchanged := httptest.NewRecorder()
+			handler.ServeHTTP(unchanged, again)
+			must.Eq(t, http.StatusNotModified, unchanged.Code)
+
+			later := time.Now().Add(time.Minute)
+			must.NoError(t, os.Chtimes(stored, later, later))
+			changed := httptest.NewRecorder()
+			handler.ServeHTTP(changed, again)
+			must.Eq(t, http.StatusOK, changed.Code)
+		})
+	}
+}
+
 func newHandler(t *testing.T) (http.Handler, *tile.Store, string) {
 	t.Helper()
 
 	folder := t.TempDir()
-	store, err := tile.OpenStore(folder)
+	opened, err := storage.OpenFolder(folder)
 	must.NoError(t, err)
-	return NewHandler(store), store, folder
+	tiles := tile.NewStore(opened)
+	return NewHandler(tiles, looks.NewStore(opened)), tiles, folder
 }
 
 // storeTile stores the tile at tilePath, with a block at the given height.

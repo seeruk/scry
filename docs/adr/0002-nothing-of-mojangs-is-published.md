@@ -3,8 +3,9 @@
 Nothing we publish has any of Mojang's files in it, or anything made from them. That covers the
 repo, its test data, releases, and Docker images. Each server owner's copy of Scry downloads the
 game's files from Mojang instead, and only once they've turned on a setting that says they accept
-the Minecraft EULA. It's off by default, and there's no map without it. It's in the connector's
-config, as the connector is what downloads the files (see ADR 0003), so it's only asked for once.
+the Minecraft EULA. It's off by default, and no asset pack is made without it. It's in the
+connector's config, as the connector is what downloads the files (see ADR 0003), so it's only asked
+for once.
 
 Mojang's terms let us share our own code, but not their textures, models, or code. A map still
 shows its visitors the game's textures, which the terms don't say is allowed, but the files come
