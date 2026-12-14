@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/seeruk/scry/service/internal/chunk"
@@ -112,6 +113,39 @@ func TestHandler_looks(t *testing.T) {
 	}
 }
 
+func TestHandler_page(t *testing.T) {
+	page := fstest.MapFS{
+		"index.html":           {Data: []byte("the page")},
+		"assets/index-1a2b.js": {Data: []byte("its code")},
+	}
+
+	t.Run("should have browsers check for a new page each time", func(t *testing.T) {
+		reply := get(NewHandler(nil, nil, page), "/", "")
+		must.Eq(t, http.StatusOK, reply.Code)
+		must.Eq(t, "the page", reply.Body.String())
+		must.Eq(t, "no-cache", reply.Header().Get("Cache-Control"))
+	})
+
+	t.Run("should have browsers keep what the page is made of", func(t *testing.T) {
+		reply := get(NewHandler(nil, nil, page), "/assets/index-1a2b.js", "")
+		must.Eq(t, http.StatusOK, reply.Code)
+		must.Eq(t, "its code", reply.Body.String())
+		must.StrContains(t, reply.Header().Get("Cache-Control"), "immutable")
+	})
+
+	t.Run("should not have browsers keep that something's missing", func(t *testing.T) {
+		reply := get(NewHandler(nil, nil, page), "/assets/index-0000.js", "")
+		must.Eq(t, http.StatusNotFound, reply.Code)
+		must.Eq(t, "", reply.Header().Get("Cache-Control"))
+	})
+
+	t.Run("should say so if the page wasn't built", func(t *testing.T) {
+		reply := get(NewHandler(nil, nil, fstest.MapFS{}), "/", "")
+		must.Eq(t, http.StatusNotFound, reply.Code)
+		must.StrContains(t, reply.Body.String(), "wasn't built")
+	})
+}
+
 func newHandler(t *testing.T) (http.Handler, *tile.Store, string) {
 	t.Helper()
 
@@ -119,7 +153,7 @@ func newHandler(t *testing.T) (http.Handler, *tile.Store, string) {
 	opened, err := storage.OpenFolder(folder)
 	must.NoError(t, err)
 	tiles := tile.NewStore(opened)
-	return NewHandler(tiles, looks.NewStore(opened)), tiles, folder
+	return NewHandler(tiles, looks.NewStore(opened), fstest.MapFS{}), tiles, folder
 }
 
 // storeTile stores the tile at tilePath, with a block at the given height.

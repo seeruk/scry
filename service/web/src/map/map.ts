@@ -1,0 +1,229 @@
+import type { DrawnLooks } from '../looks/looks';
+import type { Reply, Request } from '../tile/worker';
+import { type Place, readPlace, type View, writePlace } from './address';
+import { type Angle, Camera, MAX_ZOOM, MIN_ZOOM } from './camera';
+import { listenForGestures } from './gestures';
+import { Renderer } from './renderer';
+import { Tiles } from './tiles';
+
+// The only map there is so far
+const MAP = 'overworld';
+
+const ANGLES: Record<View, Angle> = {
+  isometric: { yaw: Math.PI / 4, pitch: Math.PI / 6 },
+  'top-down': { yaw: 0, pitch: Math.PI / 2 },
+};
+
+// How long the camera takes to move to another angle, in milliseconds
+const SWING_TIME = 350;
+
+// How long the map has to keep still for before its place is put in the address, in milliseconds.
+// Safari stops pages from changing theirs too often.
+const ADDRESS_DELAY = 250;
+
+// How long to wait before asking for what maps are drawn with again, in milliseconds
+const RETRY_DELAY = 10_000;
+
+// MapState is what the controls around a map need to know about it. It's replaced when it changes.
+export interface MapState {
+  view: View;
+  canZoomIn: boolean;
+  canZoomOut: boolean;
+  // stage is `waiting` while the service doesn't have what maps are drawn with yet
+  stage: 'loading' | 'waiting' | 'ready';
+  // problem is why something couldn't be loaded, if it's still missing
+  problem: string | undefined;
+}
+
+// WorldMap draws a map on a canvas, and moves it as the visitor does. It starts at the place in the
+// page's address, and keeps the address up to date.
+export class WorldMap {
+  state: MapState = { view: 'isometric', canZoomIn: true, canZoomOut: true, stage: 'loading', problem: undefined };
+
+  private readonly camera = new Camera();
+  private readonly renderer: Renderer;
+  private readonly tiles: Tiles;
+  private readonly worker = new Worker(new URL('../tile/worker.ts', import.meta.url), { type: 'module' });
+  private readonly listeners = new Set<() => void>();
+  private swing: { from: Angle; to: Angle; start: number } | undefined;
+  private frame: number | undefined;
+  private addressTimer: ReturnType<typeof setTimeout> | undefined;
+
+  // Throws if the browser can't draw maps
+  constructor(canvas: HTMLCanvasElement) {
+    this.renderer = new Renderer(canvas);
+    this.tiles = new Tiles(this.renderer, pos => this.ask({ kind: 'tile', map: MAP, pos }));
+    this.worker.onmessage = ({ data }: MessageEvent<Reply>) => this.receive(data);
+    this.ask({ kind: 'looks' });
+
+    this.goTo(readPlace(location.hash));
+    addEventListener('hashchange', () => this.goTo(readPlace(location.hash)));
+    new ResizeObserver(() => this.resize(canvas)).observe(canvas);
+    listenForGestures(canvas, this);
+    // Phones can take the graphics chip away from a page that's in the background. The address has
+    // where the map was, so starting again is enough.
+    canvas.addEventListener('webglcontextlost', event => event.preventDefault());
+    canvas.addEventListener('webglcontextrestored', () => location.reload());
+  }
+
+  // subscribe calls a listener whenever the state changes, until the function it gives is called
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  pan(right: number, down: number) {
+    this.camera.pan(right, down);
+    this.updateAfterMove();
+  }
+
+  // zoomBy zooms in by a factor, or out if it's under 1, around a point from the screen's middle
+  zoomBy(factor: number, right = 0, down = 0) {
+    this.camera.zoomBy(factor, right, down);
+    this.updateAfterMove();
+  }
+
+  // turnBy turns the map around the middle of the screen. The top-down view always has north at the
+  // top, so it doesn't turn.
+  turnBy(radians: number) {
+    if (this.state.view === 'top-down') return;
+    // It might not have finished tipping over from the top-down view
+    this.swing = undefined;
+    this.camera.pitch = ANGLES.isometric.pitch;
+    this.camera.yaw += radians;
+    this.redraw();
+  }
+
+  // turnToNextCorner swings the camera round to look from the next corner. The map turns clockwise
+  // on the screen if `direction` is 1, or anticlockwise if it's -1.
+  turnToNextCorner(direction: 1 | -1) {
+    const quarter = Math.PI / 2;
+    const from = (this.swing?.to ?? this.camera).yaw;
+    const corner = Math.round((from - Math.PI / 4) / quarter) + direction;
+    this.swingTo({ yaw: corner * quarter + Math.PI / 4, pitch: ANGLES.isometric.pitch });
+  }
+
+  setView(view: View) {
+    if (view === this.state.view) return;
+    this.changeState({ view });
+    this.swingTo(ANGLES[view]);
+    this.updateAfterMove();
+  }
+
+  private goTo({ x, z, zoom, view }: Place) {
+    this.camera.moveTo(x, z);
+    this.camera.zoom = zoom;
+    this.swing = undefined;
+    this.camera.yaw = ANGLES[view].yaw;
+    this.camera.pitch = ANGLES[view].pitch;
+    this.changeState({ view });
+    this.updateAfterMove();
+  }
+
+  private swingTo(to: Angle) {
+    // The shortest way round, as it could have been turned more than once
+    const turn = Math.PI * 2;
+    const yaw = this.camera.yaw - Math.round((this.camera.yaw - to.yaw) / turn) * turn;
+    this.swing = { from: { yaw, pitch: this.camera.pitch }, to, start: performance.now() };
+    this.redraw();
+  }
+
+  private updateAfterMove() {
+    this.changeState({ canZoomIn: this.camera.zoom < MAX_ZOOM, canZoomOut: this.camera.zoom > MIN_ZOOM });
+    clearTimeout(this.addressTimer);
+    this.addressTimer = setTimeout(() => {
+      const { x, z, zoom } = this.camera;
+      history.replaceState(null, '', writePlace({ x, z, zoom, view: this.state.view }));
+    }, ADDRESS_DELAY);
+    this.redraw();
+  }
+
+  private resize(canvas: HTMLCanvasElement) {
+    this.camera.width = canvas.clientWidth;
+    this.camera.height = canvas.clientHeight;
+    this.renderer.resize(canvas.clientWidth, canvas.clientHeight);
+    // Resizing clears it, so waiting for the next frame would make it flash
+    this.draw(performance.now());
+  }
+
+  private changeState(changes: Partial<MapState>) {
+    const keys = Object.keys(changes) as (keyof MapState)[];
+    if (keys.every(key => this.state[key] === changes[key])) return;
+    this.state = { ...this.state, ...changes };
+    for (const listener of this.listeners) listener();
+  }
+
+  private ask(request: Request) {
+    this.worker.postMessage(request);
+  }
+
+  private receive(reply: Reply) {
+    switch (reply.kind) {
+      case 'looks':
+        this.receiveLooks(reply.drawn);
+        break;
+      case 'tile':
+        this.tiles.add(reply.pos, reply.mesh);
+        this.changeState({ problem: undefined });
+        this.redraw();
+        break;
+      case 'failed':
+        this.changeState({ problem: reply.reason });
+        if (reply.request.kind === 'looks') this.askForLooksLater();
+        else this.tiles.retryLater(reply.request.pos, () => this.retryTiles());
+        this.redraw();
+    }
+  }
+
+  private receiveLooks(drawn: DrawnLooks | undefined) {
+    if (!drawn) {
+      this.changeState({ stage: 'waiting', problem: undefined });
+      this.askForLooksLater();
+      return;
+    }
+    this.renderer.setLooks(drawn);
+    this.changeState({ stage: 'ready', problem: undefined });
+    this.redraw();
+  }
+
+  // Tiles that failed are only asked for again if they're still on the screen, so this also clears
+  // the problem in case none are
+  private retryTiles() {
+    this.changeState({ problem: undefined });
+    this.redraw();
+  }
+
+  private askForLooksLater() {
+    setTimeout(() => this.ask({ kind: 'looks' }), RETRY_DELAY);
+  }
+
+  private redraw() {
+    this.frame ??= requestAnimationFrame(now => {
+      this.frame = undefined;
+      this.draw(now);
+    });
+  }
+
+  private draw(now: number) {
+    this.continueSwing(now);
+    this.renderer.draw(this.camera, this.tiles.inView(this.camera));
+    if (this.state.stage !== 'ready') return;
+    this.tiles.forgetFurthest(this.camera);
+    this.tiles.loadInView(this.camera);
+  }
+
+  private continueSwing(now: number) {
+    if (!this.swing) return;
+    const { from, to, start } = this.swing;
+    const done = reducedMotion() ? 1 : Math.min(1, Math.max(0, (now - start) / SWING_TIME));
+    const eased = done * done * (3 - 2 * done);
+    this.camera.yaw = from.yaw + (to.yaw - from.yaw) * eased;
+    this.camera.pitch = from.pitch + (to.pitch - from.pitch) * eased;
+    if (done < 1) this.redraw();
+    else this.swing = undefined;
+  }
+}
+
+function reducedMotion(): boolean {
+  return matchMedia('(prefers-reduced-motion: reduce)').matches;
+}

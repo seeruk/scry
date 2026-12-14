@@ -17,6 +17,7 @@ import (
 	"github.com/seeruk/scry/service/internal/storage"
 	"github.com/seeruk/scry/service/internal/tile"
 	"github.com/seeruk/scry/service/internal/visitor"
+	"github.com/seeruk/scry/service/web"
 	"golang.org/x/term"
 )
 
@@ -70,7 +71,7 @@ func (c *Container) HTTPServerRoutine() *httpdaemon.Routine {
 func (c *Container) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/connector/", connector.NewHandler(c.config.Connector.Key, c.TileStore(), c.LooksStore()))
-	mux.Handle("/", visitor.NewHandler(c.TileStore(), c.LooksStore()))
+	mux.Handle("/", visitor.NewHandler(c.TileStore(), c.LooksStore(), web.Page()))
 	return mux
 }
 

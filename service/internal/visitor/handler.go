@@ -21,15 +21,40 @@ type handler struct {
 	tiles *tile.Store
 }
 
-// NewHandler returns a handler for visitors' requests.
-func NewHandler(tiles *tile.Store, looks *looks.Store) http.Handler {
+// NewHandler returns a handler for visitors' requests. The page has the files that Vite built.
+func NewHandler(tiles *tile.Store, looks *looks.Store, page fs.FS) http.Handler {
 	h := &handler{tiles: tiles}
 
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /{$}", servePage(page))
+	mux.HandleFunc("GET /assets/", serveAssets(page))
 	mux.HandleFunc("GET /asset-pack", serveFile(looks.OpenAssetPack, "application/zip"))
 	mux.HandleFunc("GET /biomes", serveFile(looks.OpenBiomes, "application/json"))
 	mux.HandleFunc("GET /maps/{map}/tiles/{x}/{z}", h.serveTile)
 	return mux
+}
+
+// servePage returns a handler that sends the page, which browsers check for a new version of each
+// time.
+func servePage(page fs.FS) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if _, err := fs.Stat(page, "index.html"); err != nil {
+			http.Error(w, "The page wasn't built before the service was. See the service's README.", http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-cache")
+		http.ServeFileFS(w, r, page, "index.html")
+	}
+}
+
+// serveAssets returns a handler that sends what the page is made of. Each file's name has a hash of
+// what's in it, so browsers can keep them forever.
+func serveAssets(page fs.FS) http.HandlerFunc {
+	files := http.FileServerFS(page)
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		files.ServeHTTP(w, r)
+	}
 }
 
 // serveFile returns a handler that sends the file that open returns, or 404 if it's not there.

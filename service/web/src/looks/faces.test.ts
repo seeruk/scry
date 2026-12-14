@@ -1,0 +1,26 @@
+import { expect, test } from 'vitest';
+import { type Corner, SIDES } from './asset-pack';
+import { FaceList, fluidFaces } from './faces';
+
+const outwards: Corner[] = [[0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]];
+
+// facing gives which way a face points, from its corners going anticlockwise
+function facing([a, b, c]: Corner[]): number[] {
+  const u = b!.map((n, i) => n - a![i]!), v = c!.map((n, i) => n - a![i]!);
+  return [u[1]! * v[2]! - u[2]! * v[1]!, u[2]! * v[0]! - u[0]! * v[2]!, u[0]! * v[1]! - u[1]! * v[0]!]
+    .map(n => Math.sign(n) + 0);
+}
+
+test("a fluid's faces point outwards, as they're only drawn from the front", () => {
+  expect(fluidFaces(1, 0, 0).map(face => facing(face.corners))).toEqual(outwards);
+});
+
+test('a face without a side is shaded by its angle', () => {
+  const faces = new FaceList([{ layer: 0, x: 0, y: 0, size: 16 }]);
+  for (const face of fluidFaces(1, 0, 0)) faces.add({ ...face, shade: undefined, layer: 'solid' });
+  const slope: Corner[] = [[0, 1, 0], [0, 0, 1], [1, 0, 1], [1, 1, 0]];
+  faces.add({ corners: slope, uvs: [[0, 0], [0, 1], [1, 1], [1, 0]], texture: 0, layer: 'solid' });
+
+  expect(faces.looks.map(look => look.shade)).toEqual([0.5, 1, 0.8, 0.8, 0.6, 0.6, 0.9]);
+  expect(faces.looks.slice(0, SIDES.length).every(look => look.cull === 6)).toBe(true);
+});

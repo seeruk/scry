@@ -1,0 +1,102 @@
+:root {
+  color-scheme: dark;
+  --panel: rgb(20 24 30 / 85%);
+  --pressed: #b85a08;
+  --edge: 12px;
+  font: 600 14px/1.4 system-ui, sans-serif;
+  color: #fff;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: #8fa8bf;
+}
+
+#map {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  /* The map does its own panning and zooming */
+  touch-action: none;
+  cursor: grab;
+}
+
+#map:active {
+  cursor: grabbing;
+}
+
+.controls {
+  position: fixed;
+  bottom: max(var(--edge), env(safe-area-inset-bottom));
+  left: var(--edge);
+  right: var(--edge);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  /* Only the buttons are in the way of the map */
+  pointer-events: none;
+}
+
+.group {
+  display: flex;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--panel);
+  pointer-events: auto;
+}
+
+button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  user-select: none;
+  touch-action: manipulation;
+}
+
+button:hover:not(:disabled) {
+  background: rgb(255 255 255 / 12%);
+}
+
+button[aria-pressed='true'],
+button[aria-pressed='true']:hover {
+  background: var(--pressed);
+}
+
+button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+button:focus-visible,
+#map:focus-visible {
+  outline: 3px solid #ffd089;
+  outline-offset: -3px;
+}
+
+.message {
+  position: fixed;
+  top: max(var(--edge), env(safe-area-inset-top));
+  left: 50%;
+  translate: -50%;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(480px, 100vw - 2 * var(--edge));
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: var(--panel);
+}
+
+.message[hidden] {
+  display: none;
+}

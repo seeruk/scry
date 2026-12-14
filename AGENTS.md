@@ -1,8 +1,8 @@
 # Scry
 
 Live web maps of a Minecraft server: a connector on the server sends visible blocks to a Go service,
-and the browser draws them with WebGL. Everything up to the web page is built so far, for an import
-of the Overworld, and the plan in `README.md` is the order to build the rest in.
+and the browser draws them with WebGL. The plan in `README.md` is the order to build it in, and
+its first two steps are done.
 
 ## Layout
 
@@ -10,10 +10,11 @@ of the Overworld, and the plan in `README.md` is the order to build the rest in.
   for Fabric, and `exporter/`, the asset exporter.
 - `service/` (AGPL 3.0) is for the Go service, with the web page it serves in `web/`.
 - `lab/` is for prototypes, kept to learn from. Nothing in it is shipped, or used by the rest.
-- `docs/asset-pack.md` describes the formats of the asset pack and biomes, which `AssetPack.java`
-  and `BiomeLooks.java` have to match.
-- `docs/chunk-format.md` describes how chunks are sent and stored, which `ChunkMessage.java` and the
-  service's `internal/chunk` have to match. Both test the same example, so change them together.
+- `docs/asset-pack.md` describes the formats of the asset pack and biomes, which `AssetPack.java`,
+  `BiomeLooks.java`, and the page's `src/looks/` have to match.
+- `docs/chunk-format.md` describes how chunks are sent and stored, which `ChunkMessage.java`, the
+  service's `internal/chunk`, and the page's `src/tile/message.ts` have to match. They all test the
+  same example, so change them together.
 - The connector and service share a format, not code. Before moving code between them, check
   ADR 0005, as their licences differ.
 
@@ -23,6 +24,9 @@ Run `./gradlew build` in `connector/` to build and test everything in it. The te
 that Gradle downloads, and the connector's game tests start a server with it.
 
 Run `go test -race ./...` and `golangci-lint run ./...` in `service/`.
+
+Run `npm test` and `npm run build` in `service/web/`. The service has the page built into it, so
+build the page before the service.
 
 ## Before changing things
 

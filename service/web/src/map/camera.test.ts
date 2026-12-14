@@ -1,0 +1,93 @@
+import { expect, test } from 'vitest';
+import { Camera, MAX_ZOOM, MIN_ZOOM } from './camera';
+
+function cameraAt(x: number, z: number, yaw: number, pitch: number): Camera {
+  const camera = new Camera();
+  Object.assign(camera, { width: 1200, height: 800, zoom: 4, yaw, pitch });
+  camera.moveTo(x, z);
+  return camera;
+}
+
+const topDown = (x = 0, z = 0) => cameraAt(x, z, 0, Math.PI / 2);
+const isometric = (x = 0, z = 0) => cameraAt(x, z, Math.PI / 4, Math.PI / 6);
+
+// onScreen gives where a tile's corner is on the screen, in CSS pixels from the middle of it. The
+// rest is how far to go from that corner, at sea level, to be somewhere else in the tile.
+function onScreen(camera: Camera, tile: { x: number; z: number }, east = 0, up = 0, south = 0) {
+  const m = camera.matrix(), offset = camera.offset(tile);
+  const x = offset[0] + east, z = offset[2] + south;
+  return {
+    right: (m[0]! * x + m[4]! * up + m[8]! * z) * camera.width / 2,
+    down: -(m[1]! * x + m[5]! * up + m[9]! * z) * camera.height / 2,
+  };
+}
+
+// hasBlockOnScreen looks for a tile's blocks on the screen, checking every 8th each way
+function hasBlockOnScreen(camera: Camera, tile: { x: number; z: number }, bottom: number, top: number) {
+  for (let east = 0; east <= 128; east += 8) {
+    for (let south = 0; south <= 128; south += 8) {
+      for (let y = bottom; y <= top; y += 8) {
+        const { right, down } = onScreen(camera, tile, east, y - 63, south);
+        if (Math.abs(right) < camera.width / 2 && Math.abs(down) < camera.height / 2) return true;
+      }
+    }
+  }
+  return false;
+}
+
+test('from above, east is right and south is down', () => {
+  const { right, down } = onScreen(topDown(), { x: 1, z: 1 });
+  expect(right).toBeCloseTo(128 * 4);
+  expect(down).toBeCloseTo(128 * 4);
+});
+
+test('panning moves the map by as many pixels, from any angle', () => {
+  for (const camera of [topDown(), isometric(), cameraAt(0, 0, 2.5, 1)]) {
+    const before = onScreen(camera, { x: 1, z: 0 });
+    camera.pan(30, -50);
+    const after = onScreen(camera, { x: 1, z: 0 });
+    expect(after.right - before.right).toBeCloseTo(30, 2);
+    expect(after.down - before.down).toBeCloseTo(-50, 2);
+  }
+});
+
+test("zooming keeps what's under the pointer there", () => {
+  const camera = isometric();
+  const pointer = onScreen(camera, { x: 1, z: 0 });
+  camera.zoomBy(1.7, pointer.right, pointer.down);
+  expect(camera.zoom).toBeCloseTo(6.8);
+  expect(onScreen(camera, { x: 1, z: 0 }).right).toBeCloseTo(pointer.right, 2);
+  expect(onScreen(camera, { x: 1, z: 0 }).down).toBeCloseTo(pointer.down, 2);
+});
+
+test('zooming past the limits leaves the map where it is', () => {
+  const camera = topDown(10, 20);
+  camera.zoomBy(1000, 0, 0);
+  expect(camera.zoom).toBe(MAX_ZOOM);
+  camera.zoomBy(2, 300, 300);
+  expect([camera.x, camera.z]).toEqual([10, 20]);
+  camera.zoomBy(0.0001, 0, 0);
+  expect(camera.zoom).toBe(MIN_ZOOM);
+});
+
+test('every tile on the screen is listed, with the closest first', () => {
+  // 300 blocks by 200, around the middle of a tile
+  expect(topDown(64, 64).tilesInView(0, 1)).toHaveLength(9);
+  expect(topDown(64, 64).tilesInView(0, 1)[0]).toEqual({ x: 0, z: 0 });
+
+  for (const camera of [isometric(-500, 900), cameraAt(70, -70, 1, 0.9)]) {
+    const listed = new Set(camera.tilesInView(30, 200).map(({ x, z }) => `${x},${z}`));
+    for (let x = -20; x <= 20; x++) {
+      for (let z = -20; z <= 20; z++) {
+        if (hasBlockOnScreen(camera, { x, z }, 30, 200)) expect(listed).toContain(`${x},${z}`);
+      }
+    }
+    expect(listed.size).toBeLessThan(40);
+  }
+});
+
+test('positions near the edge of the world are still exact', () => {
+  const camera = topDown(29_999_900, 0);
+  expect(camera.offset({ x: 234_374, z: 0 })[0]).toBe(234_374 * 128 - 29_999_900);
+  expect(onScreen(camera, { x: 234_374, z: 0 }).right).toBeCloseTo((234_374 * 128 - 29_999_900) * 4, 2);
+});

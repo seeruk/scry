@@ -1,11 +1,19 @@
 # Scry's service
 
-Stores what the [connector](../connector) sends, and serves the maps. So far, it only serves their
-tiles, and what they're drawn with, without a page to see them on.
+Stores what the [connector](../connector) sends, and serves the maps, with the page to see them on.
 
 ## Running it
 
-Copy `config.dist.yml` to `config.yml`, set the connector's key in it, then run:
+The page is built into the service, so build that first, in `web/`. It needs
+[Node.js](https://nodejs.org) 22.12 or newer:
+
+```sh
+npm ci
+npm run build
+```
+
+Copy `config.dist.yml` to `config.yml`, set the connector's key in it, then run this, and open
+`http://localhost:8080`:
 
 ```sh
 go run ./cmd/scryd
@@ -23,6 +31,12 @@ what's in the file, or instead of one with `-config=`:
 | `SCRY_HTTP_ADDRESS` | `http.address` |
 | `SCRY_LOGGER_LEVEL` | `logger.level` |
 | `SCRY_STORAGE_PATH` | `storage.path` |
+
+## Working on the page
+
+Run `npm run dev` in `web/`, with the service running too. It serves the page on
+`http://localhost:5173`, and shows changes as you make them. It gets maps from the service at
+`http://127.0.0.1:8080`, or at `SCRY_SERVICE` if that's set.
 
 ## Storage
 
