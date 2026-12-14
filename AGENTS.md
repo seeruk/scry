@@ -1,0 +1,34 @@
+# Scry
+
+Live web maps of a Minecraft server: a connector on the server sends visible blocks to a Go service,
+and the browser draws them with WebGL. Nothing is built yet, and the plan in `README.md` is the
+order to build it in.
+
+## Layout
+
+- `connector/` (MPL 2.0) is for everything that runs with Minecraft's code: `fabric/`, the connector
+  for Fabric, and `exporter/`, the asset exporter.
+- `service/` (AGPL 3.0) is for the Go service, with the web page it serves in `web/`.
+- `lab/` is for prototypes, kept to learn from. Nothing in it is shipped, or used by the rest.
+- The connector and service share a format, not code. Before moving code between them, check
+  ADR 0005, as their licences differ.
+
+## Before changing things
+
+- Use the words in `GLOSSARY.md`, in code as well as docs, e.g. "server" is only ever the Minecraft
+  server, and ours is the "service".
+- Read the titles in `docs/adr/`, and any that bear on the work, before changing how something is
+  designed. When a decision changes, its ADR changes with it.
+
+## Rules
+
+- **Mojang's files stay out of git, releases, and test data**, along with anything made from them,
+  e.g. an asset pack, or a test's expected models (ADR 0002). Make test data by hand, or have the
+  test download the game's files.
+- **What's hidden stays on the server** (ADR 0007). Leave out hidden blocks and players in the
+  connector, before anything is sent, not in the service or the page.
+- **The server's main thread only copies what it has to** (ADR 0012). Everything else the connector
+  does happens on another thread.
+- **The service works with older connectors** (ADR 0005), so a change to what's sent has to keep
+  reading what they send.
+- Commit messages have no attribution lines, e.g. no `Co-Authored-By`.

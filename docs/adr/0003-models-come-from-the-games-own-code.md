@@ -1,0 +1,37 @@
+# Models come from the game's own code
+
+The asset exporter gets Scry's models by running the game client's code, without a window, and
+saving what it would have drawn in our own format: each block state's faces, with their corners,
+textures, and colours. The client already knows how to turn its files into models, so we never copy
+those rules, or keep up with them as they change.
+
+Some blocks have no model files, as the client draws them in code (e.g. chests, shulker boxes,
+banners, and heads). Those go through one interface in the client, so an implementation of our own
+records their faces too. I tried this with 26.4: it made models for about 37,700 block states in
+three seconds, including all 86 of the blocks drawn in code.
+
+The connector runs the asset exporter as a process of its own when the server starts on a version of
+the game that the service has no asset pack for, then sends the pack to the service. The server
+already has the right version of Java, so the service doesn't need any.
+
+It loads the game's files as the client does, so it can load resource packs over them too. Owners
+list the ones they want in the connector's config, and the asset pack is made with their textures
+and models.
+
+## Consequences
+
+- It needs the client and its libraries, which are downloaded from Mojang (see ADR 0002).
+- It relies on the client's internals, so a new game version can break it until it's updated.
+- Fluids aren't covered, as their shape depends on the blocks around them, so we work that out
+  ourselves. Nor is anything that comes from a block's own data, e.g. a sign's text.
+- Blocks added by mods aren't covered yet, as the exporter would have to load the mods to know about
+  them, so they're shown with a placeholder. What a resource pack does to items and entities isn't
+  either, as maps don't show them.
+
+## Considered Options
+
+- **Reading the game's model files ourselves**: there'd be no Java needed, but we'd have to copy the
+  client's rules for inheritance, rotation, and multipart blocks, and blocks drawn in code aren't in
+  the files at all.
+- **Making models by hand for the blocks drawn in code**: what I'd expected to need, until it turned
+  out that the client gives us all of them.

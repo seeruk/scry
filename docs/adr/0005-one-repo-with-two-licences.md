@@ -1,0 +1,29 @@
+# One repo, with two licences
+
+Everything is in this repo, in two folders that don't share code, so they're easy to split up later
+if we need to. Their licences depend on what they run with:
+
+- **`connector/` is under the MPL 2.0**, with the connectors and the asset exporter. They run along
+  with Minecraft's own code, and other mods use the API, so they need a licence that allows both.
+  It's what my other mods use too.
+- **`service/` is under the AGPL 3.0**, with the service and the web page it serves. Anyone can run
+  it, but if they change it and run it for other people, they have to share their changes.
+
+`main` has the newest version of everything. A game version that's older, but still supported, gets
+a branch for its connector, which only gets fixes. The service is only ever released from `main`,
+and it keeps working with older connectors, as servers don't all update at once.
+
+## Consequences
+
+- Code can't be moved from `service/` to `connector/` without thinking about its licence. That's
+  only simple while I've written all of it.
+
+## Considered Options
+
+- **The AGPL for everything**: simpler, but a connector runs as one program with Minecraft, which
+  isn't under a compatible licence, and mods using the API would have the same problem.
+- **MIT for everything**: simpler still, but someone could make a closed version of the service, and
+  charge for it.
+- **A repo for each**: it'd suit the licences and the branches, but there's a lot that'll change on
+  both sides at once early on. If we split them, the docs stay here, and the connector moves to a
+  `scry-connector` repo.
