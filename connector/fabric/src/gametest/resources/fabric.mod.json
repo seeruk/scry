@@ -1,0 +1,17 @@
+{
+    "schemaVersion": 1,
+    "id": "scry-gametest",
+    "version": "${version}",
+    "name": "Scry GameTests",
+    "license": "MPL-2.0",
+    "environment": "*",
+    "entrypoints": {
+        "fabric-gametest": [
+            "dev.seeruk.scry.connector.imports.ImporterGameTest",
+            "dev.seeruk.scry.connector.world.ChunkReaderGameTest"
+        ]
+    },
+    "depends": {
+        "scry": "*"
+    }
+}

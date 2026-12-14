@@ -8,8 +8,8 @@ add a map that shows them (see ADR 0011).
 The same goes for anything else that's hidden, e.g. a player who's chosen not to be shown. What's in
 chests and other containers is never sent either.
 
-It also keeps storage small. On natural terrain, a full region's visible blocks come to about
-0.7 MB, where all of its blocks would be about 5 MB.
+It also keeps storage small. On natural terrain, a full region's visible blocks come to 0.7 to
+1.2 MB, where all of its blocks would be about 5 MB.
 
 ## Consequences
 

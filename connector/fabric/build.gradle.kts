@@ -1,0 +1,65 @@
+plugins {
+    `java-library`
+
+    alias(libs.plugins.loom)
+}
+
+group = "dev.seeruk.scry"
+version = "0.1.0"
+
+base {
+    archivesName = "scry-fabric"
+}
+
+dependencies {
+    minecraft(libs.minecraft)
+    implementation(libs.fabric.loader)
+    implementation(libs.fabric.api)
+
+    implementation(libs.snakeyaml.engine)
+    include(libs.snakeyaml.engine)
+
+    testImplementation(libs.fabric.loader.junit)
+}
+
+fabricApi {
+    configureTests {
+        createSourceSet = true
+        modId = "scry-gametest"
+        enableGameTests = true
+        enableClientGameTests = false
+    }
+}
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(libs.versions.java.get().toInt())
+}
+
+tasks.withType<JavaCompile>().configureEach {
+    options.release = libs.versions.java.get().toInt()
+}
+
+tasks.withType<ProcessResources>().configureEach {
+    val version = project.version.toString()
+    inputs.property("version", version)
+
+    filesMatching("fabric.mod.json") {
+        expand("version" to version)
+    }
+}
+
+tasks.jar {
+    from(rootProject.file("LICENSE"))
+}
+
+tasks.test {
+    useJUnitPlatform()
+}
+
+// Each run starts with a fresh world, so nothing's left over from the last one
+val deleteGameTestWorld = tasks.register<Delete>("deleteGameTestWorld") {
+    delete(layout.buildDirectory.dir("run/gameTest/world"))
+}
+tasks.named { it == "runGameTest" }.configureEach {
+    dependsOn(deleteGameTestWorld)
+}

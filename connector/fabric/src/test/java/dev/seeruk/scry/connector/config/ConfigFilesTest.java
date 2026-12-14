@@ -1,0 +1,110 @@
+package dev.seeruk.scry.connector.config;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+public class ConfigFilesTest {
+    @TempDir
+    private Path folder;
+
+    @Test
+    void usesTheDefaultsWithoutAnySettings() {
+        assertEquals(Optional.empty(), ConfigFiles.load(folder).service().address());
+    }
+
+    @Test
+    void writesTheDefaultsForOwnersToRead() {
+        ConfigFiles.load(folder);
+
+        assertTrue(Files.exists(folder.resolve(ConfigFiles.DEFAULTS)), "Didn't write the defaults");
+    }
+
+    @Test
+    void putsSettingsOverTheDefaults() throws IOException {
+        final var defaults = ConfigFiles.load(folder);
+        writeSettings("service:\n  address: https://map.example.com\n  key: secret\n");
+
+        final var config = ConfigFiles.load(folder);
+        assertEquals(Optional.of(URI.create("https://map.example.com")), config.service().address());
+        assertEquals("secret", config.service().key());
+        assertEquals(defaults.imports(), config.imports());
+    }
+
+    @Test
+    void failsWithAnAddressThatCannotBeUsed() throws IOException {
+        final var addresses = List.of(
+            "localhost:8080",
+            "http://scry_service:8080",
+            "http://localhost:99999",
+            "http://localhost:8080/?map=1"
+        );
+        for (final var address : addresses) {
+            writeSettings("service:\n  address: " + address + "\n  key: secret\n");
+
+            assertThrows(ConfigException.class, () -> ConfigFiles.load(folder), address);
+        }
+    }
+
+    @Test
+    void failsWithAnAddressButNoKey() throws IOException {
+        writeSettings("service:\n  address: http://localhost:8080\n");
+
+        assertThrows(ConfigException.class, () -> ConfigFiles.load(folder));
+    }
+
+    @Test
+    void failsWithAKeyThatCannotBeSent() throws IOException {
+        for (final var key : List.of("schlüssel", "two words", "\"new line\\n\"")) {
+            writeSettings("service:\n  address: http://localhost:8080\n  key: " + key + "\n");
+
+            assertThrows(ConfigException.class, () -> ConfigFiles.load(folder), key);
+        }
+    }
+
+    @Test
+    void keepsTheKeyOutOfErrors() throws IOException {
+        final var mistakes = List.of(
+            "service:\n  key: 12345\n",
+            "service:\n  key: 12345ü\n",
+            "service:\n  key: \"12345\" x\n",
+            "service:\n  key: *12345\n",
+            "service:\n  key: !12345 x\n",
+            "service:\n  key:12345\n",
+            "service:\n  address:http://localhost:8080\n  key:12345\n",
+            "service:\n  - key: 12345\n"
+        );
+        for (final var mistake : mistakes) {
+            writeSettings(mistake);
+
+            final var error = assertThrows(ConfigException.class, () -> ConfigFiles.load(folder), mistake);
+            final var log = new StringWriter();
+            error.printStackTrace(new PrintWriter(log));
+            assertFalse(log.toString().contains("12345"), log.toString());
+        }
+    }
+
+    @Test
+    void keepsTheKeyOutOfItsText() throws IOException {
+        writeSettings("service:\n  address: http://localhost:8080\n  key: secret\n");
+
+        assertFalse(ConfigFiles.load(folder).toString().contains("secret"));
+    }
+
+    private void writeSettings(String settings) throws IOException {
+        Files.writeString(folder.resolve(ConfigFiles.SETTINGS), settings);
+    }
+}

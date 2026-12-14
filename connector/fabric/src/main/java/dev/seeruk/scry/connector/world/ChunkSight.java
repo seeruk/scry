@@ -1,0 +1,149 @@
+package dev.seeruk.scry.connector.world;
+
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.RenderShape;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.NoteBlockInstrument;
+
+import java.util.ArrayList;
+import java.util.BitSet;
+import java.util.List;
+
+/**
+ * Finds what can be seen of a chunk on a surface map, in a {@link BlockGrid}, which must be lit.
+ */
+final class ChunkSight {
+    private static final int CHUNK_WIDTH = 16;
+    // With a space on each side of the chunk
+    private static final int SPACES_WIDTH = CHUNK_WIDTH + 2;
+    private static final int SIDES = 6;
+    private static final int DAYLIGHT = 0xF0;
+
+    private ChunkSight() {}
+
+    /**
+     * Finds the chunk's visible blocks, in the order of a {@link VisibleChunk}.
+     */
+    static List<VisibleBlock> blocks(BlockGrid grid, ChunkPos pos) {
+        final var blocks = new ArrayList<VisibleBlock>();
+        for (var y = 0; y < grid.height(); y++) {
+            for (var z = 0; z < CHUNK_WIDTH; z++) {
+                final var start = BlockGrid.index(grid.startX(pos), y, grid.startZ(pos) + z);
+                for (var x = 0; x < CHUNK_WIDTH; x++) {
+                    final var sides = visibleSides(grid, start + x);
+                    if (sides != 0) {
+                        blocks.add(block(grid, start + x, x, y, z, sides));
+                    }
+                }
+            }
+        }
+        return blocks;
+    }
+
+    // A side can be seen if daylight reaches the space next to it, unless the block there covers it
+    private static int visibleSides(BlockGrid grid, int i) {
+        final var palette = grid.palette();
+        final var block = grid.blocks()[i];
+        if (block == BlockPalette.AIR || isNeverDrawn(palette.state(block))) {
+            return 0;
+        }
+
+        var sides = 0;
+        for (var side = 0; side < SIDES; side++) {
+            if (!isDaylit(grid, i + BlockGrid.step(side))) {
+                continue;
+            }
+            final var next = grid.blocks()[i + BlockGrid.step(side)];
+            final var joined = next == block && palette.joins(block, side);
+            if (!joined && !palette.covers(next, opposite(side))) {
+                sides |= 1 << side;
+            }
+        }
+        return sides;
+    }
+
+    // Whether light can get into the block from a space that one of its visible sides faces. It
+    // can't through a top slab's top, for example, so the light under that has to be left out, as
+    // it could be a sealed room's.
+    private static boolean isInsideVisible(BlockGrid grid, int i, int visibleSides) {
+        final var palette = grid.palette();
+        final var block = grid.blocks()[i];
+        if (palette.state(block).isSolidRender()) {
+            return false;
+        }
+        for (var side = 0; side < SIDES; side++) {
+            if ((visibleSides >> side & 1) == 0) {
+                continue;
+            }
+            final var next = grid.blocks()[i + BlockGrid.step(side)];
+            if (!palette.stopsBetween(next, block, opposite(side))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isDaylit(BlockGrid grid, int i) {
+        return i >= 0 && (grid.light()[i] & DAYLIGHT) != 0;
+    }
+
+    private static int opposite(int side) {
+        return side ^ 1;
+    }
+
+    // Barriers, light blocks, and structure voids. Fluids and some blocks like end portals look
+    // invisible too, but the game draws those in other ways.
+    private static boolean isNeverDrawn(BlockState state) {
+        return state.getRenderShape() == RenderShape.INVISIBLE
+            && state.getFluidState().isEmpty()
+            && !state.hasBlockEntity();
+    }
+
+    private static VisibleBlock block(BlockGrid grid, int i, int x, int y, int z, int visibleSides) {
+        final var state = grid.palette().state(grid.blocks()[i]);
+        final var sides = isInsideVisible(grid, i, visibleSides) ? visibleSides | VisibleBlock.INSIDE : visibleSides;
+        return new VisibleBlock(x, grid.minY() + y, z, withoutSecrets(state), sides);
+    }
+
+    // Some states say more than can be seen. A note block's instrument depends on the block under
+    // it, and a jukebox says whether there's a record inside.
+    private static BlockState withoutSecrets(BlockState state) {
+        return state.trySetValue(BlockStateProperties.NOTEBLOCK_INSTRUMENT, NoteBlockInstrument.HARP)
+            .trySetValue(BlockStateProperties.HAS_RECORD, false);
+    }
+
+    /**
+     * Finds the light in each space that the chunk's visible blocks face. The spaces are in the
+     * order of a {@link VisibleChunk}.
+     */
+    static byte[] light(BlockGrid grid, ChunkPos pos, List<VisibleBlock> blocks) {
+        final var spaces = spacesFaced(grid, blocks);
+        final var light = new byte[spaces.cardinality()];
+        var count = 0;
+        for (var i = spaces.nextSetBit(0); i >= 0; i = spaces.nextSetBit(i + 1)) {
+            final var x = i % SPACES_WIDTH - 1;
+            final var z = i / SPACES_WIDTH % SPACES_WIDTH - 1;
+            final var y = i / (SPACES_WIDTH * SPACES_WIDTH);
+            light[count++] = grid.light()[BlockGrid.index(grid.startX(pos) + x, y, grid.startZ(pos) + z)];
+        }
+        return light;
+    }
+
+    private static BitSet spacesFaced(BlockGrid grid, List<VisibleBlock> blocks) {
+        final var steps = new int[]{
+            -SPACES_WIDTH * SPACES_WIDTH, SPACES_WIDTH * SPACES_WIDTH, -SPACES_WIDTH, SPACES_WIDTH, -1, 1, 0
+        };
+        final var spaces = new BitSet();
+        for (final var block : blocks) {
+            final var y = block.y() - grid.minY();
+            final var space = (y * SPACES_WIDTH + block.z() + 1) * SPACES_WIDTH + block.x() + 1;
+            for (var side = 0; side < steps.length; side++) {
+                if ((block.sides() >> side & 1) != 0) {
+                    spaces.set(space + steps[side]);
+                }
+            }
+        }
+        return spaces;
+    }
+}

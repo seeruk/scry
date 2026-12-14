@@ -40,7 +40,7 @@ of the isometric view, at twice the CSS resolution, skipping chunks that are off
 
 | Stored for a full region | Size |
 | --- | --- |
-| Visible blocks | 0.7 MB |
+| Visible blocks | 0.7 to 1.2 MB |
 | Zoomed-out images, every level | 0.1 to 0.3 MB |
 | 3D models, ready to draw | 22 to 25 MB |
 | Isometric images, from one angle in daylight | 38 to 49 MB |

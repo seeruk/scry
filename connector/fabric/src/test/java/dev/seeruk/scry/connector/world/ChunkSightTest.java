@@ -1,0 +1,220 @@
+package dev.seeruk.scry.connector.world;
+
+import net.minecraft.SharedConstants;
+import net.minecraft.core.Direction;
+import net.minecraft.server.Bootstrap;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.JukeboxBlock;
+import net.minecraft.world.level.block.NoteBlock;
+import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.Half;
+import net.minecraft.world.level.block.state.properties.NoteBlockInstrument;
+import net.minecraft.world.level.block.state.properties.SlabType;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+public class ChunkSightTest {
+    private static final int EVERY_SIDE = 0b111111;
+
+    @BeforeAll
+    static void startGame() {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+    }
+
+    @Test
+    void seesOnlyTheSurfaceOfTheGround() {
+        final var visible = ground().visible();
+
+        assertEquals(16 * 16, visible.size());
+        for (final var block : visible) {
+            assertEquals(10, block.y());
+            assertEquals(sides(Direction.UP), block.sides());
+        }
+    }
+
+    @Test
+    void leavesOutSealedRooms() {
+        final var grids = ground().fill(4, 4, 4, 8, 6, 8, Blocks.AIR).set(6, 4, 6, Blocks.DIAMOND_BLOCK);
+
+        assertEquals(List.of(), of(grids.visible(), Blocks.DIAMOND_BLOCK));
+    }
+
+    @Test
+    void leavesOutRoomsUnderBlocksThatStopLight() {
+        final var roofs = List.of(
+            Blocks.OAK_SLAB.defaultBlockState(),
+            Blocks.OAK_SLAB.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.TOP),
+            Blocks.OAK_STAIRS.defaultBlockState(),
+            Blocks.FARMLAND.defaultBlockState(),
+            Blocks.DIRT_PATH.defaultBlockState(),
+            Blocks.TINTED_GLASS.defaultBlockState()
+        );
+        for (final var roof : roofs) {
+            assertEquals(List.of(), of(room(roof).visible(), Blocks.DIAMOND_BLOCK), () -> "Seen through " + roof);
+        }
+    }
+
+    @Test
+    void leavesOutLightUnderBlocksThatStopIt() {
+        final var topSlab = Blocks.OAK_SLAB.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.TOP);
+        final var topStairs = Blocks.OAK_STAIRS.defaultBlockState().setValue(StairBlock.HALF, Half.TOP);
+        final var roofs = Map.of(
+            "top slabs", room(topSlab),
+            "upside-down stairs", room(topStairs),
+            "a mix of slabs", room(topSlab).fill(4, 10, 4, 5, 10, 8, Blocks.OAK_SLAB)
+        );
+        roofs.forEach((name, room) -> {
+            final var grid = room.set(6, 8, 6, Blocks.GLOWSTONE).lit();
+            for (final var light : ChunkSight.light(grid, Grids.CHUNK, ChunkSight.blocks(grid, Grids.CHUNK))) {
+                assertEquals(0, light & 15, () -> "Lit through " + name);
+            }
+        });
+    }
+
+    @Test
+    void leavesOutRoomsUnderAMixOfSlabs() {
+        // The slabs only cover the faces between them when they're put together
+        final var top = Blocks.OAK_SLAB.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.TOP);
+        final var grids = room(Blocks.OAK_SLAB.defaultBlockState()).fill(4, 10, 4, 5, 10, 8, top);
+
+        assertEquals(List.of(), of(grids.visible(), Blocks.DIAMOND_BLOCK));
+    }
+
+    @Test
+    void leavesOutBlocksCoveredByTheOneAbove() {
+        for (final var cover : List.of(Blocks.OAK_SLAB, Blocks.MOSS_CARPET, Blocks.REPEATER)) {
+            final var grids = ground().set(6, 10, 6, cover).set(6, 9, 6, Blocks.DIAMOND_BLOCK);
+
+            assertEquals(List.of(), of(grids.visible(), Blocks.DIAMOND_BLOCK), () -> "Seen under " + cover);
+        }
+    }
+
+    @Test
+    void leavesOutWhatStatesSayIsHidden() {
+        final var noteBlock = Blocks.NOTE_BLOCK.defaultBlockState();
+        final var jukebox = Blocks.JUKEBOX.defaultBlockState();
+        final var visible = new Grids()
+            .set(4, 10, 4, noteBlock.setValue(NoteBlock.INSTRUMENT, NoteBlockInstrument.BELL))
+            .set(8, 10, 8, jukebox.setValue(JukeboxBlock.HAS_RECORD, true))
+            .visible();
+
+        assertEquals(List.of(noteBlock, jukebox), visible.stream().map(VisibleBlock::state).toList());
+    }
+
+    @Test
+    void leavesOutBlocksThatAreNeverDrawn() {
+        final var grids = new Grids().set(4, 10, 4, Blocks.BARRIER).set(8, 10, 8, Blocks.LIGHT);
+
+        assertEquals(List.of(), grids.visible());
+    }
+
+    @Test
+    void seesIntoRoomsWithAWindow() {
+        final var grids = ground()
+            .fill(4, 8, 4, 8, 9, 8, Blocks.AIR)
+            .set(6, 10, 6, Blocks.GLASS)
+            .set(4, 8, 4, Blocks.DIAMOND_BLOCK);
+
+        assertEquals(1, of(grids.visible(), Blocks.DIAMOND_BLOCK).size());
+    }
+
+    @Test
+    void seesTheSeaFloor() {
+        final var grids = ground().fill(0, 11, 0, 15, 50, 15, Blocks.WATER);
+
+        assertEquals(16 * 16, of(grids.visible(), Blocks.STONE).size());
+    }
+
+    @Test
+    void leavesOutWaterInsideWater() {
+        final var grids = new Grids().fill(-16, 1, -16, 31, 10, 31, Blocks.WATER);
+
+        final var visible = grids.visible();
+        // The bottom layer's lower side is the bottom of the world, which can't be seen
+        assertEquals(16 * 16, visible.stream().filter(block -> block.y() == 10).count());
+        assertEquals(16 * 16, visible.stream().filter(block -> block.y() == 1).count());
+        assertEquals(2 * 16 * 16, visible.size());
+    }
+
+    @Test
+    void seesSidesInTheNextChunk() {
+        final var visible = new Grids().set(15, 10, 8, Blocks.STONE).visible();
+
+        assertEquals(EVERY_SIDE, visible.getFirst().sides());
+    }
+
+    @Test
+    void hidesSidesNextToUnexploredChunks() {
+        final var visible = new Grids().unexplored(new ChunkPos(1, 0)).set(15, 10, 8, Blocks.STONE).visible();
+
+        assertEquals(EVERY_SIDE & ~sides(Direction.EAST), visible.getFirst().sides());
+    }
+
+    @Test
+    void marksTheInsideOfBlocksThatCanBeSeenThroughOrAround() {
+        final var visible = new Grids().set(4, 10, 4, Blocks.TORCH).set(8, 10, 8, Blocks.GLASS).visible();
+
+        assertEquals(EVERY_SIDE | VisibleBlock.INSIDE, of(visible, Blocks.TORCH).getFirst().sides());
+        assertEquals(EVERY_SIDE | VisibleBlock.INSIDE, of(visible, Blocks.GLASS).getFirst().sides());
+    }
+
+    @Test
+    void listsEachFacedSpaceOnce() {
+        // The space between the two blocks is faced by both
+        final var grid = new Grids().set(4, 10, 4, Blocks.STONE).set(6, 10, 4, Blocks.STONE).lit();
+
+        final var light = ChunkSight.light(grid, Grids.CHUNK, ChunkSight.blocks(grid, Grids.CHUNK));
+        assertEquals(11, light.length);
+    }
+
+    @Test
+    void listsLightFromTheBottomUpThenNorthToSouthThenWestToEast() {
+        final var grid = new Grids().set(0, 10, 4, Blocks.STONE).set(2, 10, 4, Blocks.GLOWSTONE).lit();
+
+        final var stone = List.of(new VisibleBlock(0, 10, 4, Blocks.STONE.defaultBlockState(), EVERY_SIDE));
+        final var daylight = 15 << 4;
+        assertArrayEquals(
+            new byte[]{
+                // Below, which is only lit from the sides, then north, west, east, south, and above
+                (byte) (14 << 4 | 12),
+                (byte) (daylight | 12),
+                (byte) (daylight | 10),
+                (byte) (daylight | 14),
+                (byte) (daylight | 12),
+                (byte) (daylight | 12)
+            },
+            ChunkSight.light(grid, Grids.CHUNK, stone)
+        );
+    }
+
+    private static Grids ground() {
+        return new Grids().fill(-16, 0, -16, 31, 10, 31, Blocks.STONE);
+    }
+
+    // A room in the ground, with a diamond block on its floor
+    private static Grids room(BlockState roof) {
+        return ground()
+            .fill(4, 7, 4, 8, 9, 8, Blocks.AIR)
+            .fill(4, 10, 4, 8, 10, 8, roof)
+            .set(6, 7, 6, Blocks.DIAMOND_BLOCK);
+    }
+
+    private static List<VisibleBlock> of(List<VisibleBlock> visible, Block block) {
+        return visible.stream().filter(seen -> seen.state().is(block)).toList();
+    }
+
+    private static int sides(Direction side) {
+        return 1 << side.ordinal();
+    }
+}

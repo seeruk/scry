@@ -1,0 +1,101 @@
+# How the connector sends chunks
+
+The connector sends the service what can be seen of each explored chunk, several at a time. This is
+version 1 of the format:
+
+```
+POST /connector/maps/<map>/chunks
+Authorization: Bearer <key>
+Content-Type: application/octet-stream
+Content-Encoding: gzip
+```
+
+The `<map>` is the map's ID, which is only ever `overworld` so far. The `<key>` is the secret in
+both the connector's and the service's config. Each chunk replaces all of what the service already
+had for it.
+
+The connector sends the same message again, waiting longer each time (up to a minute), until it gets
+a status from 200 to 299. It doesn't read the rest of the reply. A service should reply with 401 if
+the key's wrong, and 415 if it doesn't know the format's version.
+
+## The message
+
+Once it's unzipped, a message has these, one after another:
+
+| What | Written as |
+| --- | --- |
+| The format's version | A number |
+| The lowest Y in the world, e.g. -64 | A signed number |
+| Every block state in the message | Names |
+| Every biome in the message | Names |
+| How many chunks there are | A number |
+| Each chunk | See [Chunks](#chunks) |
+
+They're written as:
+
+- **A number** has 7 bits in each byte, with the lowest first. A byte's highest bit is set if there
+  are more to come. It's the same as a varint in Protocol Buffers.
+- **A signed number** is written as a number, after turning 0, -1, 1, and -2 into 0, 1, 2, and 3,
+  and so on. It's the same as a `sint32` in Protocol Buffers.
+- **Names** start with a number for how many there are. Each is the number of bytes in it, then the
+  name in UTF-8.
+
+A state's name is its block's ID, then its properties, as in an [asset pack](asset-pack.md#blocks),
+e.g. `minecraft:oak_slab[type=bottom,waterlogged=false]`. A block with no properties only has its
+ID, e.g. `minecraft:stone`.
+
+Any property that gives away something hidden has its default, e.g. a note block's `instrument`,
+which depends on the block under it.
+
+## Chunks
+
+Everything in a chunk goes from the bottom layer up, then from north to south, then from west to
+east. It has the same number of blocks, states, and sides, so each block has the one in the same
+place in each list:
+
+| What | Written as |
+| --- | --- |
+| The chunk's X, then its Z | Signed numbers |
+| The biome of each of its 256 columns | Numbers, which are indexes in the message's biomes |
+| How many visible blocks it has | A number |
+| Where each block is | Numbers, which are how far each is from the last |
+| Each block's state | Numbers, which are indexes in the message's states |
+| Each block's visible sides | A byte each |
+| The light in each space that those sides face | A byte each |
+
+Indexes start from 0. A chunk with no visible blocks is still sent, as it's been explored.
+
+A column's biome is the one at its highest visible block, or at the lowest Y if it has none.
+
+### Where blocks are
+
+A block's position is `((y - lowest Y) * 16 + z) * 16 + x`, where `x` and `z` are from 0 to 15. The
+first block's is how far it is from 0.
+
+### Sides
+
+Each side that can be seen is a bit, from the lowest: down, up, north, south, west, and east. Then
+there's one more if the block can be seen into or around from one of those sides (e.g. a torch,
+glass, or water), for the parts of it that aren't against a side. A slab at the top of its space
+doesn't have it if only its top can be seen, for example.
+
+A side isn't there if daylight doesn't reach the space it faces, or if the block in that space
+covers it, as a slab or carpet does to the top of the block below. It's also left out between two
+blocks with the same state, if the game doesn't draw it there, e.g. inside water.
+
+### Light
+
+Every visible side faces a space: the one next to it, or the block's own for the seventh bit. Each
+space is in the list once, even if several sides face it. How many there are isn't written, so work
+out which they are from the blocks' sides. They can be just outside of the chunk, with an `x` or `z`
+of -1 or 16, or a `y` that's one above the top of the world.
+
+The higher 4 bits are daylight, and the lower 4 are light from other blocks, both from 0 to 15.
+Light from other blocks works as it does in the game. Daylight differs by going straight down at
+full strength through anything that lets light through (e.g. water and leaves), and by stopping at
+lava (see [ADR 0011](adr/0011-surface-maps-and-cave-maps.md)).
+
+## Changing it
+
+Older connectors have to keep working (see [ADR 0005](adr/0005-one-repo-with-two-licences.md)), so
+any change needs a new version, and the service has to keep reading the old ones.

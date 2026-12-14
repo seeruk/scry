@@ -39,6 +39,7 @@ mods, and connectors for other platforms, might come later.
 
 - [GLOSSARY.md](GLOSSARY.md) has what our words mean.
 - [docs/asset-pack.md](docs/asset-pack.md) describes what maps are drawn with.
+- [docs/chunk-format.md](docs/chunk-format.md) describes what the connector sends to the service.
 - [docs/adr/](docs/adr) has the decisions behind Scry, and why we made them.
 
 ## Licences

@@ -1,0 +1,21 @@
+# These are the defaults, and any changes to this file are lost. To change a setting, put it in
+# `config.yml` instead, next to this file, e.g.:
+#
+#   service:
+#     address: "http://localhost:8080"
+#     key: "something long and secret"
+
+# The service that stores your maps, and shows them to visitors.
+service:
+  # Nothing is sent until this is set. Use https if the service is on another machine, as the key
+  # is sent to it too.
+  address: ""
+  # The same secret key as in the service's own config. It must be set if the address is.
+  key: ""
+
+# An import sends every explored chunk to the service. It happens once for a new map, and you can do
+# it again with `/scry import`.
+import:
+  # The most chunks to import each second. The import slows down by itself when the server is
+  # struggling to keep up, so this is for leaving it more room, or for a faster import.
+  chunks_per_second: 100

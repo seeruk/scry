@@ -13,6 +13,10 @@ on another.
 An import goes through every chunk that's been explored, and never generates new ones. It runs by
 itself when a map is new, carries on after a restart, and can be started with a command.
 
+An import goes a tile at a time on one thread, starting around the world's spawn, up to 100 chunks a
+second by default. Once the server's using 60% of the time it has for each tick, the limit starts to
+drop, down to a twentieth of it when there's no time left.
+
 Chunks that are already loaded are copied from memory, as their saved copies can be out of date. An
 import reads the rest with the game's own code, but without loading them into the world, so they
 take next to nothing from the main thread. Everything after that is the same for both.
@@ -27,6 +31,11 @@ already:
 | Chunks a second             | 1,000 to 12,000   | 250 to 930         |
 | Main thread, for each chunk | No more than idle | 0.5 to 2 ms        |
 | Longest tick                | 6 ms              | 38 ms              |
+
+I tried the finished import on a server with 2 cores, a 2 GB heap, and 592 cows, with the 1.20.6
+world. Ticks took about 12 ms, with or without an import, and it got through 290 chunks a second
+with no limit. Speeding up the ticks until there was no time left slowed it down from 100 chunks a
+second to under 10.
 
 ## Consequences
 

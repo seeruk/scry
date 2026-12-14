@@ -3,9 +3,11 @@
 Owners list their maps in the connector's config, and each is a dimension, a kind, and a height that
 everything above is cut off at. The kind decides which of its blocks are visible:
 
-- **Surface maps** show what daylight reaches. It goes straight down through air and water at full
-  strength, so sea floors are kept however deep they are, then spreads up to 15 blocks under
-  overhangs and into cave mouths. Lava blocks it, as you can't see through it.
+- **Surface maps** show what daylight reaches. It goes straight down at full strength through
+  anything that lets light through, so sea floors are kept however deep they are, then spreads up to
+  15 blocks under overhangs and into cave mouths. It's stopped by whatever stops light in the game,
+  including parts of blocks (e.g. the bottom of a slab, or farmland), so those keep a room secret
+  too. Lava also stops it, as you can't see through it.
 - **Cave maps** show everything that touches air or a fluid, so they have every cave and
   sealed room.
 
@@ -21,7 +23,8 @@ I compared the two on three regions of natural terrain. For a full region, a sur
 
 - Daylight fades as it spreads, so the opening of a deep cave goes dark, and is drawn as black where
   the visible blocks stop.
-- A room with a window or an open doorway is on a surface map, as daylight gets in.
+- A room with a window or a doorway is on a surface map, as daylight gets in. A door or trapdoor
+  doesn't stop it, even when it's shut, as it doesn't stop light in the game.
 
 ## Considered Options
 

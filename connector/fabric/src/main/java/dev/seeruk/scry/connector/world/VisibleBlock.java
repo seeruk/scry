@@ -1,0 +1,19 @@
+package dev.seeruk.scry.connector.world;
+
+import net.minecraft.core.Direction;
+import net.minecraft.world.level.block.state.BlockState;
+
+/**
+ * A block that can be seen on a map.
+ *
+ * @param x The block's X in its chunk, from 0 to 15.
+ * @param y The block's Y in the world.
+ * @param z The block's Z in its chunk, from 0 to 15.
+ * @param state The block's state, with the defaults for any properties that say what's hidden.
+ * @param sides The sides that can be seen, as a bit for each, in the order of {@link Direction}.
+ *     There's also {@link #INSIDE}, if the block can be seen into or around.
+ */
+public record VisibleBlock(int x, int y, int z, BlockState state, int sides) {
+    /** The bit for the inside of a block. */
+    public static final int INSIDE = 1 << 6;
+}
