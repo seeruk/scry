@@ -9,7 +9,11 @@ Nothing has to be loaded ahead of time, as a tile's path comes from its coordina
 only keeps what's live in memory (e.g. players), so a bigger world needs more disk, but not more
 memory than a small one.
 
-Tiles of that size average about 34 KB, so a changed chunk only means rewriting a small file. It's
+Each file is a message in the format that the connector sends chunks in (see
+`docs/chunk-format.md`), with every chunk that the tile has. That way, there's only one format to
+describe, and for the service and the page to read.
+
+Tiles of that size average 35 to 60 KB, so a changed chunk only means rewriting a small file. It's
 written beside the old one, then swapped in, so nobody's ever sent half a tile.
 
 ## Considered Options
@@ -21,3 +25,7 @@ written beside the old one, then swapped in, so nobody's ever sent half a tile.
   region with 803 of its chunks took up 3.3 MB, not 0.6 MB.
 - **A file for each region**: there'd be fewer files, but every change would rewrite about 0.7 MB,
   and send it to everyone looking at it.
+- **A format only for tiles**, with each kind of thing grouped for the whole tile, not for each
+  chunk: they'd be 6% smaller, but it'd be another format to keep.
+- **Brotli or Zstandard instead of gzip**: tiles would be up to 16% smaller, but browsers only take
+  Brotli over HTTPS, and not all of them take Zstandard. Brotli also took about 50 times as long.

@@ -1,7 +1,9 @@
 # How the connector sends chunks
 
-The connector sends the service what can be seen of each explored chunk, several at a time. This is
-version 1 of the format:
+The connector sends the service what can be seen of each explored chunk, several at a time. The
+service stores each tile in the same format, as [a message](#the-message) with all of its chunks.
+
+This is how version 1 is sent:
 
 ```
 POST /connector/maps/<map>/chunks
@@ -17,6 +19,9 @@ had for it.
 The connector sends the same message again, waiting longer each time (up to a minute), until it gets
 a status from 200 to 299. It doesn't read the rest of the reply. A service should reply with 401 if
 the key's wrong, and 415 if it doesn't know the format's version.
+
+A message can have up to 1,024 chunks, and be up to 4 MB, or 16 MB once it's unzipped. That's far
+more than a tile needs.
 
 ## The message
 

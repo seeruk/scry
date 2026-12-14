@@ -1,0 +1,155 @@
+package chunk
+
+import (
+	"encoding/binary"
+	"fmt"
+	"math"
+)
+
+// reader reads version 1 of the format. Once something's wrong, it keeps the first error, and
+// everything it reads after that is empty.
+//
+// It doesn't make room for things before reading them, as a damaged message could say it has
+// billions.
+type reader struct {
+	left []byte
+	err  error
+}
+
+// message reads everything after the version.
+func (r *reader) message() Message {
+	message := Message{MinY: r.signed()}
+	if message.MinY < lowestY || message.MinY > highestY {
+		r.fail("no world starts at %d", message.MinY)
+	}
+	states := r.names()
+	biomes := r.names()
+
+	count := r.number()
+	if count > maxChunks {
+		r.fail("over %d chunks", maxChunks)
+	}
+	for range count {
+		message.Chunks = append(message.Chunks, r.chunk(message.MinY, states, biomes))
+		if r.err != nil {
+			break
+		}
+	}
+	return message
+}
+
+func (r *reader) chunk(minY int, states, biomes []string) Chunk {
+	chunk := Chunk{Pos: Pos{X: r.signed(), Z: r.signed()}}
+	for i := range chunk.Biomes {
+		chunk.Biomes[i] = r.nameIn(biomes)
+	}
+
+	position := 0
+	highest := (highestY-minY+1)*columns - 1
+	for i := range r.number() {
+		step := r.number()
+		if i > 0 && step == 0 {
+			r.fail("two blocks in the same place")
+		}
+		if step > highest-position {
+			r.fail("block is too high")
+		}
+		position += step
+		if r.err != nil {
+			return Chunk{}
+		}
+
+		chunk.Blocks = append(chunk.Blocks, Block{
+			X: position % width,
+			Y: position/columns + minY,
+			Z: position / width % width,
+		})
+	}
+	for i := range chunk.Blocks {
+		chunk.Blocks[i].State = r.nameIn(states)
+	}
+	for i, sides := range r.bytes(len(chunk.Blocks)) {
+		if sides > allSides {
+			r.fail("unknown side")
+		}
+		chunk.Blocks[i].Sides = Sides(sides)
+	}
+
+	if r.err != nil {
+		return Chunk{}
+	}
+	chunk.Light = r.bytes(spacesFaced(chunk.Blocks))
+	return chunk
+}
+
+func (r *reader) names() []string {
+	var names []string
+	for range r.number() {
+		names = append(names, string(r.bytes(r.number())))
+		if r.err != nil {
+			break
+		}
+	}
+	return names
+}
+
+// nameIn reads an index, and returns the name it's for.
+func (r *reader) nameIn(names []string) string {
+	index := r.number()
+	if r.err != nil {
+		return ""
+	}
+	if index >= len(names) {
+		r.fail("index %d is out of %d names", index, len(names))
+		return ""
+	}
+	return names[index]
+}
+
+func (r *reader) number() int {
+	if r.err != nil {
+		return 0
+	}
+
+	number, size := binary.Uvarint(r.left)
+	if size <= 0 || number > math.MaxInt32 {
+		r.fail("not a number")
+		return 0
+	}
+	r.left = r.left[size:]
+	return int(number)
+}
+
+func (r *reader) signed() int {
+	if r.err != nil {
+		return 0
+	}
+
+	number, size := binary.Varint(r.left)
+	if size <= 0 || number < math.MinInt32 || number > math.MaxInt32 {
+		r.fail("not a signed number")
+		return 0
+	}
+	r.left = r.left[size:]
+	return int(number)
+}
+
+func (r *reader) bytes(count int) []byte {
+	if r.err != nil {
+		return nil
+	}
+	if count > len(r.left) {
+		r.fail("ends %d bytes early", count-len(r.left))
+		return nil
+	}
+
+	read := r.left[:count:count]
+	r.left = r.left[count:]
+	return read
+}
+
+func (r *reader) fail(format string, args ...any) {
+	if r.err == nil {
+		r.err = fmt.Errorf(format, args...)
+	}
+}

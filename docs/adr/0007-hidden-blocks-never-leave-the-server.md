@@ -9,7 +9,7 @@ The same goes for anything else that's hidden, e.g. a player who's chosen not to
 chests and other containers is never sent either.
 
 It also keeps storage small. On natural terrain, a full region's visible blocks come to 0.7 to
-1.2 MB, where all of its blocks would be about 5 MB.
+1.3 MB, where all of its blocks would be about 5 MB.
 
 ## Consequences
 

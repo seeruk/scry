@@ -1,0 +1,20 @@
+# These are the defaults. To change any, copy this file to `config.yml`, and change them there.
+
+# What the connector on your Minecraft server sends your maps to.
+connector:
+  # The same secret key as in the connector's own config. It must be set, either here or in the
+  # `SCRY_CONNECTOR_KEY` environment variable. To keep it in a file of its own instead, use the
+  # file's path, e.g. `secret://file//run/secrets/scry_key`.
+  key: ""
+
+http:
+  # The address and port to listen on, e.g. `127.0.0.1:8080` to only be reached from this machine.
+  address: ":8080"
+
+logger:
+  # What to log: `debug`, `info`, `warn`, or `error`, and anything worse.
+  level: info
+
+storage:
+  # The folder to keep your maps in. It doesn't need backing up, as an import puts it all back.
+  path: data

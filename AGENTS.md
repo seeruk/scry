@@ -1,8 +1,9 @@
 # Scry
 
 Live web maps of a Minecraft server: a connector on the server sends visible blocks to a Go service,
-and the browser draws them with WebGL. Only the asset exporter and the connector's import are built
-so far, and the plan in `README.md` is the order to build the rest in.
+and the browser draws them with WebGL. Only the asset exporter, the connector's import, and the
+part of the service that stores it are built so far. The plan in `README.md` is the order to build
+the rest in.
 
 ## Layout
 
@@ -11,7 +12,8 @@ so far, and the plan in `README.md` is the order to build the rest in.
 - `service/` (AGPL 3.0) is for the Go service, with the web page it serves in `web/`.
 - `lab/` is for prototypes, kept to learn from. Nothing in it is shipped, or used by the rest.
 - `docs/asset-pack.md` describes the asset pack's format, which `AssetPack.java` has to match.
-- `docs/chunk-format.md` describes how chunks are sent, which `ChunkMessage.java` has to match.
+- `docs/chunk-format.md` describes how chunks are sent and stored, which `ChunkMessage.java` and the
+  service's `internal/chunk` have to match. Both test the same example, so change them together.
 - The connector and service share a format, not code. Before moving code between them, check
   ADR 0005, as their licences differ.
 
@@ -19,6 +21,8 @@ so far, and the plan in `README.md` is the order to build the rest in.
 
 Run `./gradlew build` in `connector/` to build and test everything in it. The tests use the game
 that Gradle downloads, and the connector's game tests start a server with it.
+
+Run `go test -race ./...` and `golangci-lint run ./...` in `service/`.
 
 ## Before changing things
 

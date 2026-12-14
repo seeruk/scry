@@ -1,0 +1,100 @@
+package internal
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"time"
+
+	"github.com/lmittmann/tint"
+	"github.com/seeruk/go-daemon/httpdaemon"
+	"github.com/seeruk/go-errslog"
+	"github.com/seeruk/scry/service/internal/connector"
+	"github.com/seeruk/scry/service/internal/tile"
+	"golang.org/x/term"
+)
+
+// Container makes the service's dependencies from its configuration. It exits the process if one
+// can't be made.
+type Container struct {
+	config Config
+
+	httpServerRoutine *httpdaemon.Routine
+	logger            *slog.Logger
+	tileStore         *tile.Store
+}
+
+// NewContainer returns a container that makes dependencies from config.
+func NewContainer(config Config) *Container {
+	return &Container{config: config}
+}
+
+// HTTPServerRoutine returns the singleton routine that runs the HTTP server.
+func (c *Container) HTTPServerRoutine() *httpdaemon.Routine {
+	if c.httpServerRoutine == nil {
+		c.httpServerRoutine = httpdaemon.NewRoutine(
+			&http.Server{
+				Addr:              c.config.HTTP.Address,
+				Handler:           c.Handler(),
+				ErrorLog:          slog.NewLogLogger(c.Logger().Handler(), slog.LevelWarn),
+				ReadHeaderTimeout: 10 * time.Second,
+				ReadTimeout:       time.Minute,
+				IdleTimeout:       2 * time.Minute,
+			},
+			httpdaemon.OnServe(func(listener net.Listener, _ *http.Server) {
+				slog.Info("started HTTP server", "address", listener.Addr().String())
+			}),
+			httpdaemon.OnStop(func(_ net.Listener, _ *http.Server, err error) {
+				if err != nil && !errors.Is(err, context.Canceled) {
+					slog.Error("HTTP server failed", "error", err)
+					return
+				}
+				slog.Info("stopped HTTP server")
+			}),
+		)
+	}
+	return c.httpServerRoutine
+}
+
+// Handler returns the handler for every HTTP request.
+func (c *Container) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.Handle("/connector/", connector.NewHandler(c.config.Connector.Key, c.TileStore()))
+	return mux
+}
+
+// Logger returns the singleton logger.
+func (c *Container) Logger() *slog.Logger {
+	if c.logger == nil {
+		c.logger = slog.New(errslog.NewHandler(c.logHandler()))
+	}
+	return c.logger
+}
+
+// TileStore returns the singleton store of tiles.
+func (c *Container) TileStore() *tile.Store {
+	if c.tileStore == nil {
+		store, err := tile.OpenStore(c.config.Storage.Path)
+		if err != nil {
+			c.fatal("couldn't open the storage folder", err)
+		}
+		c.tileStore = store
+	}
+	return c.tileStore
+}
+
+// logHandler returns a handler that's easy to read in a terminal, or JSON anywhere else.
+func (c *Container) logHandler() slog.Handler {
+	if term.IsTerminal(int(os.Stderr.Fd())) {
+		return tint.NewTextHandler(os.Stderr, &tint.Options{Level: c.config.Logger.Level})
+	}
+	return slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: c.config.Logger.Level})
+}
+
+func (c *Container) fatal(message string, err error) {
+	c.Logger().Error(message, "error", err)
+	os.Exit(1)
+}
