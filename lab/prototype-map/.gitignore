@@ -1,0 +1,6 @@
+# Made from Minecraft's files, so it can't be published (see ADR 0002)
+/page/*.bin
+/page/*.blocks
+/page/meta.json
+
+/exporter/out/
