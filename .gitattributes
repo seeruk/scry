@@ -1,0 +1,5 @@
+# The Linux start script needs LF, and Windows' needs CRLF
+/connector/gradlew      text eol=lf
+*.bat                   text eol=crlf
+
+*.jar                   binary

@@ -1,8 +1,8 @@
 # Scry
 
 Live web maps of a Minecraft server: a connector on the server sends visible blocks to a Go service,
-and the browser draws them with WebGL. Nothing is built yet, and the plan in `README.md` is the
-order to build it in.
+and the browser draws them with WebGL. Only the asset exporter is built so far, and the plan in
+`README.md` is the order to build the rest in.
 
 ## Layout
 
@@ -10,8 +10,14 @@ order to build it in.
   for Fabric, and `exporter/`, the asset exporter.
 - `service/` (AGPL 3.0) is for the Go service, with the web page it serves in `web/`.
 - `lab/` is for prototypes, kept to learn from. Nothing in it is shipped, or used by the rest.
+- `docs/asset-pack.md` describes the asset pack's format, which `AssetPack.java` has to match.
 - The connector and service share a format, not code. Before moving code between them, check
   ADR 0005, as their licences differ.
+
+## Commands
+
+Run `./gradlew build` in `connector/` to build and test everything in it. The asset exporter's tests
+use the game that Gradle downloads.
 
 ## Before changing things
 

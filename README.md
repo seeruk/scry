@@ -3,7 +3,7 @@
 Live web maps of your Minecraft server, drawn in the browser to look like the game. Scry is free,
 open source, and made to be light on your server, with very little to store.
 
-**It's still being designed, so there's nothing to install yet.**
+**It's still being built, so there's nothing to install yet.**
 
 ## How it works
 
@@ -38,6 +38,7 @@ mods, and connectors for other platforms, might come later.
 ## Docs
 
 - [GLOSSARY.md](GLOSSARY.md) has what our words mean.
+- [docs/asset-pack.md](docs/asset-pack.md) describes what maps are drawn with.
 - [docs/adr/](docs/adr) has the decisions behind Scry, and why we made them.
 
 ## Licences

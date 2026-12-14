@@ -14,6 +14,11 @@ The connector runs the asset exporter as a process of its own when the server st
 the game that the service has no asset pack for, then sends the pack to the service. The server
 already has the right version of Java, so the service doesn't need any.
 
+It doesn't use any native code, as the client's native libraries don't cover every server (there are
+none for Linux on ARM, e.g. a Raspberry Pi). The client only needs them for textures, so we read
+those with Java instead, and make the ones that a resource pack cuts out of others, or recolours.
+What it makes is in the format that `docs/asset-pack.md` describes.
+
 It loads the game's files as the client does, so it can load resource packs over them too. Owners
 list the ones they want in the connector's config, and the asset pack is made with their textures
 and models.
@@ -24,9 +29,9 @@ and models.
 - It relies on the client's internals, so a new game version can break it until it's updated.
 - Fluids aren't covered, as their shape depends on the blocks around them, so we work that out
   ourselves. Nor is anything that comes from a block's own data, e.g. a sign's text.
-- Blocks added by mods aren't covered yet, as the exporter would have to load the mods to know about
-  them, so they're shown with a placeholder. What a resource pack does to items and entities isn't
-  either, as maps don't show them.
+- Blocks added by mods aren't covered yet, as the asset exporter would have to load the mods to know
+  about them, so they're shown with a placeholder. What a resource pack does to items and entities
+  isn't either, as maps don't show them.
 
 ## Considered Options
 
