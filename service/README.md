@@ -1,6 +1,7 @@
 # Scry's service
 
-Stores what the [connector](../connector) sends, and serves the maps. So far, it only stores them.
+Stores what the [connector](../connector) sends, and serves the maps. So far, it only serves their
+tiles, without a page to see them on.
 
 ## Running it
 
@@ -27,7 +28,7 @@ what's in the file, or instead of one with `-config=`:
 
 Each [tile](../GLOSSARY.md#maps) is a file, e.g. `maps/overworld/r.-1.0/t.-4.3.gz` is the one at -4
 and 3, in the same region as `r.-1.0.mca`. They're in the same
-[format](../docs/chunk-format.md) as the connector sends.
+[format](../docs/chunk-format.md) as the connector sends, and browsers get them as they are.
 
 To start a map again, delete its folder, then run `/scry import` on the Minecraft server.
 

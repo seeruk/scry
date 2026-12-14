@@ -14,6 +14,7 @@ import (
 	"github.com/seeruk/go-errslog"
 	"github.com/seeruk/scry/service/internal/connector"
 	"github.com/seeruk/scry/service/internal/tile"
+	"github.com/seeruk/scry/service/internal/visitor"
 	"golang.org/x/term"
 )
 
@@ -42,6 +43,7 @@ func (c *Container) HTTPServerRoutine() *httpdaemon.Routine {
 				ErrorLog:          slog.NewLogLogger(c.Logger().Handler(), slog.LevelWarn),
 				ReadHeaderTimeout: 10 * time.Second,
 				ReadTimeout:       time.Minute,
+				WriteTimeout:      time.Minute,
 				IdleTimeout:       2 * time.Minute,
 			},
 			httpdaemon.OnServe(func(listener net.Listener, _ *http.Server) {
@@ -63,6 +65,7 @@ func (c *Container) HTTPServerRoutine() *httpdaemon.Routine {
 func (c *Container) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/connector/", connector.NewHandler(c.config.Connector.Key, c.TileStore()))
+	mux.Handle("/maps/", visitor.NewHandler(c.TileStore()))
 	return mux
 }
 

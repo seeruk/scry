@@ -2,8 +2,7 @@
 
 Live web maps of a Minecraft server: a connector on the server sends visible blocks to a Go service,
 and the browser draws them with WebGL. Only the asset exporter, the connector's import, and the
-part of the service that stores it are built so far. The plan in `README.md` is the order to build
-the rest in.
+service's tiles are built so far, and the plan in `README.md` is the order to build the rest in.
 
 ## Layout
 

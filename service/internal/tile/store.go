@@ -43,6 +43,16 @@ func OpenStore(folder string) (*Store, error) {
 	return &Store{root: root}, nil
 }
 
+// Read returns a tile as it's stored, which is a chunk.Message from chunk.Marshal. It returns
+// fs.ErrNotExist if none of the tile has been explored.
+func (s *Store) Read(mapID string, pos Pos) ([]byte, error) {
+	folder, err := mapFolder(mapID)
+	if err != nil {
+		return nil, err
+	}
+	return s.root.ReadFile(tilePath(folder, pos))
+}
+
 // ReplaceChunks stores a message's chunks, replacing any that the map already has. The rest of each
 // tile's chunks are kept. If it returns an error, some of the message's tiles may have been stored.
 func (s *Store) ReplaceChunks(ctx context.Context, mapID string, message chunk.Message) error {
@@ -74,7 +84,7 @@ func (s *Store) ReplaceChunks(ctx context.Context, mapID string, message chunk.M
 }
 
 func (s *Store) replaceInTile(ctx context.Context, file string, replacements chunk.Message) error {
-	existing, err := s.read(ctx, file)
+	existing, err := s.existingChunks(ctx, file)
 	if err != nil {
 		return err
 	}
@@ -86,10 +96,10 @@ func (s *Store) replaceInTile(ctx context.Context, file string, replacements chu
 	return s.write(file, data)
 }
 
-// read returns a tile's chunks, or none if it isn't stored yet. A damaged tile has none either, as
-// an import can put them back, but refusing to replace it would stop the import. One from a newer
-// version of the service isn't damaged, so that's an error.
-func (s *Store) read(ctx context.Context, file string) (chunk.Message, error) {
+// existingChunks returns a tile's chunks, or none if it isn't stored yet. A damaged tile has none
+// either, as an import can put them back, but refusing to replace it would stop the import. One from
+// a newer version of the service isn't damaged, so that's an error.
+func (s *Store) existingChunks(ctx context.Context, file string) (chunk.Message, error) {
 	data, err := s.root.ReadFile(file)
 	if errors.Is(err, fs.ErrNotExist) {
 		return chunk.Message{}, nil

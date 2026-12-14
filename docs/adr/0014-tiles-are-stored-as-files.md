@@ -5,6 +5,10 @@ for each map and region, much as the game stores its worlds. A tile is stored ex
 so serving one is only sending a file, and browsers and proxies can cache it. Starting a map again
 just means deleting its folder.
 
+Browsers check that each tile they've kept is still the same before using it, going by a hash of
+the file. Importing a map again only changes the files of tiles that are different, so nobody has to
+download the rest again.
+
 Nothing has to be loaded ahead of time, as a tile's path comes from its coordinates. The service
 only keeps what's live in memory (e.g. players), so a bigger world needs more disk, but not more
 memory than a small one.

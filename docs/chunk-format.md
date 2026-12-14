@@ -1,7 +1,7 @@
 # How the connector sends chunks
 
 The connector sends the service what can be seen of each explored chunk, several at a time. The
-service stores each tile in the same format, as [a message](#the-message) with all of its chunks.
+service stores its [tiles](#tiles) in the same format.
 
 This is how version 1 is sent:
 
@@ -99,6 +99,20 @@ The higher 4 bits are daylight, and the lower 4 are light from other blocks, bot
 Light from other blocks works as it does in the game. Daylight differs by going straight down at
 full strength through anything that lets light through (e.g. water and leaves), and by stopping at
 lava (see [ADR 0011](adr/0011-surface-maps-and-cave-maps.md)).
+
+## Tiles
+
+The service stores and serves each tile as [a message](#the-message) with all of its explored
+chunks, from north to south, then from west to east:
+
+```
+GET /maps/<map>/tiles/<x>/<z>
+```
+
+The `<x>` and `<z>` are the tile's position, which is its chunks' positions divided by 8, rounded
+down. The service replies with 204 if none of the tile has been explored, and 404 if the address
+can't be a tile's. Browsers keep each tile, but ask if it's changed before they use it again, and
+get a 304 if it hasn't.
 
 ## Changing it
 
