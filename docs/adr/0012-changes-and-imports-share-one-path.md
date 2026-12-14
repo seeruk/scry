@@ -13,9 +13,41 @@ on another.
 An import goes through every chunk that's been explored, and never generates new ones. It runs by
 itself when a map is new, carries on after a restart, and can be started with a command.
 
+Chunks that are already loaded are copied from memory, as their saved copies can be out of date. An
+import reads the rest with the game's own code, but without loading them into the world, so they
+take next to nothing from the main thread. Everything after that is the same for both.
+
+I tried both ways on copies of four worlds, from 1.20.1, 1.20.6, 1.21.1, and 26.4, with nobody
+online. Every block was the same either way, other than a few that changed while the server ran
+(e.g. flowing water). The numbers for loading leave out the 1.21.1 world, as some of it was loaded
+already:
+
+|                             | Reading           | Loading, 8 at once |
+| --------------------------- | ----------------- | ------------------ |
+| Chunks a second             | 1,000 to 12,000   | 250 to 930         |
+| Main thread, for each chunk | No more than idle | 0.5 to 2 ms        |
+| Longest tick                | 6 ms              | 38 ms              |
+
+## Consequences
+
+- Which blocks are visible in a chunk depends on the 8 chunks around it, so the connector needs
+  those too. Without them, 28% to 78% of chunks had some wrong.
+- 26.4 marks every chunk from an older version as only partly generated until it's next loaded, so
+  the connector has to go by the status the chunk had before. Otherwise, an import would leave out
+  most of an older world.
+- Those chunks' biomes need finishing too, which the game's code can do without loading them. About
+  0.1% of blocks get a different biome than they would in the game, nearly all within 2 blocks of a
+  chunk's edge, where the game's own answer depends on which chunk it upgrades first.
+- The connector works out light from blocks (e.g. torches) itself, for every chunk. The game throws
+  away the light saved by versions before about 1.21.9, and what's saved can be missing light from
+  the chunks next to it. Mine matched the game's on all 830,000 lit blocks I compared in the three
+  older worlds, and took up to 2 ms a chunk.
+
 ## Considered Options
 
 - **Sending each change as it happens**: it's the most live, but a big explosion or a large edit
   would flood the service just when the server is busiest.
 - **Imports reading the world's files on their own**: the server wouldn't be involved, but there'd
   be two ways of reading chunks to keep the same.
+- **Imports loading chunks into the world**: it's how the game normally reads them, and upgrades old
+  ones fully, but it's slower, and every chunk is work for the main thread.
