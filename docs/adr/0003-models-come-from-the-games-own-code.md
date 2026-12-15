@@ -33,8 +33,9 @@ and models.
 - Fluids aren't covered, as their shape depends on the blocks around them, so we work that out
   ourselves. Nor is anything that comes from a block's own data, e.g. a sign's text.
 - Blocks added by mods aren't covered yet, as the asset exporter would have to load the mods to know
-  about them, so they're shown with a placeholder. What a resource pack does to items and entities
-  isn't either, as maps don't show them.
+  about them, so maps leave them out. A debug mode on the page will show them with the game's purple
+  and black texture instead. What a resource pack does to items and entities isn't covered either,
+  as maps don't show them.
 
 ## Considered Options
 

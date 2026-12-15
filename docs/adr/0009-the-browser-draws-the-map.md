@@ -20,6 +20,9 @@ shows if that's fewer (e.g. a phone saving its battery), and remembers the answe
 Visitors can aim for 30 instead, which also limits the map to 30, to save battery or keep blocks for
 longer. They can pick the point themselves too.
 
+Anything that makes the map look better but slower to draw (e.g. anti-aliasing) is a setting as
+well, so visitors can turn it down if their device is struggling.
+
 The map itself is drawn by plain TypeScript, with no framework. The controls around it (e.g. the
 player list, and the switches for layers) are in React, and tell the map what to show.
 

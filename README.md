@@ -27,10 +27,11 @@ The first version is for Fabric, and the newest version of the game:
 3. Zoom out, as far as the whole world.
 4. Add the Nether and the End.
 5. Add day and night.
-6. Show changes as they happen.
-7. Show players.
-8. Show named banners, in layers that can be switched on and off.
-9. Package it up, ready to install.
+6. Refine how the maps look, with settings to keep them smooth on slower devices.
+7. Show changes as they happen.
+8. Show players.
+9. Show named banners, in layers that can be switched on and off.
+10. Package it up, ready to install.
 
 After that comes an API for other mods (e.g. to show claims), then the 3D view. Blocks added by
 mods, and connectors for other platforms, might come later.
