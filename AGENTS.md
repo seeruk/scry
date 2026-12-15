@@ -33,7 +33,9 @@ build the page before the service.
 
 Run `connector/test-worlds/make.sh` to make the test worlds and import them into a store of their
 own. One has every block state, and the other has scenes for fluids, biomes, and light. Look at
-both, in both views, after changing how maps are drawn.
+both, in both views, after changing how maps are drawn. Run it with `explore` to make a bigger world
+as the game makes it, in a store of its own, to look around and try the controls in. Run it with
+`world` and a zip of a world someone's played to import that, in a store of its own too.
 
 ## Before changing things
 

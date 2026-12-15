@@ -4,14 +4,32 @@
 # other has scenes for what the grid doesn't show, west of it (see scenes.mcfunction), and the
 # Nether and the End around 0, 0, as the game makes them. They're made from the game's files, so
 # everything goes in fabric/build/test-worlds, which git leaves out.
+#
+# With `explore`, it makes a world to explore instead, in a store of its own, as the game makes it
+# from a fixed seed, in every dimension, and 2,048 blocks across around 0, 0. With `world` and a
+# zip of a world someone's played, it imports that world as it is, in a store of its own too.
 set -euo pipefail
 
 connector=$(cd "$(dirname "$0")/.." && pwd)
 run=$connector/fabric/build/test-worlds
-store=$run/store
+worlds=${1:-tests}
+case $worlds in
+  tests) store=$run/store ;;
+  explore) store=$run/explore-store ;;
+  world)
+    [[ -f ${2:-} ]] || { echo "Usage: $0 world <zip of a world>" >&2; exit 1; }
+    zip=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
+    store=$run/world-store
+    ;;
+  *) echo "Usage: $0 [explore | world <zip of a world>]" >&2; exit 1 ;;
+esac
 service_address=127.0.0.1:8127
 service_key=test-worlds
 server_port=25598
+
+# The world to explore's seed, and how far it goes from 0, 0 each way, in blocks
+explore_seed=20261215
+explore_reach=1024
 
 # The lines the server logs when it's ready, and when it's saved
 ready='\[Server thread/INFO\].*Done \('
@@ -61,10 +79,15 @@ start_service() {
 }
 
 # start_server starts the server with a new world called $1, of the type $2, with $3 as its
-# generator settings. Commands can be sent to it with `console`.
+# generator settings, and $4 as its seed if it's given. With no type, it's started with the world
+# that's there instead. Commands can be sent to it with `console`.
 start_server() {
-  echo "Starting the server with a new $1 world"
-  rm -rf "${run:?}/$1"
+  if [[ -n $2 ]]; then
+    echo "Starting the server with a new $1 world"
+    rm -rf "${run:?}/$1"
+  else
+    echo "Starting the server with the $1 world"
+  fi
   cat > "$run/server.properties" <<EOF
 server-ip=127.0.0.1
 server-port=$server_port
@@ -75,6 +98,7 @@ pause-when-empty-seconds=-1
 level-name=$1
 level-type=$2
 generator-settings=$3
+level-seed=${4:-}
 EOF
   log=$run/$1.log
   rm -f "$run/console"
@@ -101,6 +125,38 @@ wait_for() {
   fail "The server took too long, waiting for '$1'. Its log is in $log"
 }
 
+# generate makes the chunks within $explore_reach blocks of 0, 0 in dimension $1, loading a square
+# of 256 chunks at a time until they're all made, so the server doesn't keep them all at once
+generate() {
+  echo "Making $1"
+  local x z
+  for ((x = -explore_reach; x < explore_reach; x += 256)); do
+    for ((z = -explore_reach; z < explore_reach; z += 256)); do
+      local square="$x $z $((x + 255)) $((z + 255))"
+      console "execute in $1 run forceload add $square"
+      wait_until_loaded "$1" "$x" "$z"
+      console "execute in $1 run forceload remove $square"
+    done
+  done
+}
+
+# wait_until_loaded waits up to 300 seconds for every chunk in the square of 256 from $2, $3 in
+# dimension $1 to be loaded. It asks the server to check them all each second, until it says so.
+wait_until_loaded() {
+  local check="execute in $1" cx cz
+  for ((cx = $2; cx < $2 + 256; cx += 16)); do
+    for ((cz = $3; cz < $3 + 256; cz += 16)); do check+=" if loaded $cx 0 $cz"; done
+  done
+  local loaded="Loaded $1 $2 $3"
+  for _ in $(seq 300); do
+    console "$check run say $loaded"
+    sleep 1
+    if grep -qF "$loaded" "$log"; then return; fi
+    kill -0 "$server" 2> /dev/null || fail "The server stopped. Its log is in $log"
+  done
+  fail "The server took too long to make $1 around $2, $3. Its log is in $log"
+}
+
 # import_world saves the world, and imports every map. Its arguments are pairs of a map's ID, in the
 # order they're imported, and the fewest chunks it must have.
 import_world() {
@@ -114,7 +170,7 @@ import_world() {
   local i=0
   while (( $# > 0 )); do
     local imported="Finished importing $1, after sending [0-9]+ chunks"
-    wait_for "$imported" "${finished[i]}" 600
+    wait_for "$imported" "${finished[i]}" 3600
     local sent
     sent=$(grep -oE "$imported" "$log" | tail -1 | grep -oE '[0-9]+ chunks' | grep -oE '[0-9]+')
     (( sent >= $2 )) || fail "Only $sent of at least $2 chunks of $1 were imported. Its log is in $log"
@@ -173,14 +229,52 @@ make_debug() {
   stop_server
 }
 
+# make_explore makes the world to explore, and imports it
+make_explore() {
+  start_server explore minecraft:normal '' "$explore_seed"
+  generate minecraft:overworld
+  generate minecraft:the_nether
+  generate minecraft:the_end
+  import_world overworld 16384 nether 16384 end 16384
+  stop_server
+}
+
+# make_world unpacks the world in $zip, and imports it. The world's files can be at the top of the
+# zip, or in a folder in it. Its data packs are left out, as ones made for older versions stop the
+# server opening it, and the map doesn't need them.
+make_world() {
+  echo "Unpacking $zip"
+  rm -rf "${run:?}/played"
+  mkdir -p "$run/played"
+  unzip -q "$zip" -d "$run/played"
+  local found
+  found=$(find "$run/played" -maxdepth 2 -name level.dat -print -quit)
+  [[ -n $found ]] || fail "There's no level.dat in $zip, so it isn't a world"
+  if [[ $found != "$run/played/level.dat" ]]; then
+    mv "$run/played" "$run/unpacked"
+    mv "$(dirname "${found/#"$run/played"/"$run/unpacked"}")" "$run/played"
+    rm -rf "$run/unpacked"
+  fi
+  rm -rf "$run/played/datapacks"
+  start_server played '' ''
+  import_world overworld 1 nether 0 end 0
+  stop_server
+}
+
 mkdir -p "$run"
 accept_eula
 configure_connector
 trap cleanup EXIT
 start_service
-# The scenes go first, as their world has empty chunks around 0, 0 that would cover the grid
-make_scenes
-make_debug
+case $worlds in
+  explore) make_explore ;;
+  world) make_world ;;
+  *)
+    # The scenes go first, as their world has empty chunks around 0, 0 that would cover the grid
+    make_scenes
+    make_debug
+    ;;
+esac
 
 echo
 echo "Done. To see them, build the page, then run this in service/:"
