@@ -21,7 +21,8 @@ const (
 )
 
 // FromTile returns the relief at level 0 for a tile. Each pixel has the colour of what can be seen
-// from straight above, in its biome, and the height of the top of it. Light is left out.
+// from straight above, in its biome, the height of the top of it, and the light from other blocks
+// on it. Daylight is left out.
 func FromTile(pos tile.Pos, message chunk.Message, colours *Colours) Relief {
 	columns := make([]column, Width*Width)
 	for _, c := range message.Chunks {
@@ -30,18 +31,35 @@ func FromTile(pos tile.Pos, message chunk.Message, colours *Colours) Relief {
 		if left < 0 || left >= Width || top < 0 || top >= Width {
 			continue
 		}
+		faced := c.FacedLight()
 		// The blocks go from the bottom up, so going backwards finds each column's highest first
 		for _, block := range slices.Backward(c.Blocks) {
-			biome := colours.tints(c.Biomes[block.Z*chunkWidth+block.X])
-			columns[(top+block.Z)*Width+left+block.X].addBlock(block, colours, biome)
+			col := &columns[(top+block.Z)*Width+left+block.X]
+			if !col.seen {
+				col.light = lightOnTop(faced, block)
+			}
+			col.addBlock(block, colours, colours.tints(c.Biomes[block.Z*chunkWidth+block.X]))
 		}
 	}
 
 	var relief Relief
 	for i, col := range columns {
 		relief.Colours[i], relief.Heights[i] = col.pixel()
+		if relief.Colours[i] != 0 {
+			relief.Light[i] = col.light
+		}
 	}
 	return relief
+}
+
+// lightOnTop returns the light from other blocks on top of a block, or in it if its top can't be
+// seen, e.g. a torch's
+func lightOnTop(faced chunk.FacedLight, block chunk.Block) byte {
+	const fromBlocks = 0x0F
+	if block.Sides&chunk.Up != 0 {
+		return faced.Of(block, chunk.Up) & fromBlocks
+	}
+	return faced.Of(block, chunk.Inside) & fromBlocks
 }
 
 // column is what's been seen so far going down a column of blocks
@@ -60,6 +78,8 @@ type column struct {
 	// enough to give one
 	lowest float64
 	seen   bool
+	// light is the light from other blocks on the highest block
+	light byte
 }
 
 // addBlock adds the next block down in the column

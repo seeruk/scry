@@ -1,3 +1,5 @@
+import type { Colour, Lighting } from './lighting';
+
 // MapDetails is one of the maps that the service lists, which are the ones visitors can see
 export interface MapDetails {
   id: string;
@@ -7,10 +9,11 @@ export interface MapDetails {
   // scale is how far apart things are in its dimension, compared to others. Its X and Z, times its
   // scale, are where the same place is in a dimension with a scale of 1.
   scale: number;
+  lighting?: Lighting;
 }
 
 // The colour behind each dimension's maps, which is about the colour of its sky or fog in the game
-const BACKGROUNDS: Record<string, readonly [number, number, number]> = {
+const BACKGROUNDS: Record<string, Colour> = {
   'minecraft:overworld': [0.56, 0.66, 0.75],
   'minecraft:the_nether': [0.2, 0.05, 0.04],
   'minecraft:the_end': [0.1, 0.08, 0.12],
@@ -23,8 +26,8 @@ export async function fetchMaps(): Promise<MapDetails[]> {
   return (await reply.json() as { maps: MapDetails[] }).maps;
 }
 
-// backgroundOf gives the colour behind a dimension's maps, as red, green, and blue from 0 to 1.
-// Dimensions added by mods have the Overworld's.
-export function backgroundOf(dimension: string): readonly [number, number, number] {
+// backgroundOf gives the colour behind a dimension's maps, in full daylight. Dimensions added by
+// mods have the Overworld's.
+export function backgroundOf(dimension: string): Colour {
   return BACKGROUNDS[dimension] ?? BACKGROUNDS['minecraft:overworld']!;
 }

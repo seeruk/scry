@@ -8,7 +8,7 @@ import (
 	"io"
 )
 
-const version = 1
+const version = 2
 
 // The planes that a relief is written in, each with a byte for every pixel
 const (
@@ -16,6 +16,7 @@ const (
 	green
 	blue
 	presence
+	light
 	heightLow
 	heightHigh
 	planes
@@ -41,6 +42,7 @@ func Marshal(relief Relief) []byte {
 		plane(green)[i] = byte(colour >> 8)
 		plane(blue)[i] = byte(colour)
 		plane(presence)[i] = byte(colour >> 24)
+		plane(light)[i] = relief.Light[i]
 	}
 	for i := range relief.Heights {
 		height := uint16(relief.Heights[i])
@@ -91,6 +93,7 @@ func Unmarshal(zipped []byte) (Relief, error) {
 	for i := range relief.Colours {
 		relief.Colours[i] = uint32(plane(presence)[i])<<24 | uint32(plane(red)[i])<<16 |
 			uint32(plane(green)[i])<<8 | uint32(plane(blue)[i])
+		relief.Light[i] = plane(light)[i]
 	}
 	for i := range relief.Heights {
 		height := int16(uint16(plane(heightLow)[i]) | uint16(plane(heightHigh)[i])<<8)

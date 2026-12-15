@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/seeruk/scry/service/internal/chunk"
+	"github.com/seeruk/scry/service/internal/clock"
 	"github.com/seeruk/scry/service/internal/looks"
 	"github.com/seeruk/scry/service/internal/maplist"
 	"github.com/seeruk/scry/service/internal/relief"
@@ -185,6 +186,26 @@ func TestHandler_maps(t *testing.T) {
 	}
 }
 
+func TestHandler_clocks(t *testing.T) {
+	tests := map[string]struct {
+		body string
+		want int
+	}{
+		"times": {
+			body: `{"clocks":[{"id":"minecraft:overworld","ticks":1000,"ticks_per_second":20}]}`,
+			want: http.StatusNoContent,
+		},
+		"damaged": {body: `{"clocks":[{"ticks":1000}]}`, want: http.StatusBadRequest},
+	}
+
+	for name, tt := range tests {
+		t.Run("should only accept times that can be used: "+name, func(t *testing.T) {
+			handler, _ := newHandler(t)
+			must.Eq(t, tt.want, send(handler, request(http.MethodPut, "/connector/clocks", []byte(tt.body))).Code)
+		})
+	}
+}
+
 func newHandler(t *testing.T) (http.Handler, string) {
 	t.Helper()
 
@@ -193,7 +214,7 @@ func newHandler(t *testing.T) (http.Handler, string) {
 	must.NoError(t, err)
 	tiles, looks := tile.NewStore(opened), looks.NewStore(opened)
 	reliefs := relief.NewBuilder(tiles, looks, relief.NewStore(opened), opened)
-	return NewHandler("test-key", maplist.NewStore(opened), tiles, looks, reliefs), folder
+	return NewHandler("test-key", clock.NewStore(), maplist.NewStore(opened), tiles, looks, reliefs), folder
 }
 
 func gzipped(t *testing.T, data []byte) []byte {

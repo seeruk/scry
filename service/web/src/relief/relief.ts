@@ -5,11 +5,11 @@ export const RELIEF_WIDTH = 128;
 // MAX_LEVEL is the highest level that the service makes reliefs at
 export const MAX_LEVEL = 12;
 
-const VERSION = 1;
+const VERSION = 2;
 
 // The planes that a relief is written in, each with a byte for every pixel
-const PLANES = 6;
-const [RED, GREEN, BLUE, PRESENCE, HEIGHT_LOW, HEIGHT_HIGH] = [0, 1, 2, 3, 4, 5] as const;
+const PLANES = 7;
+const [RED, GREEN, BLUE, PRESENCE, LIGHT, HEIGHT_LOW, HEIGHT_HIGH] = [0, 1, 2, 3, 4, 5, 6] as const;
 
 // ReliefPos is where a relief is on a map, in reliefs at its level
 export interface ReliefPos {
@@ -30,6 +30,8 @@ export interface Relief {
   colours: Uint8Array;
   // heights has how high the top of each pixel is, in blocks
   heights: Int16Array;
+  // light has the light from other blocks on each pixel, from 0 to 15
+  light: Uint8Array;
 }
 
 // readRelief reads a relief once it's unzipped. It throws if it's in another version, or damaged.
@@ -40,15 +42,9 @@ export function readRelief(bytes: Uint8Array): Relief {
 
   const plane = (i: number) => bytes.subarray(1 + i * pixels, 1 + (i + 1) * pixels);
   const colours = new Uint8Array(pixels * 4);
-  for (const [i, channel] of [RED, GREEN, BLUE, PRESENCE].entries()) {
-    const values = plane(channel);
-    let last = 0;
-    for (let at = 0; at < pixels; at++) {
-      // Each is written as how much it's gone up from the one to its west
-      last = at % RELIEF_WIDTH === 0 ? values[at]! : last + values[at]! & 255;
-      colours[at * 4 + i] = last;
-    }
-  }
+  for (const [i, channel] of [RED, GREEN, BLUE, PRESENCE].entries()) readBytes(plane(channel), colours, i, 4);
+  const light = new Uint8Array(pixels);
+  readBytes(plane(LIGHT), light, 0, 1);
 
   const heights = new Int16Array(pixels);
   const low = plane(HEIGHT_LOW), high = plane(HEIGHT_HIGH);
@@ -56,5 +52,15 @@ export function readRelief(bytes: Uint8Array): Relief {
     const step = low[at]! | high[at]! << 8;
     heights[at] = at % RELIEF_WIDTH === 0 ? step : heights[at - 1]! + step;
   }
-  return { colours, heights };
+  return { colours, heights, light };
+}
+
+// Reads a plane of bytes into every `step`th byte of `into`, from `first`. Each byte is written as
+// how much it's gone up from the one to its west.
+function readBytes(plane: Uint8Array, into: Uint8Array, first: number, step: number) {
+  let last = 0;
+  for (let at = 0; at < plane.length; at++) {
+    last = at % RELIEF_WIDTH === 0 ? plane[at]! : last + plane[at]! & 255;
+    into[at * step + first] = last;
+  }
 }

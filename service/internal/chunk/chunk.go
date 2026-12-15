@@ -64,40 +64,87 @@ const (
 	lowestY, highestY = -2048, 2047
 )
 
+// gridWidth is how wide a grid of the spaces around a chunk's blocks is, as it goes one space past
+// them in every direction
+const gridWidth = width + 2
+
+// steps is how far the space that each side faces is from the block's own, in a grid
+var steps = [...]struct {
+	side Sides
+	step int
+}{
+	{Down, -gridWidth * gridWidth},
+	{Up, gridWidth * gridWidth},
+	{North, -gridWidth},
+	{South, gridWidth},
+	{West, -1},
+	{East, 1},
+	{Inside, 0},
+}
+
 // spacesFaced counts the spaces that a chunk's visible sides face, counting any that are faced by
 // several sides once. A block's inside faces its own space. The blocks must be in order.
 func spacesFaced(blocks []Block) int {
-	if len(blocks) == 0 {
-		return 0
-	}
-
-	// The grid goes one space past the blocks in every direction, as their sides can face those
-	const gridWidth = width + 2
-	lowest, highest := blocks[0].Y, blocks[len(blocks)-1].Y
-	grid := make([]bool, (highest-lowest+3)*gridWidth*gridWidth)
-
-	steps := [...]struct {
-		side Sides
-		step int
-	}{
-		{Down, -gridWidth * gridWidth},
-		{Up, gridWidth * gridWidth},
-		{North, -gridWidth},
-		{South, gridWidth},
-		{West, -1},
-		{East, 1},
-		{Inside, 0},
-	}
-
+	grid, _ := gridOfFaced(blocks)
 	count := 0
-	for _, block := range blocks {
-		index := ((block.Y-lowest+1)*gridWidth+block.Z+1)*gridWidth + block.X + 1
-		for _, s := range steps {
-			if block.Sides&s.side != 0 && !grid[index+s.step] {
-				grid[index+s.step] = true
-				count++
-			}
+	for _, faced := range grid {
+		if faced {
+			count++
 		}
 	}
 	return count
+}
+
+// gridOfFaced returns a grid of the spaces around the blocks, from the layer under the lowest,
+// which is true for each that's faced by a visible side. It also returns where a block is in it.
+func gridOfFaced(blocks []Block) ([]bool, func(Block) int) {
+	if len(blocks) == 0 {
+		return nil, nil
+	}
+
+	lowest, highest := blocks[0].Y, blocks[len(blocks)-1].Y
+	at := func(b Block) int { return ((b.Y-lowest+1)*gridWidth+b.Z+1)*gridWidth + b.X + 1 }
+	grid := make([]bool, (highest-lowest+3)*gridWidth*gridWidth)
+	for _, block := range blocks {
+		for _, s := range steps {
+			if block.Sides&s.side != 0 {
+				grid[at(block)+s.step] = true
+			}
+		}
+	}
+	return grid, at
+}
+
+// FacedLight has the light in the spaces that a chunk's visible sides face.
+type FacedLight struct {
+	light []byte
+	at    func(Block) int
+}
+
+// FacedLight returns the light in the spaces that the chunk's visible sides face.
+func (c Chunk) FacedLight() FacedLight {
+	grid, at := gridOfFaced(c.Blocks)
+	light := make([]byte, len(grid))
+	next := 0
+	for i, faced := range grid {
+		if faced && next < len(c.Light) {
+			light[i] = c.Light[next]
+			next++
+		}
+	}
+	return FacedLight{light: light, at: at}
+}
+
+// Of returns the light in the space that one of a block's sides faces, or 0 if it isn't visible.
+// The block must be one of the chunk's.
+func (f FacedLight) Of(block Block, side Sides) byte {
+	if block.Sides&side == 0 {
+		return 0
+	}
+	for _, s := range steps {
+		if s.side == side {
+			return f.light[f.at(block)+s.step]
+		}
+	}
+	return 0
 }

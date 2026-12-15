@@ -12,6 +12,7 @@ import (
 	"github.com/lmittmann/tint"
 	"github.com/seeruk/go-daemon/httpdaemon"
 	"github.com/seeruk/go-errslog"
+	"github.com/seeruk/scry/service/internal/clock"
 	"github.com/seeruk/scry/service/internal/connector"
 	"github.com/seeruk/scry/service/internal/looks"
 	"github.com/seeruk/scry/service/internal/maplist"
@@ -28,6 +29,7 @@ import (
 type Container struct {
 	config Config
 
+	clockStore        *clock.Store
 	httpServerRoutine *httpdaemon.Routine
 	logger            *slog.Logger
 	looksStore        *looks.Store
@@ -41,6 +43,14 @@ type Container struct {
 // NewContainer returns a container that makes dependencies from config.
 func NewContainer(config Config) *Container {
 	return &Container{config: config}
+}
+
+// ClockStore returns the singleton store of the times on the server's clocks.
+func (c *Container) ClockStore() *clock.Store {
+	if c.clockStore == nil {
+		c.clockStore = clock.NewStore()
+	}
+	return c.clockStore
 }
 
 // HTTPServerRoutine returns the singleton routine that runs the HTTP server.
@@ -76,9 +86,11 @@ func (c *Container) HTTPServerRoutine() *httpdaemon.Routine {
 func (c *Container) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/connector/", connector.NewHandler(
-		c.config.Connector.Key, c.MapList(), c.TileStore(), c.LooksStore(), c.ReliefBuilder(),
+		c.config.Connector.Key, c.ClockStore(), c.MapList(), c.TileStore(), c.LooksStore(), c.ReliefBuilder(),
 	))
-	mux.Handle("/", visitor.NewHandler(c.MapList(), c.TileStore(), c.ReliefStore(), c.LooksStore(), web.Page()))
+	mux.Handle("/", visitor.NewHandler(
+		c.ClockStore(), c.MapList(), c.TileStore(), c.ReliefStore(), c.LooksStore(), web.Page(),
+	))
 	return mux
 }
 

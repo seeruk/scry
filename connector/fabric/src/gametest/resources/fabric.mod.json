@@ -7,8 +7,10 @@
     "environment": "*",
     "entrypoints": {
         "fabric-gametest": [
+            "dev.seeruk.scry.connector.clocks.ClockWatchGameTest",
             "dev.seeruk.scry.connector.imports.ImporterGameTest",
             "dev.seeruk.scry.connector.looks.BiomeLooksGameTest",
+            "dev.seeruk.scry.connector.looks.LightingGameTest",
             "dev.seeruk.scry.connector.world.ChunkReaderGameTest",
             "dev.seeruk.scry.connector.world.TileReaderGameTest"
         ]

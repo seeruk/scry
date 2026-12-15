@@ -62,6 +62,18 @@ public final class ServiceClient implements AutoCloseable {
     }
 
     /**
+     * Sends the times on the server's clocks, replacing what the service already has.
+     *
+     * @param clocks The clocks' times, as JSON.
+     * @throws IOException if the service can't be reached, or doesn't accept them
+     */
+    public void sendClocks(String clocks) throws IOException, InterruptedException {
+        checkAccepted(send(request("/connector/clocks")
+            .header("Content-Type", "application/json")
+            .PUT(HttpRequest.BodyPublishers.ofString(clocks))));
+    }
+
+    /**
      * Sends how the server's biomes look, replacing what the service already has.
      *
      * @param biomes The biomes, as JSON.

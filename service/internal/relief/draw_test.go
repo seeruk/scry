@@ -62,6 +62,16 @@ func TestFromTile(t *testing.T) {
 		must.Greater(t, blueness(shallow.Colours[0]), blueness(deep.Colours[0]))
 	})
 
+	t.Run("should give each pixel the light from other blocks on its top block", func(t *testing.T) {
+		ground := chunk.Block{Y: 63, State: "minecraft:stone", Sides: chunk.Up}
+		c := chunk.Chunk{Biomes: plains(), Blocks: []chunk.Block{ground}, Light: []byte{0xFD}}
+
+		relief := FromTile(tile.Pos{}, chunk.Message{Chunks: []chunk.Chunk{c}}, colours)
+
+		// Only the light from other blocks is kept, and not daylight
+		must.Eq(t, 13, relief.Light[0])
+	})
+
 	t.Run("should put each chunk in its place in the tile", func(t *testing.T) {
 		pos := tile.Pos{X: -1, Z: 2}
 		c := chunk.Chunk{

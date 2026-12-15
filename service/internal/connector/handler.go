@@ -14,6 +14,7 @@ import (
 
 	"github.com/seeruk/go-errslog"
 	"github.com/seeruk/scry/service/internal/chunk"
+	"github.com/seeruk/scry/service/internal/clock"
 	"github.com/seeruk/scry/service/internal/looks"
 	"github.com/seeruk/scry/service/internal/maplist"
 	"github.com/seeruk/scry/service/internal/relief"
@@ -28,11 +29,14 @@ const (
 	maxAssetPackSize = 128 << 20
 	// The game's own biomes are about 6 KB
 	maxBiomesSize = 4 << 20
-	// A map's details are about 100 bytes
+	// A map's details are about 4 KB, most of which is how it's lit through the day
 	maxMapsSize = 1 << 20
+	// A clock's time is about 70 bytes
+	maxClocksSize = 64 << 10
 )
 
 type handler struct {
+	clocks  *clock.Store
 	maps    *maplist.Store
 	tiles   *tile.Store
 	looks   *looks.Store
@@ -42,9 +46,14 @@ type handler struct {
 // NewHandler returns a handler for the connector's requests, all under /connector/. Requests
 // without the right key are refused. What's stored has its reliefs built again by reliefs.
 func NewHandler(
-	key string, maps *maplist.Store, tiles *tile.Store, looks *looks.Store, reliefs *relief.Builder,
+	key string,
+	clocks *clock.Store,
+	maps *maplist.Store,
+	tiles *tile.Store,
+	looks *looks.Store,
+	reliefs *relief.Builder,
 ) http.Handler {
-	h := &handler{maps: maps, tiles: tiles, looks: looks, reliefs: reliefs}
+	h := &handler{clocks: clocks, maps: maps, tiles: tiles, looks: looks, reliefs: reliefs}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("PUT /connector/maps", receive("list of maps", maxMapsSize, h.storeMaps))
@@ -52,6 +61,7 @@ func NewHandler(
 	mux.HandleFunc("HEAD /connector/asset-pack", h.describeAssetPack)
 	mux.HandleFunc("PUT /connector/asset-pack", receive("asset pack", maxAssetPackSize, h.storeAssetPack))
 	mux.HandleFunc("PUT /connector/biomes", receive("biomes", maxBiomesSize, h.storeBiomes))
+	mux.HandleFunc("PUT /connector/clocks", receive("clocks", maxClocksSize, h.storeClocks))
 	return requireKey(key, mux)
 }
 
@@ -127,6 +137,13 @@ func (h *handler) storeChunks(r *http.Request, body []byte) (int, error) {
 	}
 	h.reliefs.Outdate(mapID, message.Chunks)
 	slog.DebugContext(r.Context(), "stored chunks", "map", mapID, "chunks", len(message.Chunks))
+	return http.StatusNoContent, nil
+}
+
+func (h *handler) storeClocks(_ *http.Request, body []byte) (int, error) {
+	if err := h.clocks.Replace(body); err != nil {
+		return http.StatusBadRequest, err
+	}
 	return http.StatusNoContent, nil
 }
 

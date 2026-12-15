@@ -3,6 +3,7 @@ import type { DrawnLooks } from '../looks/looks';
 import { type Relief, RELIEF_WIDTH, type ReliefPos } from '../relief/relief';
 import { FACE_WORDS, type Mesh, type TilePos } from '../tile/mesh';
 import type { Camera } from './camera';
+import type { Colour, Light } from './lighting';
 import {
   FRAGMENT_SHADER, RELIEF_FRAGMENT_SHADER, RELIEF_VERTEX_SHADER, SHAPES_WIDTH, VERTEX_SHADER,
 } from './shaders';
@@ -31,6 +32,7 @@ export interface DrawnRelief {
   bytes: number;
   colours: WebGLTexture;
   heights: WebGLTexture;
+  light: WebGLTexture;
 }
 
 // ReliefPart is the part of a relief that's over a square at its level or below, which is drawn in
@@ -47,6 +49,8 @@ export class Renderer {
   private readonly uniforms: Record<'matrix' | 'offset' | 'translucent', WebGLUniformLocation | null>;
   private readonly reliefs: WebGLProgram;
   private readonly reliefUniforms: Record<'matrix' | 'offset' | 'width' | 'pixels' | 'pixelWidth', WebGLUniformLocation | null>;
+  private background: Colour = [0, 0, 0];
+  private light: Light = { daylight: [1, 1, 1], blockLight: [1, 1, 1] };
 
   // Throws if the browser can't use WebGL 2
   constructor(private readonly canvas: HTMLCanvasElement) {
@@ -70,6 +74,7 @@ export class Renderer {
     };
     gl.uniform1i(gl.getUniformLocation(this.reliefs, 'colours'), 2);
     gl.uniform1i(gl.getUniformLocation(this.reliefs, 'heights'), 3);
+    gl.uniform1i(gl.getUniformLocation(this.reliefs, 'light'), 4);
 
     this.blocks = link(gl, VERTEX_SHADER, FRAGMENT_SHADER);
     gl.useProgram(this.blocks);
@@ -86,6 +91,7 @@ export class Renderer {
     // Some of a model's faces are in the same place, where the later one goes on top
     gl.depthFunc(gl.LEQUAL);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    this.useLight();
   }
 
   // resize matches the canvas's pixels to its size on the page, in CSS pixels
@@ -137,10 +143,17 @@ export class Renderer {
     this.gl.deleteBuffer(tile.translucent.buffer);
   }
 
-  // setBackground sets the colour behind the map, where nothing's been explored, as red, green, and
-  // blue from 0 to 1
-  setBackground(colour: readonly [number, number, number]) {
-    this.gl.clearColor(...colour, 1);
+  // setBackground sets the colour behind the map, where nothing's been explored, as it is in full
+  // daylight
+  setBackground(colour: Colour) {
+    this.background = colour;
+    this.useLight();
+  }
+
+  // setLight sets how everything's lit, including the background
+  setLight(light: Light) {
+    this.light = light;
+    this.useLight();
   }
 
   // clear draws only the background
@@ -149,17 +162,22 @@ export class Renderer {
   }
 
   // addRelief gives the graphics chip a relief, until it's removed
-  addRelief(pos: ReliefPos, { colours, heights }: Relief): DrawnRelief {
+  addRelief(pos: ReliefPos, { colours, heights, light }: Relief): DrawnRelief {
     const { gl } = this;
     gl.activeTexture(gl.TEXTURE2);
-    const coloursTexture = this.uploadPixels(gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, colours);
-    const heightsTexture = this.uploadPixels(gl.R16I, gl.RED_INTEGER, gl.SHORT, heights);
-    return { pos, bytes: colours.byteLength + heights.byteLength, colours: coloursTexture, heights: heightsTexture };
+    return {
+      pos,
+      bytes: colours.byteLength + heights.byteLength + light.byteLength,
+      colours: this.uploadPixels(gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, colours),
+      heights: this.uploadPixels(gl.R16I, gl.RED_INTEGER, gl.SHORT, heights),
+      light: this.uploadPixels(gl.R8, gl.RED, gl.UNSIGNED_BYTE, light),
+    };
   }
 
   removeRelief(relief: DrawnRelief) {
     this.gl.deleteTexture(relief.colours);
     this.gl.deleteTexture(relief.heights);
+    this.gl.deleteTexture(relief.light);
   }
 
   // drawReliefs draws parts of reliefs from straight above
@@ -172,7 +190,7 @@ export class Renderer {
     gl.disableVertexAttribArray(0);
     gl.uniformMatrix4fv(this.reliefUniforms.matrix, false, camera.matrix([]));
 
-    for (const { relief: { pos, colours, heights }, part } of parts) {
+    for (const { relief: { pos, colours, heights, light }, part } of parts) {
       const pixelWidth = 2 ** pos.level;
       const [x, , z] = camera.reliefOffset(part);
       // At the camera's own height, which is in the middle of what it draws, as it's looking down
@@ -188,6 +206,8 @@ export class Renderer {
       gl.bindTexture(gl.TEXTURE_2D, colours);
       gl.activeTexture(gl.TEXTURE3);
       gl.bindTexture(gl.TEXTURE_2D, heights);
+      gl.activeTexture(gl.TEXTURE4);
+      gl.bindTexture(gl.TEXTURE_2D, light);
       gl.drawArrays(gl.TRIANGLES, 0, 6);
     }
   }
@@ -210,6 +230,18 @@ export class Renderer {
     gl.depthMask(false);
     gl.uniform1i(this.uniforms.translucent, 1);
     for (const tile of tiles) this.drawFaces(camera, tile, tile.translucent);
+  }
+
+  // Gives both programs the light, and lights the background with daylight
+  private useLight() {
+    const { gl, light: { daylight, blockLight } } = this;
+    for (const program of [this.blocks, this.reliefs]) {
+      gl.useProgram(program);
+      gl.uniform3f(gl.getUniformLocation(program, 'daylight'), ...daylight);
+      gl.uniform3f(gl.getUniformLocation(program, 'blockLight'), ...blockLight);
+    }
+    const [red, green, blue] = this.background;
+    gl.clearColor(red * daylight[0], green * daylight[1], blue * daylight[2], 1);
   }
 
   // Gives the graphics chip a relief's pixels, on the texture unit that's active

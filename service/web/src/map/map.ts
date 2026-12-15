@@ -1,8 +1,10 @@
 import type { DrawnLooks } from '../looks/looks';
 import type { Reply, Request } from '../tile/worker';
-import { type Place, readPlace, type View, writePlace } from './address';
+import { type Place, readPlace, type Time, type View, writePlace } from './address';
 import { type Angle, Camera, MAX_ZOOM, MIN_ZOOM } from './camera';
+import { type ClockTime, Clocks } from './clocks';
 import { listenForGestures } from './gestures';
+import { type Light, lightAt, mixLight, pinnedTicks } from './lighting';
 import { backgroundOf, type MapDetails } from './maps';
 import { Reliefs } from './reliefs';
 import { Renderer } from './renderer';
@@ -23,6 +25,21 @@ const ADDRESS_DELAY = 250;
 // How long to wait before asking again for the list of maps, or what they're drawn with, in ms
 const RETRY_DELAY = 10_000;
 
+// How often to ask for the times on the server's clocks, in milliseconds
+const CLOCKS_DELAY = 30_000;
+
+// How long the light takes to fade when the time jumps on the server, or when it's changed on the
+// page, in milliseconds
+const JUMP_FADE_TIME = 3000;
+const PICKED_FADE_TIME = 500;
+
+// How far a clock can be from where it was thought to be before the light fades to the new time,
+// rather than going straight there, in ticks
+const MOST_TICKS_OUT = 100;
+
+// How often to draw the map again as its day goes by, in milliseconds
+const DAY_REDRAW_DELAY = 1000;
+
 // MapState is what the controls around a map need to know about it. It's replaced when it changes.
 export interface MapState {
   // maps is the maps that can be shown, which is undefined until the list's loaded
@@ -30,6 +47,7 @@ export interface MapState {
   // map is the ID of the one that's shown
   map: string | undefined;
   view: View;
+  time: Time;
   canZoomIn: boolean;
   canZoomOut: boolean;
   // stage is `waiting` while the service doesn't have what maps are drawn with yet
@@ -49,8 +67,8 @@ interface Shown {
 // page's address, and keeps the address up to date.
 export class WorldMap {
   state: MapState = {
-    maps: undefined, map: undefined, view: 'isometric', canZoomIn: true, canZoomOut: true, stage: 'loading',
-    problem: undefined,
+    maps: undefined, map: undefined, view: 'isometric', time: 'live', canZoomIn: true, canZoomOut: true,
+    stage: 'loading', problem: undefined,
   };
 
   private readonly camera = new Camera();
@@ -62,7 +80,11 @@ export class WorldMap {
   private readonly worker = new Worker(new URL('../tile/worker.ts', import.meta.url), { type: 'module' });
   private readonly listeners = new Set<() => void>();
   private swing: { from: Angle; to: Angle; start: number } | undefined;
+  private readonly clocks = new Clocks();
+  private drawnLight: Light | undefined;
+  private fade: { from: Light; start: number; time: number } | undefined;
   private frame: number | undefined;
+  private dayTimer: ReturnType<typeof setTimeout> | undefined;
   private addressTimer: ReturnType<typeof setTimeout> | undefined;
 
   // Throws if the browser can't draw maps
@@ -71,6 +93,8 @@ export class WorldMap {
     this.worker.onmessage = ({ data }: MessageEvent<Reply>) => this.receive(data);
     this.ask({ kind: 'maps' });
     this.ask({ kind: 'looks' });
+    this.ask({ kind: 'clocks' });
+    setInterval(() => this.ask({ kind: 'clocks' }), CLOCKS_DELAY);
 
     this.goTo(readPlace(location.hash));
     addEventListener('hashchange', () => this.goTo(readPlace(location.hash)));
@@ -136,14 +160,22 @@ export class WorldMap {
     this.updateAfterMove();
   }
 
-  private goTo({ map, x, z, zoom, view }: Place) {
+  // setTime shows the map at another time of day, fading to it
+  setTime(time: Time) {
+    if (time === this.state.time) return;
+    this.fadeLight(PICKED_FADE_TIME);
+    this.changeState({ time });
+    this.updateAfterMove();
+  }
+
+  private goTo({ map, x, z, zoom, view, time }: Place) {
     this.showFromList(map);
     this.camera.moveTo(x, z);
     this.camera.zoom = zoom;
     this.swing = undefined;
     this.camera.yaw = ANGLES[view].yaw;
     this.camera.pitch = ANGLES[view].pitch;
-    this.changeState({ view });
+    this.changeState({ view, time });
     this.updateAfterMove();
   }
 
@@ -169,6 +201,9 @@ export class WorldMap {
       reliefs: new Reliefs(this.renderer, pos => this.ask({ kind: 'relief', map: map.id, pos })),
     };
     this.renderer.setBackground(backgroundOf(map.dimension));
+    // It's lit as it is now straight away, rather than fading from how the last map was
+    this.drawnLight = undefined;
+    this.fade = undefined;
     this.changeState({ map: map.id });
     this.redraw();
   }
@@ -186,7 +221,8 @@ export class WorldMap {
     clearTimeout(this.addressTimer);
     this.addressTimer = setTimeout(() => {
       const { x, z, zoom } = this.camera;
-      history.replaceState(null, '', writePlace({ map: this.state.map, x, z, zoom, view: this.state.view }));
+      const { map, view, time } = this.state;
+      history.replaceState(null, '', writePlace({ map, x, z, zoom, view, time }));
     }, ADDRESS_DELAY);
     this.redraw();
   }
@@ -215,6 +251,9 @@ export class WorldMap {
       case 'maps':
         this.receiveMaps(reply.maps);
         break;
+      case 'clocks':
+        this.receiveClocks(reply.times);
+        break;
       case 'looks':
         this.receiveLooks(reply.drawn);
         break;
@@ -242,6 +281,8 @@ export class WorldMap {
     const { shown } = this;
     switch (request.kind) {
       case 'maps': setTimeout(() => this.ask({ kind: 'maps' }), RETRY_DELAY); break;
+      // They're asked for again soon anyway
+      case 'clocks': break;
       case 'looks': this.askForLooksLater(); break;
       case 'tile':
         if (request.map === shown?.map.id) shown.tiles.retryLater(request.pos, () => this.retrySquares());
@@ -254,6 +295,25 @@ export class WorldMap {
   private receiveMaps(maps: MapDetails[]) {
     this.changeState({ maps, problem: undefined });
     this.showFromList(this.wanted);
+  }
+
+  // Keeps the times on the clocks, fading the light if the shown map's clock isn't where it was
+  // thought to be
+  private receiveClocks(times: ClockTime[]) {
+    const now = performance.now();
+    const before = this.clockTicks(now);
+    this.clocks.set(times, now);
+    const after = this.clockTicks(now);
+    const jumped = before !== undefined && after !== undefined && Math.abs(after - before) > MOST_TICKS_OUT;
+    if (jumped && this.state.time === 'live') this.fadeLight(JUMP_FADE_TIME);
+    this.redraw();
+  }
+
+  // The time on the clock that the shown map's day follows, which is undefined if it has no day, or
+  // the time isn't known yet
+  private clockTicks(now: number): number | undefined {
+    const day = this.shown?.map.lighting?.day;
+    return day && this.clocks.ticks(day.clock, now);
   }
 
   private receiveLooks(drawn: DrawnLooks | undefined) {
@@ -287,6 +347,10 @@ export class WorldMap {
 
   private draw(now: number) {
     this.continueSwing(now);
+    this.continueFade(now);
+    this.drawnLight = this.lightToDraw(now);
+    this.renderer.setLight(this.drawnLight);
+    this.redrawAsDayGoesBy();
     if (!this.shown) this.renderer.clear();
     else if (this.camera.isFlat()) this.drawReliefs(this.shown.reliefs);
     else this.drawTiles(this.shown.tiles);
@@ -315,6 +379,47 @@ export class WorldMap {
     this.camera.pitch = from.pitch + (to.pitch - from.pitch) * eased;
     if (done < 1) this.redraw();
     else this.swing = undefined;
+  }
+
+  // Fades the light from how it was last drawn to how it is, over `time` milliseconds
+  private fadeLight(time: number) {
+    if (this.drawnLight) this.fade = { from: this.drawnLight, start: performance.now(), time };
+    this.redraw();
+  }
+
+  private continueFade(now: number) {
+    if (this.fade && (reducedMotion() || now - this.fade.start >= this.fade.time)) this.fade = undefined;
+  }
+
+  // How the map's lit at a moment, which is part of the way there if it's fading
+  private lightToDraw(now: number): Light {
+    const light = lightAt(this.shown?.map.lighting, this.ticksToDraw(now));
+    if (!this.fade) return light;
+    const done = Math.min(1, Math.max(0, (now - this.fade.start) / this.fade.time));
+    return mixLight(this.fade.from, light, done * done * (3 - 2 * done));
+  }
+
+  // The tick of its day that the shown map's drawn at. Until the time on the server's known, it's
+  // drawn at the pinned day.
+  private ticksToDraw(now: number): number {
+    const day = this.shown?.map.lighting?.day;
+    if (!day) return 0;
+    if (this.state.time !== 'live') return pinnedTicks(day, this.state.time);
+    return this.clocks.ticks(day.clock, now) ?? pinnedTicks(day, 'day');
+  }
+
+  // Draws the map again on the next frame while its light's fading, or in a while if it's following
+  // the server's clock
+  private redrawAsDayGoesBy() {
+    if (this.fade) {
+      this.redraw();
+      return;
+    }
+    if (this.state.time !== 'live' || !this.shown?.map.lighting?.day) return;
+    this.dayTimer ??= setTimeout(() => {
+      this.dayTimer = undefined;
+      this.redraw();
+    }, DAY_REDRAW_DELAY);
   }
 }
 

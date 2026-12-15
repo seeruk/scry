@@ -40,6 +40,19 @@ func TestStore_Replace(t *testing.T) {
 	must.Eq(t, want, maps)
 }
 
+func TestStore_Replace_lighting(t *testing.T) {
+	store, _ := newStore(t)
+	list := `{"maps":[{"id":"overworld","name":"Overworld","scale":1,"lighting":{"block_light_colour":"#ffd88c",` +
+		`"day":{"clock":"minecraft:overworld","ticks":24000,"strengths":[1,0.24],"colours":["#ffffff","#7a7aff"]}}}]}`
+	must.NoError(t, store.Replace([]byte(list)))
+
+	maps, err := store.List()
+	must.NoError(t, err)
+	must.Eq(t, &Lighting{BlockLightColour: "#ffd88c", Day: &Day{
+		Clock: "minecraft:overworld", Ticks: 24000, Strengths: []float64{1, 0.24}, Colours: []string{"#ffffff", "#7a7aff"},
+	}}, maps[0].Lighting)
+}
+
 func TestStore_Has(t *testing.T) {
 	store, _ := newStore(t)
 	must.NoError(t, store.Replace([]byte(nether)))
@@ -60,6 +73,9 @@ func TestStore_Replace_damaged(t *testing.T) {
 		`{"maps":[{"id":"../up","name":"Up","scale":1}]}`,
 		`{"maps":[{"id":"nameless","scale":1}]}`,
 		`{"maps":[{"id":"flat","name":"Flat","scale":0}]}`,
+		`{"maps":[{"id":"grey","name":"Grey","scale":1,"lighting":{"block_light_colour":"grey"}}]}`,
+		`{"maps":[{"id":"short","name":"Short","scale":1,"lighting":{"block_light_colour":"#ffd88c",` +
+			`"day":{"clock":"minecraft:overworld","ticks":24000,"strengths":[1,0.24],"colours":["#ffffff"]}}}]}`,
 	} {
 		must.ErrorIs(t, store.Replace([]byte(data)), ErrDamaged, must.Sprint(data))
 	}

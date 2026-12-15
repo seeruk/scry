@@ -1,13 +1,15 @@
 import { fetchLooks, type DrawnLooks, type Looks } from '../looks/looks';
+import { type ClockTime, fetchClocks } from '../map/clocks';
 import { fetchMaps, type MapDetails } from '../map/maps';
 import { readRelief, type Relief, type ReliefPos } from '../relief/relief';
 import { buildMesh, type Mesh, type TilePos } from './mesh';
 import { readMessage } from './message';
 
-// Request asks the worker for the list of maps, how everything looks, a tile, which it can only
-// build once it has the looks, or a relief
+// Request asks the worker for the list of maps, the times on the server's clocks, how everything
+// looks, a tile, which it can only build once it has the looks, or a relief
 export type Request =
   | { kind: 'maps' }
+  | { kind: 'clocks' }
   | { kind: 'looks' }
   | { kind: 'tile'; map: string; pos: TilePos }
   | { kind: 'relief'; map: string; pos: ReliefPos };
@@ -16,6 +18,7 @@ export type Request =
 // so is a tile's mesh or a relief if none of it has been explored.
 export type Reply =
   | { kind: 'maps'; maps: MapDetails[] }
+  | { kind: 'clocks'; times: ClockTime[] }
   | { kind: 'looks'; drawn: DrawnLooks | undefined }
   | { kind: 'tile'; map: string; pos: TilePos; mesh: Mesh | undefined }
   | { kind: 'relief'; map: string; pos: ReliefPos; relief: Relief | undefined }
@@ -27,6 +30,7 @@ self.onmessage = async ({ data: request }: MessageEvent<Request>) => {
   try {
     switch (request.kind) {
       case 'maps': send({ kind: 'maps', maps: await fetchMaps() }); break;
+      case 'clocks': send({ kind: 'clocks', times: await fetchClocks() }); break;
       case 'looks': await sendLooks(); break;
       case 'tile': await sendTile(request.map, request.pos); break;
       case 'relief': await sendRelief(request.map, request.pos);
@@ -60,7 +64,7 @@ async function sendRelief(map: string, pos: ReliefPos) {
     return;
   }
   const relief = readRelief(bytes);
-  send({ kind: 'relief', map, pos, relief }, [relief.colours.buffer, relief.heights.buffer]);
+  send({ kind: 'relief', map, pos, relief }, [relief.colours.buffer, relief.heights.buffer, relief.light.buffer]);
 }
 
 // Fetches a tile or relief, which is undefined if none of it has been explored

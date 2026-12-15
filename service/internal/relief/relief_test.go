@@ -26,12 +26,14 @@ func TestShrink(t *testing.T) {
 		southEast.Colours[0], southEast.Heights[0] = there|0x102030, 60
 		southEast.Colours[1], southEast.Heights[1] = there|0x302010, 65
 		southEast.Colours[Width], southEast.Heights[Width] = there|0x202020, 70
+		southEast.Light[0], southEast.Light[1] = 15, 6
 
 		shrunk := Shrink([4]*Relief{nil, nil, nil, &southEast})
 
 		at := Width/2*Width + Width/2
 		must.Eq(t, there|0x202020, shrunk.Colours[at])
 		must.Eq(t, 65, shrunk.Heights[at])
+		must.Eq(t, 7, shrunk.Light[at])
 		must.Eq(t, 0, shrunk.Colours[0])
 		must.Eq(t, 0, shrunk.Colours[at+1])
 	})
@@ -43,6 +45,7 @@ func TestMarshal(t *testing.T) {
 		for i := range relief.Colours {
 			relief.Colours[i] = there | uint32(i*7919)&0xFFFFFF
 			relief.Heights[i] = int16(i%300 - 100)
+			relief.Light[i] = uint8(i % 16)
 		}
 		relief.Colours[5], relief.Heights[5] = 0, 0
 		relief.Heights[6], relief.Heights[7] = -2048, 4095
@@ -54,8 +57,8 @@ func TestMarshal(t *testing.T) {
 }
 
 // exampleBytes is the example in docs/relief-format.md, which the page's own test reads too: a
-// relief with only its 2 most north-western pixels, at 0x102030 and 64 blocks high, then 0x302010
-// and 62 blocks high
+// relief with only its 2 most north-western pixels, at 0x102030, 64 blocks high, and in light of
+// 15, then 0x302010, 62 blocks high, and in light of 3
 func exampleBytes() []byte {
 	const pixels = Width * Width
 	data := make([]byte, 1+planes*pixels)
@@ -65,6 +68,7 @@ func exampleBytes() []byte {
 		{0x20, 0x00, 0xE0},
 		{0x30, 0xE0, 0xF0},
 		{0xFF, 0x00, 0x01},
+		{0x0F, 0xF4, 0xFD},
 		{0x40, 0xFE, 0xC2},
 		{0x00, 0xFF, 0xFF},
 	} {
@@ -75,8 +79,8 @@ func exampleBytes() []byte {
 
 func TestMarshal_example(t *testing.T) {
 	var relief Relief
-	relief.Colours[0], relief.Heights[0] = there|0x102030, 64
-	relief.Colours[1], relief.Heights[1] = there|0x302010, 62
+	relief.Colours[0], relief.Heights[0], relief.Light[0] = there|0x102030, 64, 15
+	relief.Colours[1], relief.Heights[1], relief.Light[1] = there|0x302010, 62, 3
 
 	must.Eq(t, exampleBytes(), unzipped(t, Marshal(relief)))
 }

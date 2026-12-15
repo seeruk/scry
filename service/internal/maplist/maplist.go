@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"regexp"
 	"slices"
 	"sync"
 
@@ -31,7 +32,33 @@ type Map struct {
 	// Scale is how far apart things are in its dimension, compared to others. Its X and Z, times
 	// its scale, are where the same place is in a dimension with a scale of 1.
 	Scale float64 `json:"scale"`
+	// Lighting is how the map is lit, which is nil from connectors that don't send it.
+	Lighting *Lighting `json:"lighting,omitempty"`
 }
+
+// Lighting is how a map is lit, from its dimension in the game.
+type Lighting struct {
+	// BlockLightColour is the colour of light from blocks, e.g. "#ffd88c".
+	BlockLightColour string `json:"block_light_colour"`
+	// Day is how daylight changes through the day, which is nil if it's always the same.
+	Day *Day `json:"day,omitempty"`
+}
+
+// Day is how strong daylight is through a day, and its colour, at times spread evenly through it,
+// from its start.
+type Day struct {
+	// Clock is the ID of the server's clock that the day follows, e.g. "minecraft:overworld".
+	Clock string `json:"clock"`
+	// Ticks is how long the day is, in the clock's ticks.
+	Ticks int `json:"ticks"`
+	// Strengths is how strong daylight is at each time, from 0 to 1.
+	Strengths []float64 `json:"strengths"`
+	// Colours is daylight's colour at each time, e.g. "#7a7aff".
+	Colours []string `json:"colours"`
+}
+
+// colour matches a colour as the connector sends it
+var colour = regexp.MustCompile(`^#[0-9a-f]{6}$`)
 
 // older is the list for connectors from before the list was sent, which only sent the Overworld.
 var older = []Map{{ID: "overworld", Name: "Overworld", Dimension: "minecraft:overworld", Scale: 1}}
@@ -115,6 +142,23 @@ func parse(data []byte) ([]Map, error) {
 		if m.Name == "" || m.Scale <= 0 {
 			return nil, fmt.Errorf("%w: %q has no name or scale", ErrDamaged, m.ID)
 		}
+		if m.Lighting != nil && !isLighting(*m.Lighting) {
+			return nil, fmt.Errorf("%w: %q has lighting that can't be used", ErrDamaged, m.ID)
+		}
 	}
 	return list.Maps, nil
+}
+
+func isLighting(l Lighting) bool {
+	if !colour.MatchString(l.BlockLightColour) {
+		return false
+	}
+	if l.Day == nil {
+		return true
+	}
+	day := l.Day
+	if day.Clock == "" || day.Ticks <= 0 || len(day.Strengths) == 0 || len(day.Colours) != len(day.Strengths) {
+		return false
+	}
+	return !slices.ContainsFunc(day.Colours, func(c string) bool { return !colour.MatchString(c) })
 }

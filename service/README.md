@@ -61,6 +61,9 @@ Which maps visitors can see is in `maps.json`, which the connector sends when th
 starts. A map that's been taken out of its config keeps its folder, in case it's put back, so the
 service warns about it then. Delete its folder if it isn't needed.
 
+The time on the Minecraft server's clocks is only kept in memory, as the connector sends it at least
+once a minute.
+
 To start a map again, delete its folder, then run `/scry import <map>` on the Minecraft server, e.g.
 `/scry import nether`. `/scry import` on its own imports every map again.
 

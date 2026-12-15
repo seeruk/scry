@@ -27,30 +27,34 @@ It's worked out from the blocks' faces that face up, from the top block down:
 - Under water, a block fades towards deep blue, as it does on the page, and the water's own colour
   goes over it.
 
-Its height is the top of the first block that covers at least half of it, in whole blocks. Light
-isn't in it, so a map's reliefs are always in daylight.
+Its height is the top of the first block that covers at least half of it, in whole blocks. Its
+light is the light from other blocks on top of its highest block, or in it if its top can't be seen
+(e.g. a torch). Daylight isn't in it, as the page lights reliefs for the time of day.
 
-A pixel above level 0 has the average colour and height of the 4 under it that have anything there.
+A pixel above level 0 has the average colour, height, and light of the 4 under it that have anything
+there.
 
 ## The format
 
 Each relief is stored and sent compressed with gzip. Once it's unzipped, it has a byte for its
-format's version, which is 1, then 6 planes of 16,384 bytes. Each plane has a byte for every pixel,
+format's version, which is 2, then 7 planes of 16,384 bytes. Each plane has a byte for every pixel,
 from north to south, then from west to east:
 
 1. Red.
 2. Green.
 3. Blue.
 4. 255 if there's anything there, or 0 if there isn't.
-5. The lower byte of the height, as a signed 16-bit number.
-6. Its higher byte.
+5. The light from other blocks, from 0 to 15.
+6. The lower byte of the height, as a signed 16-bit number.
+7. Its higher byte.
 
 Every number but the first in each row is written as how much it's gone up from the one to its west,
-which makes reliefs compress better. For the colours, that's each byte, wrapping around at 256. For
-the heights, it's the 16-bit height, before it's split into bytes.
+which makes reliefs compress better. For the colours and light, that's each byte, wrapping around at
+256. For the heights, it's the 16-bit height, before it's split into bytes.
 
-For example, a relief with only its 2 most north-western pixels, at `#102030` and 64 blocks high,
-then `#302010` and 62 blocks high, starts each plane with these, and the rest is 0:
+For example, a relief with only its 2 most north-western pixels, at `#102030`, 64 blocks high, and
+in light of 15, then `#302010`, 62 blocks high, and in light of 3, starts each plane with these, and
+the rest is 0:
 
 | Plane | First 3 bytes |
 | --- | --- |
@@ -58,6 +62,7 @@ then `#302010` and 62 blocks high, starts each plane with these, and the rest is
 | Green | `20 00 E0` |
 | Blue | `30 E0 F0` |
 | Anything there | `FF 00 01` |
+| Light | `0F F4 FD` |
 | Height's lower byte | `40 FE C2` |
 | Height's higher byte | `00 FF FF` |
 

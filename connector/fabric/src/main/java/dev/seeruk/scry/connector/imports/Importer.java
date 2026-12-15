@@ -3,6 +3,7 @@ package dev.seeruk.scry.connector.imports;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import dev.seeruk.scry.connector.config.ConnectorConfig;
+import dev.seeruk.scry.connector.looks.Lighting;
 import dev.seeruk.scry.connector.service.Retries;
 import dev.seeruk.scry.connector.service.ServiceClient;
 import net.minecraft.core.registries.Registries;
@@ -119,7 +120,8 @@ public final class Importer {
         return new Import(maps.get(map), map, service, pace, progress);
     }
 
-    // The maps as visitors see them, with how far apart things are in each, compared to the others
+    // The maps as visitors see them, with how far apart things are in each, compared to the others,
+    // and how they're lit
     private String mapList() {
         final var list = new JsonArray();
         maps.forEach((settings, level) -> {
@@ -128,6 +130,7 @@ public final class Importer {
             map.addProperty("name", settings.name());
             map.addProperty("dimension", settings.dimension().toString());
             map.addProperty("scale", level.dimensionType().coordinateScale());
+            map.add("lighting", Lighting.of(level).toJson());
             list.add(map);
         });
         final var json = new JsonObject();

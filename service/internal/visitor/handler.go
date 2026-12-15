@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/seeruk/scry/service/internal/clock"
 	"github.com/seeruk/scry/service/internal/looks"
 	"github.com/seeruk/scry/service/internal/maplist"
 	"github.com/seeruk/scry/service/internal/relief"
@@ -21,6 +22,7 @@ import (
 )
 
 type handler struct {
+	clocks  *clock.Store
 	maps    *maplist.Store
 	tiles   *tile.Store
 	reliefs *relief.Store
@@ -29,15 +31,21 @@ type handler struct {
 // NewHandler returns a handler for visitors' requests. Only the maps in maps can be seen, and the
 // page has the files that Vite built.
 func NewHandler(
-	maps *maplist.Store, tiles *tile.Store, reliefs *relief.Store, looks *looks.Store, page fs.FS,
+	clocks *clock.Store,
+	maps *maplist.Store,
+	tiles *tile.Store,
+	reliefs *relief.Store,
+	looks *looks.Store,
+	page fs.FS,
 ) http.Handler {
-	h := &handler{maps: maps, tiles: tiles, reliefs: reliefs}
+	h := &handler{clocks: clocks, maps: maps, tiles: tiles, reliefs: reliefs}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", servePage(page))
 	mux.HandleFunc("GET /assets/", serveAssets(page))
 	mux.HandleFunc("GET /asset-pack", serveFile(looks.OpenAssetPack, "application/zip"))
 	mux.HandleFunc("GET /biomes", serveFile(looks.OpenBiomes, "application/json"))
+	mux.HandleFunc("GET /clocks", h.serveClocks)
 	mux.HandleFunc("GET /maps", h.serveMaps)
 	mux.HandleFunc("GET /maps/{map}/tiles/{x}/{z}", h.serveTile)
 	mux.HandleFunc("GET /maps/{map}/reliefs/{level}/{x}/{z}", h.serveRelief)
@@ -91,6 +99,16 @@ func serveFile(open func() (*os.File, error), contentType string) http.HandlerFu
 		w.Header().Set("Content-Type", contentType)
 		http.ServeContent(w, r, "", info.ModTime(), file)
 	}
+}
+
+func (h *handler) serveClocks(w http.ResponseWriter, _ *http.Request) {
+	// They're the times now, so they're never the same twice
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "application/json")
+	// Encoding plain fields can't fail, and a failed write can't be replied to
+	_ = json.NewEncoder(w).Encode(struct {
+		Clocks []clock.Time `json:"clocks"`
+	}{h.clocks.Times()})
 }
 
 func (h *handler) serveMaps(w http.ResponseWriter, r *http.Request) {

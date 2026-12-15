@@ -2,6 +2,7 @@ package dev.seeruk.scry.connector;
 
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.context.CommandContext;
+import dev.seeruk.scry.connector.clocks.ClockWatch;
 import dev.seeruk.scry.connector.config.ConfigFiles;
 import dev.seeruk.scry.connector.config.ConnectorConfig;
 import dev.seeruk.scry.connector.imports.Importer;
@@ -10,6 +11,7 @@ import dev.seeruk.scry.connector.service.ServiceClient;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.commands.CommandPermissionLevels;
 import net.minecraft.commands.CommandSourceStack;
@@ -28,11 +30,13 @@ import java.util.Optional;
  */
 public final class ScryConnector implements ModInitializer {
     private static final Logger LOGGER = LoggerFactory.getLogger(ScryConnector.class);
+    private static final int TICKS_PER_SECOND = 20;
 
     // There's only a server, and something to connect to, some of the time
     private Optional<ServiceClient> service = Optional.empty();
     private Optional<Importer> importer = Optional.empty();
     private Optional<LooksSender> looks = Optional.empty();
+    private Optional<ClockWatch> clocks = Optional.empty();
 
     @Override
     public void onInitialize() {
@@ -40,6 +44,7 @@ public final class ScryConnector implements ModInitializer {
 
         ServerLifecycleEvents.SERVER_STARTED.register(server -> connect(server, config));
         ServerLifecycleEvents.SERVER_STOPPING.register(_ -> disconnect());
+        ServerTickEvents.END_SERVER_TICK.register(this::onEndServerTick);
         CommandRegistrationCallback.EVENT.register((dispatcher, _, _) -> registerCommands(dispatcher, config));
     }
 
@@ -57,12 +62,22 @@ public final class ScryConnector implements ModInitializer {
             server.registryAccess(), client, config.assetPack(), FabricLoader.getInstance().getGameDir()
         ));
         looks.get().start();
+        clocks = Optional.of(new ClockWatch(client));
+    }
+
+    // Once a second, when the server's going at its usual pace
+    private void onEndServerTick(MinecraftServer server) {
+        if (server.getTickCount() % TICKS_PER_SECOND == 0) {
+            clocks.ifPresent(watch -> watch.sendIfDue(server));
+        }
     }
 
     private void disconnect() {
+        clocks.ifPresent(ClockWatch::stop);
         looks.ifPresent(LooksSender::stop);
         importer.ifPresent(Importer::stop);
         service.ifPresent(ServiceClient::close);
+        clocks = Optional.empty();
         looks = Optional.empty();
         importer = Optional.empty();
         service = Optional.empty();

@@ -7,6 +7,18 @@ import { LOWEST_Y } from '../tile/mesh';
 // each row, and every device has textures of at least 2048.
 export const SHAPES_WIDTH = Math.floor(2048 / FACE_TEXELS) * FACE_TEXELS;
 
+// LIGHT_UNIFORMS is how a map's lit at the moment, and how bright that makes what's drawn
+const LIGHT_UNIFORMS = `
+// The colours of daylight and of light from blocks, each made darker by how weak it is
+uniform vec3 daylight;
+uniform vec3 blockLight;
+
+// How bright something is, from the light from blocks and daylight on it, from 0 to 15 each
+vec3 brightness(float fromBlocks, float fromSky) {
+  vec3 light = max(fromBlocks / 15.0 * blockLight, fromSky / 15.0 * daylight);
+  return 0.12 + 0.88 * pow(light, vec3(1.4));
+}`;
+
 // VERTEX_SHADER places a face of a Mesh, which is drawn as 2 triangles
 export const VERTEX_SHADER = `#version 300 es
 precision highp float;
@@ -18,6 +30,7 @@ layout(location = 0) in uvec4 face;
 uniform sampler2D shapes;
 uniform mat4 matrix;
 uniform vec3 offset;
+${LIGHT_UNIFORMS}
 
 out vec2 uv;
 flat out vec4 cell;
@@ -52,9 +65,8 @@ void main() {
   gl_Position = matrix * vec4(block + position.xyz + offset, 1.0);
   depth = float(face.z >> 24);
 
-  float light = float(max(face.y >> 20 & 15u, face.y >> 24 & 15u)) / 15.0;
   vec3 tint = vec3(face.z >> 16 & 255u, face.z >> 8 & 255u, face.z & 255u) / 255.0;
-  colour = tint * (0.12 + 0.88 * pow(light, 1.4));
+  colour = tint * brightness(float(face.y >> 20 & 15u), float(face.y >> 24 & 15u));
 }`;
 
 // FRAGMENT_SHADER colours a face from the atlas, and fades whatever's deep in water. Both the atlas
@@ -118,7 +130,9 @@ precision highp isampler2D;
 
 uniform sampler2D colours;
 uniform isampler2D heights;
+uniform sampler2D light;
 uniform float pixelWidth;
+${LIGHT_UNIFORMS}
 
 in vec2 at;
 
@@ -149,5 +163,8 @@ void main() {
   // Level ground keeps its colour, and slopes are lighter or darker by how much they face the sun
   vec3 normal = normalize(vec3(-eastward, 1.0, -southward));
   float lit = dot(normal, sun) / sun.y;
-  result = vec4(colour.rgb * clamp(1.0 + (lit - 1.0) * contrast, 0.6, 1.25), 1.0);
+  // A relief's pixels are all under the sky, so they're in full daylight, whatever its strength
+  float blockLight = texelFetch(light, pixel, 0).r * 255.0;
+  vec3 shaded = colour.rgb * clamp(1.0 + (lit - 1.0) * contrast, 0.6, 1.25);
+  result = vec4(shaded * brightness(blockLight, 15.0), 1.0);
 }`;

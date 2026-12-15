@@ -146,8 +146,42 @@ The `name` is what visitors see. The `scale` is how far apart things are in the 
 to others, as in the game, so a place's X and Z times its `scale` are where it is in a dimension
 with a scale of 1. Maps of dimensions that the server doesn't have are left out.
 
+Each map also has its `lighting`, which is how the game lights its dimension:
+
+```json
+{"block_light_colour": "#ffd88c", "day": {"clock": "minecraft:overworld", "ticks": 24000,
+  "strengths": [1, 1, 0.98], "colours": ["#ffffff", "#ffffff", "#fcfcff"]}}
+```
+
+The `block_light_colour` is the colour of light from blocks, e.g. torches. The `day` is how daylight
+changes over a day of the clock with the ID `clock`, which is `ticks` long. It has daylight's
+strength, from 0 to 1, and its colour, at 240 even steps from the start of the day (only 3 are
+shown here). They're sampled from the dimension's timelines, so they change as the game's do, along
+with any data packs. Dimensions with no day or night, e.g. the Nether, have no `day`, and are in
+full daylight. Older connectors didn't send `lighting` at all, so their maps are in full daylight
+too, with the game's colour of light from blocks.
+
 Visitors' browsers get it from `GET /maps`, and can only get the tiles of maps in it. Before a
 connector has sent one, it's as if it had sent only the Overworld, as older connectors didn't.
+
+## The time
+
+The connector sends the time on each of the server's clocks when the server starts, at least once a
+minute, and whenever a clock isn't where it'd be if it had kept going at its pace, e.g. after the
+time's been set:
+
+```
+PUT /connector/clocks
+Authorization: Bearer <key>
+Content-Type: application/json
+
+{"clocks": [{"id": "minecraft:overworld", "ticks": 6000.5, "ticks_per_second": 20}]}
+```
+
+The `ticks` is the time since the clock started, and `ticks_per_second` is how fast it's going,
+which is 0 if it's stopped, e.g. by a game rule. The service keeps them in memory, and visitors'
+browsers get them from `GET /clocks`, each moved on by how long it's been since they were sent.
+Older connectors didn't send them, so there are none.
 
 ## Tiles
 

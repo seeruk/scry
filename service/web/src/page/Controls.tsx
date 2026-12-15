@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import type { View } from '../map/address';
+import type { Time, View } from '../map/address';
 import type { MapState, WorldMap } from '../map/map';
 
 const ZOOM_STEP = 1.5;
@@ -9,9 +9,16 @@ const views: { view: View; name: string }[] = [
   { view: 'top-down', name: 'Top-down' },
 ];
 
+const times: { time: Time; name: string }[] = [
+  { time: 'live', name: 'Live' },
+  { time: 'day', name: 'Day' },
+  { time: 'night', name: 'Night' },
+];
+
 // Controls is everything that's drawn over a map
 export function Controls({ map }: { map: WorldMap }) {
   const state = useSyncExternalStore(map.subscribe, () => map.state);
+  const hasDay = state.maps?.find(({ id }) => id === state.map)?.lighting?.day !== undefined;
   return <>
     <Message state={state} />
     <div className="controls">
@@ -23,6 +30,10 @@ export function Controls({ map }: { map: WorldMap }) {
         {views.map(({ view, name }) =>
           <button key={view} aria-pressed={state.view === view} onClick={() => map.setView(view)}>{name}</button>)}
       </div>
+      {hasDay && <div className="group" role="group" aria-label="Time">
+        {times.map(({ time, name }) =>
+          <button key={time} aria-pressed={state.time === time} onClick={() => map.setTime(time)}>{name}</button>)}
+      </div>}
       {state.view === 'isometric' && <div className="group" role="group" aria-label="Turn">
         <button aria-label="Turn left" onClick={() => map.turnToNextCorner(-1)}>↺</button>
         <button aria-label="Turn right" onClick={() => map.turnToNextCorner(1)}>↻</button>

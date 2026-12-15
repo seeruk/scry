@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/seeruk/scry/service/internal/chunk"
+	"github.com/seeruk/scry/service/internal/clock"
 	"github.com/seeruk/scry/service/internal/looks"
 	"github.com/seeruk/scry/service/internal/maplist"
 	"github.com/seeruk/scry/service/internal/relief"
@@ -142,6 +143,25 @@ func TestHandler_maps(t *testing.T) {
 	})
 }
 
+func TestHandler_clocks(t *testing.T) {
+	t.Run("should serve the times on the server's clocks", func(t *testing.T) {
+		clocks := clock.NewStore()
+		must.NoError(t, clocks.Replace([]byte(`{"clocks":[{"id":"minecraft:overworld","ticks":1000}]}`)))
+		opened, err := storage.OpenFolder(t.TempDir())
+		must.NoError(t, err)
+		handler := NewHandler(
+			clocks, maplist.NewStore(opened), tile.NewStore(opened), relief.NewStore(opened),
+			looks.NewStore(opened), fstest.MapFS{},
+		)
+
+		reply := get(handler, "/clocks", "")
+
+		must.Eq(t, http.StatusOK, reply.Code)
+		must.Eq(t, "no-store", reply.Header().Get("Cache-Control"))
+		must.StrContains(t, reply.Body.String(), `"id":"minecraft:overworld","ticks":1000`)
+	})
+}
+
 func TestHandler_looks(t *testing.T) {
 	for path, file := range map[string]string{
 		"/asset-pack": "asset-pack.zip",
@@ -181,27 +201,27 @@ func TestHandler_page(t *testing.T) {
 	}
 
 	t.Run("should have browsers check for a new page each time", func(t *testing.T) {
-		reply := get(NewHandler(nil, nil, nil, nil, page), "/", "")
+		reply := get(NewHandler(nil, nil, nil, nil, nil, page), "/", "")
 		must.Eq(t, http.StatusOK, reply.Code)
 		must.Eq(t, "the page", reply.Body.String())
 		must.Eq(t, "no-cache", reply.Header().Get("Cache-Control"))
 	})
 
 	t.Run("should have browsers keep what the page is made of", func(t *testing.T) {
-		reply := get(NewHandler(nil, nil, nil, nil, page), "/assets/index-1a2b.js", "")
+		reply := get(NewHandler(nil, nil, nil, nil, nil, page), "/assets/index-1a2b.js", "")
 		must.Eq(t, http.StatusOK, reply.Code)
 		must.Eq(t, "its code", reply.Body.String())
 		must.StrContains(t, reply.Header().Get("Cache-Control"), "immutable")
 	})
 
 	t.Run("should not have browsers keep that something's missing", func(t *testing.T) {
-		reply := get(NewHandler(nil, nil, nil, nil, page), "/assets/index-0000.js", "")
+		reply := get(NewHandler(nil, nil, nil, nil, nil, page), "/assets/index-0000.js", "")
 		must.Eq(t, http.StatusNotFound, reply.Code)
 		must.Eq(t, "", reply.Header().Get("Cache-Control"))
 	})
 
 	t.Run("should say so if the page wasn't built", func(t *testing.T) {
-		reply := get(NewHandler(nil, nil, nil, nil, fstest.MapFS{}), "/", "")
+		reply := get(NewHandler(nil, nil, nil, nil, nil, fstest.MapFS{}), "/", "")
 		must.Eq(t, http.StatusNotFound, reply.Code)
 		must.StrContains(t, reply.Body.String(), "wasn't built")
 	})
@@ -214,7 +234,9 @@ func newHandler(t *testing.T) (http.Handler, *tile.Store, string) {
 	opened, err := storage.OpenFolder(folder)
 	must.NoError(t, err)
 	tiles := tile.NewStore(opened)
-	handler := NewHandler(maplist.NewStore(opened), tiles, relief.NewStore(opened), looks.NewStore(opened), fstest.MapFS{})
+	handler := NewHandler(
+		clock.NewStore(), maplist.NewStore(opened), tiles, relief.NewStore(opened), looks.NewStore(opened), fstest.MapFS{},
+	)
 	return handler, tiles, folder
 }
 
@@ -224,7 +246,8 @@ func newReliefHandler(t *testing.T) (http.Handler, *storage.Folder) {
 	opened, err := storage.OpenFolder(t.TempDir())
 	must.NoError(t, err)
 	handler := NewHandler(
-		maplist.NewStore(opened), tile.NewStore(opened), relief.NewStore(opened), looks.NewStore(opened), fstest.MapFS{},
+		clock.NewStore(), maplist.NewStore(opened), tile.NewStore(opened), relief.NewStore(opened),
+		looks.NewStore(opened), fstest.MapFS{},
 	)
 	return handler, opened
 }

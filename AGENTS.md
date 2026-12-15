@@ -2,7 +2,7 @@
 
 Live web maps of a Minecraft server: a connector on the server sends visible blocks to a Go service,
 and the browser draws them with WebGL. The plan in `README.md` is the order to build it in, and
-its first four steps are done.
+its first five steps are done.
 
 ## Layout
 

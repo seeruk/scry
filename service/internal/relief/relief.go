@@ -40,8 +40,8 @@ func (p Pos) Quarters() [4]Pos {
 	return [4]Pos{{level, x, z}, {level, x + 1, z}, {level, x, z + 1}, {level, x + 1, z + 1}}
 }
 
-// Relief is a square of a map from straight above, with a colour and a height for each pixel. The
-// pixels go from north to south, then from west to east.
+// Relief is a square of a map from straight above, with a colour, a height, and light for each
+// pixel. The pixels go from north to south, then from west to east.
 type Relief struct {
 	// Colours has each pixel's colour as 0xRRGGBB, with the highest byte set to 0xFF if there's
 	// anything there, or 0 if there isn't.
@@ -49,6 +49,9 @@ type Relief struct {
 	// Heights has how high the top of each pixel is, in blocks. A pixel for several blocks has their
 	// average.
 	Heights [Width * Width]int16
+	// Light has the light from other blocks on each pixel, from 0 to 15. A pixel for several blocks
+	// has their average.
+	Light [Width * Width]uint8
 }
 
 // Shrink returns a relief made from 4 at the level below, in the order that Pos.Quarters gives
@@ -65,18 +68,18 @@ func Shrink(quarters [4]*Relief) Relief {
 		for z := range half {
 			for x := range half {
 				at := (top+z)*Width + left + x
-				shrunk.Colours[at], shrunk.Heights[at] = average(quarter, x*2, z*2)
+				shrunk.Colours[at], shrunk.Heights[at], shrunk.Light[at] = average(quarter, x*2, z*2)
 			}
 		}
 	}
 	return shrunk
 }
 
-// average returns the average colour and height of the 2 by 2 pixels from a corner.
+// average returns the average colour, height, and light of the 2 by 2 pixels from a corner.
 //
 //nolint:gosec // The averages are no bigger than what they're of
-func average(relief *Relief, x, z int) (uint32, int16) {
-	var red, green, blue, height, count int
+func average(relief *Relief, x, z int) (uint32, int16, uint8) {
+	var red, green, blue, height, light, count int
 	for _, at := range [...]int{z*Width + x, z*Width + x + 1, (z+1)*Width + x, (z+1)*Width + x + 1} {
 		colour := relief.Colours[at]
 		if colour == 0 {
@@ -86,13 +89,15 @@ func average(relief *Relief, x, z int) (uint32, int16) {
 		green += int(colour >> 8 & 0xFF)
 		blue += int(colour & 0xFF)
 		height += int(relief.Heights[at])
+		light += int(relief.Light[at])
 		count++
 	}
 	if count == 0 {
-		return 0, 0
+		return 0, 0, 0
 	}
 	rounded := func(sum int) uint32 { return uint32((sum + count/2) / count) }
-	return there | rounded(red)<<16 | rounded(green)<<8 | rounded(blue), int16(floorDiv(height*2+count, count*2))
+	colour := there | rounded(red)<<16 | rounded(green)<<8 | rounded(blue)
+	return colour, int16(floorDiv(height*2+count, count*2)), uint8(rounded(light))
 }
 
 // there is the bit of a colour that says there's anything there
