@@ -75,6 +75,17 @@ tasks.test {
     useJUnitPlatform()
 }
 
+// A server for making the test worlds with, apart from the one in run/
+loom {
+    runs {
+        register("testWorlds") {
+            server()
+            runDir("build/test-worlds")
+            ideConfigGenerated(false)
+        }
+    }
+}
+
 // Each run starts with a fresh world, so nothing's left over from the last one
 val deleteGameTestWorld = tasks.register<Delete>("deleteGameTestWorld") {
     delete(layout.buildDirectory.dir("run/gameTest/world"))

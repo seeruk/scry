@@ -7,7 +7,8 @@ its first two steps are done.
 ## Layout
 
 - `connector/` (MPL 2.0) is for everything that runs with Minecraft's code: `fabric/`, the connector
-  for Fabric, and `exporter/`, the asset exporter.
+  for Fabric, `exporter/`, the asset exporter, and `test-worlds/`, which makes worlds to check the
+  maps against.
 - `service/` (AGPL 3.0) is for the Go service, with the web page it serves in `web/`.
 - `lab/` is for prototypes, kept to learn from. Nothing in it is shipped, or used by the rest.
 - `docs/asset-pack.md` describes the formats of the asset pack and biomes, which `AssetPack.java`,
@@ -27,6 +28,10 @@ Run `go test -race ./...` and `golangci-lint run ./...` in `service/`.
 
 Run `npm test` and `npm run build` in `service/web/`. The service has the page built into it, so
 build the page before the service.
+
+Run `connector/test-worlds/make.sh` to make the test worlds and import them into a store of their
+own. One has every block state, and the other has scenes for fluids, biomes, and light. Look at
+both, in both views, after changing how maps are drawn.
 
 ## Before changing things
 

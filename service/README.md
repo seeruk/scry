@@ -38,6 +38,9 @@ Run `npm run dev` in `web/`, with the service running too. It serves the page on
 `http://localhost:5173`, and shows changes as you make them. It gets maps from the service at
 `http://127.0.0.1:8080`, or at `SCRY_SERVICE` if that's set.
 
+To see every block, and scenes for fluids, biomes, and light, run `connector/test-worlds/make.sh`
+from the top of the repo. It makes test worlds, then says how to serve them.
+
 ## Storage
 
 Each [tile](../GLOSSARY.md#maps) is a file, e.g. `maps/overworld/r.-1.0/t.-4.3.gz` is the one at -4
