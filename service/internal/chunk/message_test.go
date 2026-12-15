@@ -20,13 +20,16 @@ var (
 		Blocks: []Block{
 			{X: 1, Y: -64, Z: 0, State: "minecraft:stone", Sides: Up},
 			{X: 3, Y: -63, Z: 1, State: "minecraft:stone", Sides: Up},
-			{X: 3, Y: -62, Z: 1, State: "minecraft:seagrass", Sides: Up | Inside, WaterSides: Up},
+			{
+				X: 3, Y: -62, Z: 1, State: "minecraft:seagrass", Sides: Up | Inside, WaterSides: Up,
+				FluidCorners: &FluidCorners{227, 200, 227, 255},
+			},
 		},
 		Light: []byte{0xF0, 0xE4, 0xF0},
 	}
 	plainsBytes = slices.Concat(
-		// Version 1, and -64
-		[]byte{1, 127},
+		// Version 2, and -64
+		[]byte{2, 127},
 		[]byte{2, 15}, []byte("minecraft:stone"), []byte{18}, []byte("minecraft:seagrass"),
 		[]byte{1, 16}, []byte("minecraft:plains"),
 		// One chunk, at -1 and 70, with the first biome in each column
@@ -35,6 +38,8 @@ var (
 		// second, with their tops visible. The last one's inside is too, and its top shows water.
 		[]byte{3, 1, 0x92, 2, 0x80, 2, 0, 0, 1, 2, 2, 0xC2, 2},
 		[]byte{0xF0, 0xE4, 0xF0},
+		// The last block's water has its corners at 227, 200, 227, and 255
+		[]byte{1, 2, 0xE3, 0xC8, 0xE3, 0xFF},
 	)
 )
 
@@ -56,12 +61,15 @@ func TestMarshal(t *testing.T) {
 			Biomes: allOf("minecraft:desert"),
 			Blocks: []Block{
 				{X: 15, Y: 70, Z: 15, State: "minecraft:sand", Sides: Up | East},
-				{X: 0, Y: 71, Z: 0, State: "minecraft:torch", Sides: allSides},
+				{X: 0, Y: 71, Z: 0, State: "minecraft:lava", Sides: allSides, FluidCorners: &FluidCorners{1, 2, 3, 4}},
 				{X: 1, Y: 71, Z: 0, State: "minecraft:sand", Sides: West},
-				{X: 8, Y: 90, Z: 8, State: "minecraft:glass", Sides: Inside},
+				{
+					X: 8, Y: 90, Z: 8, State: "minecraft:water", Sides: Inside,
+					FluidCorners: &FluidCorners{5, 6, 7, 8},
+				},
 			},
-			// The sand's 2 spaces, the torch's 7, which include the one that the next sand faces, then
-			// the glass's own
+			// The sand's 2 spaces, the lava's 7, which include the one that the next sand faces, then
+			// the water's own
 			Light: []byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10},
 		}
 		mixed.Biomes[17] = "minecraft:river"
@@ -92,6 +100,18 @@ func TestUnmarshal(t *testing.T) {
 		must.Eq(t, Message{MinY: -64, Chunks: []Chunk{plainsChunk}}, message)
 	})
 
+	t.Run("should read version 1, which has no fluids' corners", func(t *testing.T) {
+		older := slices.Clone(plainsBytes[:len(plainsBytes)-6])
+		older[0] = 1
+		chunk := plainsChunk
+		chunk.Blocks = slices.Clone(chunk.Blocks)
+		chunk.Blocks[2].FluidCorners = nil
+
+		message, err := Unmarshal(zip(t, older))
+		must.NoError(t, err)
+		must.Eq(t, Message{MinY: -64, Chunks: []Chunk{chunk}}, message)
+	})
+
 	t.Run("should return ErrVersion for a newer version", func(t *testing.T) {
 		newer := slices.Clone(plainsBytes)
 		newer[0] = version + 1
@@ -115,6 +135,8 @@ func TestUnmarshal(t *testing.T) {
 			state    = position + 5
 			water    = state + 6
 		)
+		// Where the fluids' corners start
+		corners := len(plainsBytes) - 6
 		tests := map[string]func(data []byte) []byte{
 			"not zipped":         func([]byte) []byte { return nil },
 			"biome out of range": func(data []byte) []byte { data[biome] = 1; return data },
@@ -133,6 +155,14 @@ func TestUnmarshal(t *testing.T) {
 				return slices.Replace(data, biome-4, biome-3, 0x81, 0x08)
 			},
 			"bytes left over": func(data []byte) []byte { return append(data, 0) },
+			"fluid's corners for a block that isn't there": func(data []byte) []byte {
+				data[corners+1] = 3
+				return data
+			},
+			"two fluids' corners for one block": func(data []byte) []byte {
+				data[corners] = 2
+				return slices.Insert(data, corners+6, 0, 1, 1, 1, 1)
+			},
 			"blocks at the same place": func(data []byte) []byte {
 				return slices.Replace(data, position+1, position+3, 0)
 			},

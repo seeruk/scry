@@ -143,7 +143,8 @@ final class ChunkSight {
         final var state = grid.palette().state(grid.blocks()[i]);
         final var sides = isInsideVisible(grid, i, visibleSides) ? visibleSides | VisibleBlock.INSIDE : visibleSides;
         final var waterSides = waterSides(grid, i, visibleSides);
-        return new VisibleBlock(x, grid.minY() + y, z, withoutSecrets(state), sides, waterSides);
+        final var fluidCorners = isOnlyFluid(state) || waterSides != 0 ? FluidCorners.of(grid, i) : 0;
+        return new VisibleBlock(x, grid.minY() + y, z, withoutSecrets(state), sides, waterSides, fluidCorners);
     }
 
     // Some states say more than can be seen. A note block's instrument depends on the block under

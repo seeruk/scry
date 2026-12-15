@@ -51,7 +51,16 @@ const plains: BiomeColours = { grass: 0x91bd59, foliage: 0x77ab2f, dry_foliage: 
 const blockLooks = new BlockLooks(blocks, new FaceList([{ layer: 0, x: 0, y: 0, size: 16 }]));
 const looks = { blocks: blockLooks, biome: () => plains };
 
-interface TestBlock { x?: number; y: number; z?: number; state: string; sides: number; water?: number; light?: number }
+interface TestBlock {
+  x?: number;
+  y: number;
+  z?: number;
+  state: string;
+  sides: number;
+  water?: number;
+  light?: number;
+  corners?: number;
+}
 
 // meshOf builds the tile at -1, 0 with blocks in its first chunk, from the lowest up. Every space
 // has the same light, which is full daylight unless one of the blocks says otherwise.
@@ -66,17 +75,18 @@ function meshOf(...placed: TestBlock[]): Mesh {
     sides: Uint8Array.from(placed, block => block.sides),
     waterSides: Uint8Array.from(placed, block => block.water ?? 0),
     light: new ChunkLight(new Uint8Array(400 * 18 * 18).fill(light), 0),
+    fluidCorners: Uint32Array.from(placed, block => block.corners ?? 0),
   };
   return buildMesh({ minY: -64, states, biomes: ['minecraft:plains'], chunks: [chunk] }, { x: -1, z: 0 }, looks);
 }
 
 function facesOf(words: Uint32Array) {
   return Array.from({ length: words.length / FACE_WORDS }, (_, i) => {
-    const [place, lit, coloured] = words.subarray(i * FACE_WORDS, (i + 1) * FACE_WORDS) as unknown as number[];
+    const [place, lit, coloured, corners] = words.subarray(i * FACE_WORDS, (i + 1) * FACE_WORDS) as unknown as number[];
     return {
       x: place! & 127, z: place! >> 7 & 127, y: (place! >>> 14) + LOWEST_Y,
       face: lit! & 0xfffff, fromBlocks: lit! >> 20 & 15, daylight: lit! >> 24 & 15,
-      colour: coloured! & 0xffffff, depth: coloured! >>> 24,
+      colour: coloured! & 0xffffff, depth: coloured! >>> 24, corners,
     };
   });
 }
@@ -85,7 +95,7 @@ test('only the sides that can be seen are drawn, in the right place', () => {
   const mesh = meshOf({ x: 3, y: 70, z: 5, state: 'minecraft:stone', sides: UP | EAST });
   const faces = facesOf(mesh.solid);
   expect(faces.map(({ face }) => face)).toEqual([SIDES.indexOf('up'), SIDES.indexOf('east')]);
-  expect(faces[0]).toMatchObject({ x: 3, y: 6, z: 5, daylight: 15, depth: 0 });
+  expect(faces[0]).toMatchObject({ x: 3, y: 6, z: 5, daylight: 15, depth: 0, corners: 0 });
   expect(mesh.translucent).toHaveLength(0);
   expect([mesh.bottom, mesh.top]).toEqual([6, 7]);
 });
@@ -105,15 +115,24 @@ test('a face that glows is never darker than that', () => {
 test('a block in water has water on the sides that show it, and not on the rest', () => {
   const lantern = 'minecraft:lantern[hanging=false,waterlogged=true]';
   const atSurface = meshOf({ y: 70, state: lantern, sides: UP | EAST | INSIDE, water: UP });
-  expect(facesOf(atSurface.translucent)).toMatchObject([{ face: blockLooks.water.surface[1], colour: plains.water }]);
+  expect(facesOf(atSurface.translucent)).toMatchObject([{ face: blockLooks.water.faces[1], colour: plains.water }]);
   expect(meshOf({ y: 70, state: lantern, sides: UP | EAST | INSIDE }).translucent).toHaveLength(0);
 });
 
-test('water is lower where its top can be seen', () => {
-  const water = (sides: number) => facesOf(meshOf({ y: 70, state: 'minecraft:water[level=0]', sides }).translucent);
-  const { surface, full } = blockLooks.water;
-  expect(water(UP | EAST).map(({ face }) => face)).toEqual([surface[1], surface[5]]);
-  expect(water(EAST).map(({ face }) => face)).toEqual([full[5]]);
+test("a fluid's corners are as high as its chunk says", () => {
+  const water = meshOf({ y: 70, state: 'minecraft:water[level=3]', sides: UP | EAST, corners: 0xff8040c0 });
+  const { faces } = blockLooks.water;
+  expect(facesOf(water.translucent)).toMatchObject([
+    { face: faces[1], corners: 0xff8040c0 }, { face: faces[5], corners: 0xff8040c0 },
+  ]);
+});
+
+test('a fluid is level without corners from its chunk, and only full if its top is hidden', () => {
+  const corners = (state: string, sides: number) => facesOf(meshOf({ y: 70, state, sides }).translucent)[0]!.corners;
+  // 8 ninths of a block, and 5 ninths, in 255ths
+  expect(corners('minecraft:water[level=0]', UP)).toBe(227 * 0x01010101);
+  expect(corners('minecraft:water[level=3]', UP)).toBe(142 * 0x01010101);
+  expect(corners('minecraft:water[level=3]', EAST)).toBe(255 * 0x01010101);
 });
 
 test("blocks have how deep they're under the water's surface, but the surface doesn't", () => {

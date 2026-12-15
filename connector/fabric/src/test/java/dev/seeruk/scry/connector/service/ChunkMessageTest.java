@@ -45,17 +45,17 @@ public class ChunkMessageTest {
         final var chunk = new VisibleChunk(
             new ChunkPos(-1, 70),
             List.of(
-                new VisibleBlock(1, -64, 0, stone, 2, 0),
-                new VisibleBlock(3, -63, 1, stone, 2, 0),
-                new VisibleBlock(3, -62, 1, seagrass, 66, 2)
+                new VisibleBlock(1, -64, 0, stone, 2, 0, 0),
+                new VisibleBlock(3, -63, 1, stone, 2, 0, 0),
+                new VisibleBlock(3, -62, 1, seagrass, 66, 2, 0xFFE3C8E3)
             ),
             new byte[]{(byte) 0xF0, (byte) 0xE4, (byte) 0xF0},
             Collections.nCopies(256, "minecraft:plains")
         );
 
         final var expected = new ByteArrayOutputStream();
-        // Format 1, and -64
-        expected.writeBytes(new byte[]{1, 127});
+        // Format 2, and -64
+        expected.writeBytes(new byte[]{2, 127});
         expected.writeBytes(new byte[]{2, 15});
         expected.writeBytes("minecraft:stone".getBytes());
         expected.write(18);
@@ -69,6 +69,8 @@ public class ChunkMessageTest {
         // second, with their tops visible. The last one's inside is too, and its top shows water.
         expected.writeBytes(new byte[]{3, 1, (byte) 0x92, 2, (byte) 0x80, 2, 0, 0, 1, 2, 2, (byte) 0xC2, 2});
         expected.writeBytes(new byte[]{(byte) 0xF0, (byte) 0xE4, (byte) 0xF0});
+        // The last block's water has its corners at 227, 200, 227, and 255
+        expected.writeBytes(new byte[]{1, 2, (byte) 0xE3, (byte) 0xC8, (byte) 0xE3, (byte) 0xFF});
 
         assertArrayEquals(expected.toByteArray(), unzip(ChunkMessage.write(List.of(chunk), -64)));
     }

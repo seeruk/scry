@@ -236,7 +236,7 @@ public class ChunkSightTest {
     void listsLightFromTheBottomUpThenNorthToSouthThenWestToEast() {
         final var grid = new Grids().set(0, 10, 4, Blocks.STONE).set(2, 10, 4, Blocks.GLOWSTONE).lit();
 
-        final var stone = List.of(new VisibleBlock(0, 10, 4, Blocks.STONE.defaultBlockState(), EVERY_SIDE, 0));
+        final var stone = List.of(new VisibleBlock(0, 10, 4, Blocks.STONE.defaultBlockState(), EVERY_SIDE, 0, 0));
         final var daylight = 15 << 4;
         assertArrayEquals(
             new byte[]{

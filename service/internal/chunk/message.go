@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	version = 1
+	version = 2
 
 	// maxMessageSize is how big a message can be once it's unzipped. A tile's is about 170 KB, so
 	// it's only to stop a small message from unzipping to more than fits in memory.
@@ -73,8 +73,9 @@ func Unmarshal(data []byte) (Message, error) {
 	}
 
 	reader := reader{left: unzipped}
-	if found := reader.number(); reader.err == nil && found != version {
-		return Message{}, fmt.Errorf("%w: %d", ErrVersion, found)
+	reader.version = reader.number()
+	if reader.err == nil && (reader.version < 1 || reader.version > version) {
+		return Message{}, fmt.Errorf("%w: %d", ErrVersion, reader.version)
 	}
 
 	message := reader.message()
@@ -140,6 +141,26 @@ func (w *writer) chunk(chunk Chunk, minY int) {
 		}
 	}
 	w.chunks = append(w.chunks, chunk.Light...)
+	w.fluidCorners(chunk.Blocks)
+}
+
+func (w *writer) fluidCorners(blocks []Block) {
+	count := 0
+	for _, block := range blocks {
+		if block.FluidCorners != nil {
+			count++
+		}
+	}
+
+	w.number(count)
+	last := 0
+	for i, block := range blocks {
+		if block.FluidCorners != nil {
+			w.number(i - last)
+			last = i
+			w.chunks = append(w.chunks, block.FluidCorners[:]...)
+		}
+	}
 }
 
 func (w *writer) number(number int) {

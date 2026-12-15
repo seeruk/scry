@@ -14,8 +14,11 @@ import net.minecraft.world.level.block.state.BlockState;
  *     There's also {@link #INSIDE}, if the block can be seen into or around.
  * @param waterSides Which of those sides show water that the block is in, e.g. a waterlogged
  *     fence's. Water itself has none, as its {@code sides} already say so.
+ * @param fluidCorners How high the corners of its fluid's top are, if it has a fluid that can be
+ *     seen, or 0 if not. It has a byte for each, in 255ths of a block, with the north-west in the
+ *     lowest, then the north-east, south-west, and south-east.
  */
-public record VisibleBlock(int x, int y, int z, BlockState state, int sides, int waterSides) {
+public record VisibleBlock(int x, int y, int z, BlockState state, int sides, int waterSides, int fluidCorners) {
     /** The bit for the inside of a block. */
     public static final int INSIDE = 1 << 6;
 }

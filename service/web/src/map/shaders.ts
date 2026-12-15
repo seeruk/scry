@@ -1,5 +1,5 @@
 import { LAYER_SIZE } from '../looks/atlas';
-import { FACE_TEXELS } from '../looks/faces';
+import { FACE_TEXELS, FLUID_INSET } from '../looks/faces';
 import { LOWEST_Y } from '../tile/mesh';
 
 // SHAPES_WIDTH is how wide the texture of the faces' shapes is. It fits a whole number of faces in
@@ -12,7 +12,7 @@ precision highp float;
 precision highp int;
 precision highp sampler2D;
 
-layout(location = 0) in uvec3 face;
+layout(location = 0) in uvec4 face;
 
 uniform sampler2D shapes;
 uniform mat4 matrix;
@@ -33,11 +33,22 @@ vec4 shape(int part) {
 void main() {
   int corner = corners[gl_VertexID];
   vec4 position = shape(corner);
-  vec3 block = vec3(face.x & 127u, float(face.x >> 14) + ${LOWEST_Y}.0, face.x >> 7 & 127u);
-  gl_Position = matrix * vec4(block + position.xyz + offset, 1.0);
-
   uv = vec2(position.w, shape(4)[corner]);
   cell = shape(5);
+
+  // A fluid's top is as high as the face says at each corner, along with the tops of its sides.
+  // Their textures are cut off there, rather than squashed.
+  if (face.w != 0u && position.y > 0.5) {
+    uint at = (position.z > 0.5 ? 2u : 0u) + (position.x > 0.5 ? 1u : 0u);
+    float height = float(face.w >> (at * 8u) & 255u) / 255.0;
+    position.y = height - ${FLUID_INSET};
+    // A side goes down from its first corner to its second
+    bool isSide = shape(1).y < 0.5;
+    if (isSide) uv.y = cell.y + (0.5 - height / 2.0) * cell.z;
+  }
+
+  vec3 block = vec3(face.x & 127u, float(face.x >> 14) + ${LOWEST_Y}.0, face.x >> 7 & 127u);
+  gl_Position = matrix * vec4(block + position.xyz + offset, 1.0);
   depth = float(face.z >> 24);
 
   float light = float(max(face.y >> 20 & 15u, face.y >> 24 & 15u)) / 15.0;

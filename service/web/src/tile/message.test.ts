@@ -7,8 +7,8 @@ const bytes = (...values: number[]) => new Uint8Array(values);
 // The same chunk and bytes as in the connector's and the service's own tests, ChunkMessageTest and
 // message_test.go, so that they all agree
 const plains = [
-  // Version 1, and -64
-  1, 127,
+  // Version 2, and -64
+  2, 127,
   2, 15, ...text('minecraft:stone'), 18, ...text('minecraft:seagrass'),
   1, 16, ...text('minecraft:plains'),
   // One chunk, at -1 and 70, with the first biome in each column
@@ -17,6 +17,8 @@ const plains = [
   // and the last is the second, with its inside visible too, and water on its top.
   3, 1, 0x92, 2, 0x80, 2, 0, 0, 1, 2, 2, 0xc2, 2,
   0xf0, 0xe4, 0xf0,
+  // The last block's water has its corners at 227, 200, 227, and 255
+  1, 2, 0xe3, 0xc8, 0xe3, 0xff,
 ];
 
 test('what the connector writes is read', () => {
@@ -31,6 +33,13 @@ test('what the connector writes is read', () => {
   expect([...chunk.states]).toEqual([0, 0, 1]);
   expect([...chunk.sides]).toEqual([0b10, 0b10, 0b1000010]);
   expect([...chunk.waterSides]).toEqual([0, 0, 0b10]);
+  expect([...chunk.fluidCorners]).toEqual([0, 0, 0xffe3c8e3]);
+});
+
+test('version 1 is read, without any corners for fluids', () => {
+  const chunk = readMessage(bytes(1, ...plains.slice(1, -6))).chunks[0]!;
+  expect([...chunk.waterSides]).toEqual([0, 0, 0b10]);
+  expect([...chunk.fluidCorners]).toEqual([0, 0, 0]);
 });
 
 test('each side has the light in the space that it faces, even if another faces it too', () => {
@@ -43,12 +52,16 @@ test('each side has the light in the space that it faces, even if another faces 
 });
 
 test('a chunk with nothing visible is read', () => {
-  const empty = [1, 127, 0, 1, 16, ...text('minecraft:plains'), 1, 0, 0, ...new Array<number>(256).fill(0), 0];
+  const empty = [2, 127, 0, 1, 16, ...text('minecraft:plains'), 1, 0, 0, ...new Array<number>(256).fill(0), 0, 0];
   expect(readMessage(bytes(...empty)).chunks[0]!.positions).toHaveLength(0);
 });
 
 test('a newer version is refused', () => {
-  expect(() => readMessage(bytes(2, ...plains.slice(1)))).toThrow('version 2');
+  expect(() => readMessage(bytes(3, ...plains.slice(1)))).toThrow('version 3');
+});
+
+test("a fluid's corners for a block that isn't there are refused", () => {
+  expect(() => readMessage(bytes(...plains.slice(0, -5), 3, ...plains.slice(-4)))).toThrow("isn't there");
 });
 
 test('a message that ends early, or has something left over, is refused', () => {

@@ -13,12 +13,15 @@ export const TILE_WIDTH = TILE_CHUNKS * 16;
 // - 20 bits for the face's index in the looks' shapes, 4 for light from other blocks, and 4 for
 //   daylight.
 // - 24 bits for the colour to multiply it by, then how many blocks of water it's under.
-export const FACE_WORDS = 3;
+// - For a fluid's face, the height of each corner of the fluid's top, as in a Chunk's
+//   `fluidCorners`. It's 0 for every other face.
+export const FACE_WORDS = 4;
 
 // LOWEST_Y is the lowest that the game lets any world go
 export const LOWEST_Y = -2048;
 
 const WHITE = 0xffffff;
+const NOT_FLUID = 0;
 const NO_WATER = -Infinity;
 
 // TilePos is where a tile is on its map, in tiles
@@ -81,8 +84,10 @@ class MeshBuilder {
         depth: Math.min(255, Math.max(0, surface[column]! - this.height(position))),
       };
       this.addModel(block, look);
-      if (look.fluid) this.addFluid(block, look.fluid, chunk.sides[i]!);
-      if (chunk.waterSides[i]) this.addFluid(block, this.looks.blocks.water, chunk.waterSides[i]!);
+      if (look.fluid) this.addFluid(block, look.fluid, chunk.sides[i]!, chunk.fluidCorners[i]!);
+      if (chunk.waterSides[i]) {
+        this.addFluid(block, this.looks.blocks.water, chunk.waterSides[i]!, chunk.fluidCorners[i]!);
+      }
     }
   }
 
@@ -111,19 +116,23 @@ class MeshBuilder {
     for (const face of this.pickVariant(look, chunk, chunk.positions[index]!).faces) {
       const { cull, tint } = this.looks.blocks.faces.looks[face]!;
       if (!(chunk.sides[index]! >> cull & 1)) continue;
-      this.addFace(block, face, cull, tint === undefined ? WHITE : colourOf(look.tints[tint], biome));
+      this.addFace(block, face, cull, tint === undefined ? WHITE : colourOf(look.tints[tint], biome), NOT_FLUID);
     }
   }
 
-  private addFluid(block: PlacedBlock, fluid: FluidLook, sides: number) {
-    const faces = sides & UP ? fluid.surface : fluid.full;
+  // Chunks from older connectors don't have fluids' corners, so their tops are level, and only as
+  // high as their own level if they can be seen
+  private addFluid(block: PlacedBlock, fluid: FluidLook, sides: number, corners: number) {
     const colour = fluid.isWater ? block.biome.water : WHITE;
-    for (let side = 0; side < faces.length; side++) {
-      if (sides >> side & 1) this.addFace(block, faces[side]!, side, colour);
+    if (corners === 0) corners = levelCorners(sides & UP ? fluid.surface : 1);
+    for (let side = 0; side < fluid.faces.length; side++) {
+      if (sides >> side & 1) this.addFace(block, fluid.faces[side]!, side, colour, corners);
     }
   }
 
-  private addFace({ chunk, index, place, depth }: PlacedBlock, face: number, side: number, colour: number) {
+  private addFace(
+    { chunk, index, place, depth }: PlacedBlock, face: number, side: number, colour: number, corners: number,
+  ) {
     const look = this.looks.blocks.faces.looks[face]!;
     const light = chunk.light.faced(chunk.positions[index]!, side);
     const fromBlocks = Math.max(light & 15, look.light), daylight = light >> 4;
@@ -133,6 +142,7 @@ class MeshBuilder {
       (face | fromBlocks << 20 | daylight << 24) >>> 0,
       // Water's own faces are its surface, so only what's behind them is tinted by its depth
       (shaded(colour, look.shade) | (look.translucent ? 0 : depth) << 24) >>> 0,
+      corners,
     );
   }
 
@@ -153,6 +163,11 @@ interface PlacedBlock {
   place: number;
   biome: BiomeColours;
   depth: number;
+}
+
+// levelCorners gives every corner of a fluid's top the same height, as a fraction of a block
+function levelCorners(height: number): number {
+  return Math.round(height * 255) * 0x01010101 >>> 0;
 }
 
 function colourOf(tint: Tint | undefined, biome: BiomeColours): number {
@@ -178,7 +193,7 @@ class Words {
   private words = new Uint32Array(FACE_WORDS * 16384);
   private length = 0;
 
-  add(first: number, second: number, third: number) {
+  add(first: number, second: number, third: number, fourth: number) {
     if (this.length === this.words.length) {
       const larger = new Uint32Array(this.words.length * 2);
       larger.set(this.words);
@@ -187,6 +202,7 @@ class Words {
     this.words[this.length++] = first;
     this.words[this.length++] = second;
     this.words[this.length++] = third;
+    this.words[this.length++] = fourth;
   }
 
   finish(): Uint32Array {

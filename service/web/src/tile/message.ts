@@ -1,6 +1,7 @@
 // Reads tiles in the format that docs/chunk-format.md describes
 
-const VERSION = 1;
+// The newest version. Tiles that haven't changed since an older one are still in that.
+const VERSION = 2;
 
 // UP is the bit for a block's top in its visible sides. They're in the order of SIDES, then there's
 // one for the inside.
@@ -39,6 +40,11 @@ export interface Chunk {
   // waterSides has which of those show water that the block is in
   waterSides: Uint8Array;
   light: ChunkLight;
+  // fluidCorners has how high the corners of each block's fluid's top are, in 255ths of a block. It
+  // has a byte for each, with the north-west in the lowest, then the north-east, south-west, and
+  // south-east. It's 0 for blocks without a fluid that can be seen, and for every block in a chunk
+  // from version 1, which didn't have them.
+  fluidCorners: Uint32Array;
 }
 
 // ChunkLight is the light in the spaces around a chunk's visible blocks. Daylight is in the higher
@@ -56,17 +62,17 @@ export class ChunkLight {
 export function readMessage(data: Uint8Array): Message {
   const reader = new Reader(data);
   const version = reader.number();
-  if (version !== VERSION) throw new Error(`the map is in version ${version} of its format`);
+  if (version < 1 || version > VERSION) throw new Error(`the map is in version ${version} of its format`);
 
   const message: Message = {
     minY: reader.signed(), states: reader.names(), biomes: reader.names(), chunks: [],
   };
-  for (let left = reader.number(); left > 0; left--) message.chunks.push(readChunk(reader));
+  for (let left = reader.number(); left > 0; left--) message.chunks.push(readChunk(reader, version));
   if (!reader.finished) throw new Error('the map has more in it than it should');
   return message;
 }
 
-function readChunk(reader: Reader): Chunk {
+function readChunk(reader: Reader, version: number): Chunk {
   const x = reader.signed();
   const z = reader.signed();
   const biomes = reader.numbers(CHUNK_WIDTH ** 2);
@@ -84,7 +90,21 @@ function readChunk(reader: Reader): Chunk {
       waterSides[i] = reader.byte();
     }
   }
-  return { x, z, biomes, positions, states, sides, waterSides, light: readLight(reader, positions, sides) };
+  const light = readLight(reader, positions, sides);
+  const fluidCorners = version >= 2 ? readFluidCorners(reader, count) : new Uint32Array(count);
+  return { x, z, biomes, positions, states, sides, waterSides, light, fluidCorners };
+}
+
+function readFluidCorners(reader: Reader, count: number): Uint32Array {
+  const corners = new Uint32Array(count);
+  let index = 0;
+  for (let left = reader.number(); left > 0; left--) {
+    index += reader.number();
+    if (index >= count) throw new Error("the map has a fluid's corners for a block that isn't there");
+    const [northWest, northEast, southWest, southEast] = reader.bytes(4);
+    corners[index] = (northWest! | northEast! << 8 | southWest! << 16 | southEast! << 24) >>> 0;
+  }
+  return corners;
 }
 
 // Each space that's faced is in the message once, in order, so they're all marked first to find

@@ -29,7 +29,14 @@ type Block struct {
 	// WaterSides is which of Sides show water that the block is in, e.g. a waterlogged fence's.
 	// Water itself has none, as its Sides already say so.
 	WaterSides Sides
+	// FluidCorners is how high the corners of its fluid's top are, if it has a fluid that can be
+	// seen. It's nil if not, or if the chunk was sent in version 1, which didn't have them.
+	FluidCorners *FluidCorners
 }
+
+// FluidCorners has the height of each corner of a fluid's top, in 255ths of a block, from the
+// north-west, then the north-east, south-west, and south-east.
+type FluidCorners [4]byte
 
 // Sides has a bit for each of a block's sides that can be seen, and one for its inside.
 type Sides byte

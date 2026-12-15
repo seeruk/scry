@@ -6,14 +6,15 @@ import (
 	"math"
 )
 
-// reader reads version 1 of the format. Once something's wrong, it keeps the first error, and
-// everything it reads after that is empty.
+// reader reads any version of the format, once its version is set. Once something's wrong, it keeps
+// the first error, and everything it reads after that is empty.
 //
 // It doesn't make room for things before reading them, as a damaged message could say it has
 // billions.
 type reader struct {
-	left []byte
-	err  error
+	version int
+	left    []byte
+	err     error
 }
 
 // message reads everything after the version.
@@ -74,7 +75,31 @@ func (r *reader) chunk(minY int, states, biomes []string) Chunk {
 		return Chunk{}
 	}
 	chunk.Light = r.bytes(spacesFaced(chunk.Blocks))
+	if r.version >= 2 {
+		r.fluidCorners(chunk.Blocks)
+	}
 	return chunk
+}
+
+// fluidCorners reads the corners of the blocks' fluids into them
+func (r *reader) fluidCorners(blocks []Block) {
+	index := 0
+	for i := range r.number() {
+		step := r.number()
+		if i > 0 && step == 0 {
+			r.fail("two fluids' corners for the same block")
+		}
+		if step >= len(blocks)-index {
+			r.fail("fluid's corners for a block that isn't there")
+		}
+		read := r.bytes(len(FluidCorners{}))
+		if r.err != nil {
+			return
+		}
+		index += step
+		corners := FluidCorners(read)
+		blocks[index].FluidCorners = &corners
+	}
 }
 
 // sides reads each block's sides into it, including which of them show water.

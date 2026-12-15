@@ -2,9 +2,6 @@ import { type Blocks, type Fluid, SIDES } from './asset-pack';
 import { type BiomeTint, parseColour } from './biomes';
 import { type FaceList, fluidFaces } from './faces';
 
-// FULL_HEIGHT is how high a fluid is when there's more of it above, in ninths of a block
-const FULL_HEIGHT = 9;
-
 // Tint is a colour as 0xRRGGBB, or the name of one that depends on the biome
 export type Tint = number | BiomeTint;
 
@@ -23,12 +20,12 @@ export interface BlockVariant {
   weight: number;
 }
 
-// FluidLook is the indexes of a fluid's faces, in the order of SIDES
+// FluidLook is the indexes of a fluid's faces, in the order of SIDES, and how high it is
 export interface FluidLook {
   isWater: boolean;
-  full: number[];
-  // surface is for when its top can be seen, so it's a bit lower
-  surface: number[];
+  faces: number[];
+  // surface is how high its top is, as a fraction of a block, unless there's more of it above
+  surface: number;
 }
 
 // BlockLooks finds how blocks look by their state's name, e.g. `minecraft:oak_log[axis=y]`
@@ -76,11 +73,10 @@ export class BlockLooks {
   private fluid(block: string, properties: string): FluidLook | undefined {
     const first = this.firstFluidFaces.get(block);
     if (first === undefined) return undefined;
-    const atHeight = (height: number) => SIDES.map((_, side) => first + (height - 1) * SIDES.length + side);
     return {
       isWater: block === 'minecraft:water',
-      full: atHeight(FULL_HEIGHT),
-      surface: atHeight(surfaceHeight(properties)),
+      faces: SIDES.map((_, side) => first + side),
+      surface: surfaceHeight(properties),
     };
   }
 }
@@ -92,19 +88,16 @@ function splitState(state: string): [block: string, properties: string] {
 }
 
 // A fluid's level is how far it's flowed, from 1 to 7, or 0 for where it comes from. It's falling
-// if its level is 8 or more.
+// if its level is 8 or more. As in the game, its top is 8 ninths of a block high at level 0, and a
+// ninth lower for each level after that.
 function surfaceHeight(properties: string): number {
   const level = Number(/level=(\d+)/.exec(properties)?.[1] ?? 0);
-  return level < 8 ? 8 - level : 8;
+  return (level < 8 ? 8 - level : 8) / 9;
 }
 
-// Adds a fluid's faces for every height it can be, from the lowest, and gives the first one's index
+// Adds a fluid's faces, and gives the first one's index
 function addFluid(fluid: Fluid, light: number, faces: FaceList): number {
   const first = faces.looks.length;
-  for (let height = 1; height <= FULL_HEIGHT; height++) {
-    for (const face of fluidFaces(height / FULL_HEIGHT, fluid.still, fluid.flowing)) {
-      faces.add({ ...face, layer: fluid.layer, light });
-    }
-  }
+  for (const face of fluidFaces(fluid.still, fluid.flowing)) faces.add({ ...face, layer: fluid.layer, light });
   return first;
 }

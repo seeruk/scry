@@ -22,7 +22,7 @@ import java.util.zip.GZIPOutputStream;
  * Writes chunks to send to the service, in the format that {@code docs/chunk-format.md} describes.
  */
 public final class ChunkMessage {
-    static final int FORMAT = 1;
+    static final int FORMAT = 2;
 
     private static final int LAYER = 16 * 16;
     // The bit in a block's sides that says it has some that show water
@@ -100,6 +100,23 @@ public final class ChunkMessage {
             }
         }
         chunks.writeBytes(chunk.light());
+        addFluidCorners(chunk);
+    }
+
+    private void addFluidCorners(VisibleChunk chunk) {
+        final var blocks = chunk.blocks();
+        writeNumber(chunks, (int) blocks.stream().filter(block -> block.fluidCorners() != 0).count());
+        var last = 0;
+        for (var i = 0; i < blocks.size(); i++) {
+            final var corners = blocks.get(i).fluidCorners();
+            if (corners != 0) {
+                writeNumber(chunks, i - last);
+                last = i;
+                for (var corner = 0; corner < 4; corner++) {
+                    chunks.write(corners >>> corner * 8);
+                }
+            }
+        }
     }
 
     private int position(VisibleBlock block) {

@@ -3,7 +3,7 @@
 The connector sends the service what can be seen of each explored chunk, several at a time. The
 service stores its [tiles](#tiles) in the same format.
 
-This is how version 1 is sent:
+This is how version 2 is sent:
 
 ```
 POST /connector/maps/<map>/chunks
@@ -68,6 +68,7 @@ same place in each list:
 | Each block's visible sides | A byte each |
 | Which of those sides show water, for each block that has some | A byte each |
 | The light in each space that those sides face | A byte each |
+| The corners of each fluid that can be seen | See [Fluids' corners](#fluids-corners) |
 
 Indexes start from 0. A chunk with no visible blocks is still sent, as it's been explored.
 
@@ -114,6 +115,21 @@ Light from other blocks works as it does in the game. Daylight differs by going 
 full strength through anything that lets light through (e.g. water and leaves), and by stopping at
 lava (see [ADR 0011](adr/0011-surface-maps-and-cave-maps.md)).
 
+### Fluids' corners
+
+A fluid's top slopes, so the corners of each block's top can be at different heights. They're
+worked out as the game does, from the fluid around it, so the tops of two blocks of fluid next to
+each other meet.
+
+They're written for every block that has a fluid that can be seen: water and lava, and every block
+with a water byte. First there's a number for how many blocks have them, then for each block, a
+number for how far its index is from the last one's (or from 0 for the first), then 4 bytes. Those
+are the heights of the corners at the north-west, north-east, south-west, and south-east, in 255ths
+of a block.
+
+Version 1 didn't have them, so a tile's chunks that were sent in version 1 have none. Their fluids
+can be drawn with a level top instead, as high as their `level` says.
+
 ## Tiles
 
 The service stores and serves each tile as [a message](#the-message) with all of its explored
@@ -131,4 +147,7 @@ get a 304 if it hasn't.
 ## Changing it
 
 Older connectors have to keep working (see [ADR 0005](adr/0005-one-repo-with-two-licences.md)), so
-any change needs a new version, and the service has to keep reading the old ones.
+any change needs a new version, and the service has to keep reading the old ones. Tiles are stored
+in the version they were last written in, so pages have to read the old ones too.
+
+Version 2 added [fluids' corners](#fluids-corners).

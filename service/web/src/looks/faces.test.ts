@@ -12,20 +12,25 @@ function facing([a, b, c]: Corner[]): number[] {
 }
 
 test("a fluid's faces point outwards, as they're only drawn from the front", () => {
-  expect(fluidFaces(1, 0, 0).map(face => facing(face.corners))).toEqual(outwards);
+  expect(fluidFaces(0, 0).map(face => facing(face.corners))).toEqual(outwards);
 });
 
 test("a fluid's faces are just inside its block, so a block in the fluid is drawn in front", () => {
-  const corners = fluidFaces(0.5, 0, 0).flatMap(face => face.corners).flat();
+  const corners = fluidFaces(0, 0).flatMap(face => face.corners).flat();
   expect(Math.min(...corners)).toBe(FLUID_INSET);
   expect(Math.max(...corners)).toBe(1 - FLUID_INSET);
-  const top = fluidFaces(0.5, 0, 0)[1]!.corners.map(([, y]) => y);
-  expect(top).toEqual(new Array(4).fill(0.5 - FLUID_INSET));
+});
+
+// The shader moves the corners at the top to the fluid's height there
+test("a fluid's sides go down from their first corner to their second", () => {
+  const [, top, ...sides] = fluidFaces(0, 0);
+  expect(top!.corners.every(([, y]) => y > 0.5)).toBe(true);
+  for (const { corners } of sides) expect([corners[0]![1]! > 0.5, corners[1]![1]! < 0.5]).toEqual([true, true]);
 });
 
 test('a face without a side is shaded by its angle', () => {
   const faces = new FaceList([{ layer: 0, x: 0, y: 0, size: 16 }]);
-  for (const face of fluidFaces(1, 0, 0)) faces.add({ ...face, shade: undefined, layer: 'solid' });
+  for (const face of fluidFaces(0, 0)) faces.add({ ...face, shade: undefined, layer: 'solid' });
   const slope: Corner[] = [[0, 1, 0], [0, 0, 1], [1, 0, 1], [1, 1, 0]];
   faces.add({ corners: slope, uvs: [[0, 0], [0, 1], [1, 1], [1, 0]], texture: 0, layer: 'solid' });
 
