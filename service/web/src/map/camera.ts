@@ -1,9 +1,9 @@
 import { MAX_LEVEL, RELIEF_WIDTH, type ReliefPos } from '../relief/relief';
 import { TILE_WIDTH, type TilePos } from '../tile/mesh';
 
-// MIN_ZOOM and MAX_ZOOM limit how wide a block is, in CSS pixels. At MIN_ZOOM, each pixel of the
-// highest level's reliefs is about as wide as a CSS pixel.
-export const MIN_ZOOM = 2 ** -MAX_LEVEL;
+// MIN_ZOOM and MAX_ZOOM limit how wide a block is, in CSS pixels. At MIN_ZOOM, a lot of the map can
+// be seen at once, and reliefs are only drawn from the lowest few levels.
+export const MIN_ZOOM = 0.2;
 export const MAX_ZOOM = 48;
 
 // MIN_RELIEF_ZOOM and MAX_RELIEF_ZOOM limit a Camera's `reliefZoom`, and DEFAULT_RELIEF_ZOOM is

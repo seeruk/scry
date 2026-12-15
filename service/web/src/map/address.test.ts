@@ -28,6 +28,6 @@ test("the zoom can't be past its limits", () => {
 });
 
 test('a zoom that shows a lot of the map is kept exactly enough', () => {
-  const place = { map: undefined, x: 0, z: 0, zoom: 0.001234, view: 'isometric', time: 'live' } as const;
-  expect(readPlace(writePlace(place)).zoom).toBe(0.00123);
+  const place = { map: undefined, x: 0, z: 0, zoom: 0.21234, view: 'isometric', time: 'live' } as const;
+  expect(readPlace(writePlace(place)).zoom).toBe(0.212);
 });

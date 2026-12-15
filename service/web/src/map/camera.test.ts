@@ -126,7 +126,7 @@ test("zoomed out, the camera tips over until it's looking straight down", () => 
 
 test('reliefs are drawn at the level with pixels about a CSS pixel wide, or wider', () => {
   const levelAt = (zoom: number) => Object.assign(topDown(), { zoom }).reliefLevel();
-  expect([2, 1, 0.9, 0.5, 0.3, MIN_ZOOM].map(levelAt)).toEqual([0, 0, 1, 1, 2, MAX_LEVEL]);
+  expect([2, 1, 0.9, 0.5, 0.3, 2 ** -MAX_LEVEL].map(levelAt)).toEqual([0, 0, 1, 1, 2, MAX_LEVEL]);
 });
 
 test('every relief on the screen is listed, with the closest first', () => {
