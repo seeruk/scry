@@ -18,7 +18,12 @@ const (
 	seenThrough = 0.01
 	// A pixel's height is the top of the first thing in it that covers at least this much
 	coversTop = 0.5
+	// darkness is the state that connectors send where daylight runs out, e.g. down a cave
+	darkness = "minecraft:void_air"
 )
+
+// darkLook is how darkness looks from above: a black block, which nothing can be seen through
+var darkLook = fromAbove{cover: 1, weight: 1, top: 1}
 
 // FromTile returns the relief at level 0 for a tile. Each pixel has the colour of what can be seen
 // from straight above, in its biome, the height of the top of it, and the light from other blocks
@@ -104,6 +109,9 @@ func (c *column) addBlock(block chunk.Block, colours *Colours, tints [biomeTints
 	}
 	if id, _, _ := strings.Cut(block.State, "["); id == "minecraft:lava" {
 		look, known = colours.lava, true
+	}
+	if block.State == darkness {
+		look, known = darkLook, true
 	}
 	if known && look.cover > 0 {
 		c.addLayer(look, tints, y)

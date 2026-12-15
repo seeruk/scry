@@ -148,6 +148,45 @@ public class ChunkSightTest {
     }
 
     @Test
+    void sendsDarknessWhereDaylightRunsOut() {
+        // A tunnel going east from a shaft, with daylight fading by one for each block along it
+        final var grids = tunnel();
+
+        final var darkness = of(grids.visible(), Blocks.VOID_AIR);
+        assertEquals(List.of(15, 15), darkness.stream().map(VisibleBlock::x).toList());
+        for (final var block : darkness) {
+            assertEquals(sides(Direction.WEST), block.sides());
+        }
+    }
+
+    @Test
+    void sendsDarknessBehindWhatCanBeSeenThroughWithoutLight() {
+        // Tinted glass stops daylight, so the tunnel past it is dark, though it can be seen into
+        final var grids = tunnel().fill(10, 2, 0, 10, 3, 0, Blocks.TINTED_GLASS);
+
+        final var past = of(grids.visible(), Blocks.VOID_AIR).stream().filter(block -> block.x() > 10).toList();
+        assertEquals(List.of(2, 3), past.stream().map(VisibleBlock::y).toList());
+        for (final var block : past) {
+            assertEquals(11, block.x());
+            assertEquals(sides(Direction.WEST), block.sides());
+        }
+    }
+
+    @Test
+    void sendsNoDarknessUnderWhatCoversIt() {
+        final var grids = ground().set(6, 11, 6, Blocks.MOSS_CARPET);
+
+        assertEquals(List.of(), of(grids.visible(), Blocks.VOID_AIR));
+    }
+
+    @Test
+    void sendsNoDarknessOnCaveMaps() {
+        final var visible = tunnel().visible(MapKind.CAVE, Grids.HEIGHT.getMaxY());
+
+        assertEquals(List.of(), of(visible, Blocks.VOID_AIR));
+    }
+
+    @Test
     void leavesOutBlocksThatAreNeverDrawn() {
         final var grids = new Grids().set(4, 10, 4, Blocks.BARRIER).set(8, 10, 8, Blocks.LIGHT);
 
@@ -292,6 +331,12 @@ public class ChunkSightTest {
 
     private static Grids ground() {
         return new Grids().fill(-16, 0, -16, 31, 10, 31, Blocks.STONE);
+    }
+
+    // A shaft down from the surface at 0, 0, to a tunnel two blocks high going east to the chunk's
+    // edge
+    private static Grids tunnel() {
+        return ground().fill(0, 2, 0, 0, 10, 0, Blocks.AIR).fill(1, 2, 0, 15, 3, 0, Blocks.AIR);
     }
 
     // A room in the ground, with a diamond block on its floor

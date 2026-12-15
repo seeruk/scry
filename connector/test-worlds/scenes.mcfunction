@@ -95,3 +95,14 @@ setblock -188 64 67 torch
 setblock -179 64 67 soul_torch
 setblock -170 64 67 lantern
 setblock -161 64 67 glowstone
+
+# Ground with caves that daylight runs out in, which are drawn dark: a shaft down to a tunnel going
+# east, a cave going west from the side of the ground, and a room under tinted glass, which stops
+# daylight, with a light inside
+fill -150 56 71 -115 63 78 stone
+fill -148 58 74 -148 63 74 air
+fill -147 58 74 -120 59 74 air
+fill -135 58 72 -115 59 72 air
+fill -128 59 76 -124 62 77 air
+fill -128 63 76 -124 63 77 tinted_glass
+setblock -126 59 76 glowstone

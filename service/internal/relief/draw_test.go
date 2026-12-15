@@ -83,6 +83,16 @@ func TestFromTile(t *testing.T) {
 		must.Eq(t, underGrass(61), underGrass(40))
 	})
 
+	t.Run("should draw darkness black, and cover what's under it", func(t *testing.T) {
+		relief := reliefOf(colours,
+			chunk.Block{Y: 40, State: "minecraft:stone"},
+			chunk.Block{Y: 41, State: "minecraft:void_air", Sides: chunk.Up},
+		)
+
+		must.Eq(t, there, relief.Colours[0])
+		must.Eq(t, 42, relief.Heights[0])
+	})
+
 	t.Run("should give a fluid the same height however far it's flowed", func(t *testing.T) {
 		height := func(state string) int16 {
 			return reliefOf(colours, chunk.Block{Y: 62, State: "minecraft:stone"}, chunk.Block{Y: 63, State: state}).Heights[0]

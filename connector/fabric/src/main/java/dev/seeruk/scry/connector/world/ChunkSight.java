@@ -25,7 +25,8 @@ final class ChunkSight {
     private ChunkSight() {}
 
     /**
-     * Finds the chunk's visible blocks, in the order of a {@link VisibleChunk}.
+     * Finds the chunk's visible blocks, in the order of a {@link VisibleChunk}. On a surface map,
+     * they include {@link VisibleBlock#DARKNESS} where daylight runs out.
      *
      * @param grid The chunk's blocks, and those around it.
      * @param pos The chunk's position.
@@ -40,6 +41,11 @@ final class ChunkSight {
                     final var sides = visibleSides(grid, start + x, kind);
                     if (sides != 0) {
                         blocks.add(block(grid, start + x, x, y, z, sides));
+                        continue;
+                    }
+                    final var darkSides = kind == MapKind.SURFACE ? darkSides(grid, start + x) : 0;
+                    if (darkSides != 0) {
+                        blocks.add(new VisibleBlock(x, grid.minY() + y, z, VisibleBlock.DARKNESS, darkSides, 0, 0));
                     }
                 }
             }
@@ -66,6 +72,36 @@ final class ChunkSight {
             }
         }
         return sides;
+    }
+
+    // Which sides of a space face somewhere that can be seen into, if daylight doesn't reach the
+    // space, leaving out any that what's there covers. Darkness goes there, so that what's behind
+    // it can't be seen through, as it'd be dark in the game.
+    private static int darkSides(BlockGrid grid, int i) {
+        if ((grid.light()[i] & DAYLIGHT) != 0) {
+            return 0;
+        }
+        final var size = grid.height() * BlockGrid.LAYER;
+        var sides = 0;
+        for (var side = 0; side < SIDES; side++) {
+            final var next = i + BlockGrid.step(side);
+            if (next < 0 || next >= size || !isSeenInto(grid, next)) {
+                continue;
+            }
+            if (!grid.palette().covers(grid.blocks()[next], opposite(side))) {
+                sides |= 1 << side;
+            }
+        }
+        return sides;
+    }
+
+    // Whether a space on a surface map can be seen into: if daylight reaches it, or it has a
+    // visible block that doesn't fill it, e.g. tall grass or tinted glass
+    private static boolean isSeenInto(BlockGrid grid, int i) {
+        if ((grid.light()[i] & DAYLIGHT) != 0) {
+            return true;
+        }
+        return !grid.palette().state(grid.blocks()[i]).isSolidRender() && visibleSides(grid, i, MapKind.SURFACE) != 0;
     }
 
     // Whether a side isn't drawn because of what's in the block next to it, e.g. inside water
@@ -168,17 +204,23 @@ final class ChunkSight {
 
     /**
      * Finds the light in each space that the chunk's visible blocks face. The spaces are in the
-     * order of a {@link VisibleChunk}.
+     * order of a {@link VisibleChunk}. Spaces that only darkness faces have none, as darkness is
+     * drawn black whatever's on it, and light there could give away a hidden room's lamps.
      */
     static byte[] light(BlockGrid grid, ChunkPos pos, List<VisibleBlock> blocks) {
         final var spaces = spacesFaced(grid, blocks);
+        final var others = blocks.stream().filter(block -> block.state() != VisibleBlock.DARKNESS).toList();
+        final var facedByOthers = spacesFaced(grid, others);
         final var light = new byte[spaces.cardinality()];
         var count = 0;
         for (var i = spaces.nextSetBit(0); i >= 0; i = spaces.nextSetBit(i + 1)) {
             final var x = i % SPACES_WIDTH - 1;
             final var z = i / SPACES_WIDTH % SPACES_WIDTH - 1;
             final var y = i / (SPACES_WIDTH * SPACES_WIDTH);
-            light[count++] = grid.light()[BlockGrid.index(grid.startX(pos) + x, y, grid.startZ(pos) + z)];
+            if (facedByOthers.get(i)) {
+                light[count] = grid.light()[BlockGrid.index(grid.startX(pos) + x, y, grid.startZ(pos) + z)];
+            }
+            count++;
         }
         return light;
     }

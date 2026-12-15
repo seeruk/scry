@@ -62,6 +62,11 @@ _Avoid_: Surface block, exposed block
 A block that's left out of a **Map** to keep it secret, e.g. a buried ore.
 _Avoid_: Cave block, underground block
 
+**Darkness**:
+A space on a **Surface map** that daylight doesn't reach, next to one that can be seen into, e.g.
+down a cave. It's drawn black, whatever's really there.
+_Avoid_: Void, shadow
+
 ### What's on a map
 
 **Marker**:

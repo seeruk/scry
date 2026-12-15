@@ -28,8 +28,9 @@ I compared the two on three regions of natural terrain. For a full region, a sur
 
 ## Consequences
 
-- Daylight fades as it spreads, so the opening of a deep cave goes dark, and is drawn as black where
-  the visible blocks stop.
+- Daylight fades as it spreads, so the opening of a deep cave goes dark. Where the visible blocks
+  stop, the connector sends darkness, which is drawn as black, so the cave can't be seen through.
+  That goes behind anything that can be seen through without daylight too, e.g. tinted glass.
 - A room with a window or a doorway is on a surface map, as daylight gets in. A door or trapdoor
   doesn't stop it, even when it's shut, as it doesn't stop light in the game.
 - A gap of 4 or more blocks of air in the Nether's roof shows as a pillar going up to it.

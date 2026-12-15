@@ -27,7 +27,7 @@ const (
 	builtFile = "reliefs.json"
 	// drawing is the version of how reliefs are drawn from tiles. Raise it when that changes, so every
 	// relief is built again, even though their format hasn't changed.
-	drawing = 4
+	drawing = 5
 )
 
 // Builder builds reliefs in the background from tiles that have changed, and the levels above them.

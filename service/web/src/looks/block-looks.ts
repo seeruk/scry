@@ -5,6 +5,11 @@ import { cubeFaces, type FaceList, type FaceLook, fluidFaces } from './faces';
 // Tint is a colour as 0xRRGGBB, or the name of one that depends on the biome
 export type Tint = number | BiomeTint;
 
+// DARKNESS is the state that connectors send where daylight runs out, e.g. down a cave, which is
+// drawn as a black cube
+export const DARKNESS = 'minecraft:void_air';
+const BLACK = 0x000000;
+
 // BlockLook is everything that can be drawn for a block's state
 export interface BlockLook {
   variants: BlockVariant[];
@@ -47,6 +52,7 @@ export class BlockLooks {
   // missing is a cube with the texture after the asset pack's on every side, which can be drawn for
   // blocks that the asset pack doesn't have
   readonly missing: BlockVariant;
+  private readonly darkness: BlockLook;
 
   private readonly known = new Map<string, BlockLook>();
   private readonly firstFluidFaces = new Map<string, number>();
@@ -59,6 +65,7 @@ export class BlockLooks {
     }
     this.water = this.fluid('minecraft:water', '')!;
     this.missing = { faces: cubeFaces(blocks.textures.length).map(face => faces.add(face)), weight: 1 };
+    this.darkness = darknessLook(blocks.textures.length, faces);
   }
 
   // find gives a state's look. If the asset pack doesn't have it, there's nothing to draw.
@@ -72,6 +79,7 @@ export class BlockLooks {
   }
 
   private read(state: string): BlockLook {
+    if (state === DARKNESS) return this.darkness;
     const [block, properties] = splitState(state);
     const fluid = this.fluid(block, properties);
     const hasWater = block === 'minecraft:water' || WATER_IN_BLOCKS.has(block)
@@ -121,6 +129,21 @@ function topOf(faces: FaceLook[]): number | undefined {
   const upward = faces.filter(face => face.fromAbove > 0);
   if (upward.reduce((total, face) => total + face.fromAbove, 0) < RELIEF_COVER) return undefined;
   return Math.max(...upward.map(face => face.top));
+}
+
+// darknessLook gives darkness's look: a cube with the texture after the asset pack's, tinted black
+function darknessLook(texture: number, faces: FaceList): BlockLook {
+  const cube = cubeFaces(texture).map(face => faces.add({ ...face, tint: 0 }));
+  return {
+    variants: [{ faces: cube, weight: 1 }],
+    totalWeight: 1,
+    tints: [BLACK],
+    fluid: undefined,
+    isMissing: false,
+    isFullBlock: true,
+    top: 1,
+    hasWater: false,
+  };
 }
 
 // WATER_IN_BLOCKS are the blocks that always have water in them, without a property that says so

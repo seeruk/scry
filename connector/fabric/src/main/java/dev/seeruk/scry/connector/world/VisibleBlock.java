@@ -1,6 +1,7 @@
 package dev.seeruk.scry.connector.world;
 
 import net.minecraft.core.Direction;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
@@ -21,4 +22,10 @@ import net.minecraft.world.level.block.state.BlockState;
 public record VisibleBlock(int x, int y, int z, BlockState state, int sides, int waterSides, int fluidCorners) {
     /** The bit for the inside of a block. */
     public static final int INSIDE = 1 << 6;
+
+    /**
+     * The state of darkness, which is a space that daylight doesn't reach next to one that can be
+     * seen into, so it's drawn black. It's the air outside of the world, which is never visible.
+     */
+    public static final BlockState DARKNESS = Blocks.VOID_AIR.defaultBlockState();
 }

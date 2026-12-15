@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import type { Blocks, Face, Side } from '../looks/asset-pack';
 import { SIDES } from '../looks/asset-pack';
 import type { BiomeColours } from '../looks/biomes';
-import { BlockLooks } from '../looks/block-looks';
+import { BlockLooks, DARKNESS } from '../looks/block-looks';
 import { FaceList } from '../looks/faces';
 import { buildMesh, FACE_WORDS, LEVEL_HILLSHADE, LOWEST_Y, type Mesh, type MeshOptions } from './mesh';
 import { type Chunk, ChunkLight, FACED } from './message';
@@ -198,6 +198,13 @@ test("a block that the asset pack doesn't have is left out, unless missing block
   expect(meshOf(unheardOf).solid).toHaveLength(0);
   const shown = facesOf(meshWith({ smoothLighting: true, showMissing: true }, unheardOf).solid);
   expect(shown.map(({ face }) => face)).toEqual([blockLooks.missing.faces[1], blockLooks.missing.faces[5]]);
+});
+
+test('darkness is drawn as a black cube, on the sides that can be seen', () => {
+  const faces = facesOf(meshOf({ y: 70, state: DARKNESS, sides: UP | EAST }).solid);
+  const sides = faces.map(({ face }) => blockLooks.faces.looks[face]!.cull);
+  expect(sides).toEqual([SIDES.indexOf('up'), SIDES.indexOf('east')]);
+  expect(faces.map(({ colour }) => colour)).toEqual([0, 0]);
 });
 
 test("with smooth lighting, a face's corners are darker where blocks meet, and not without it", () => {
