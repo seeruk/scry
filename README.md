@@ -42,6 +42,8 @@ mods, and connectors for other platforms, might come later.
 - [docs/asset-pack.md](docs/asset-pack.md) describes what maps are drawn with.
 - [docs/chunk-format.md](docs/chunk-format.md) describes what the connector sends to the service,
   and how it's stored.
+- [docs/relief-format.md](docs/relief-format.md) describes how the maps are drawn when they're
+  zoomed out.
 - [docs/adr/](docs/adr) has the decisions behind Scry, and why we made them.
 
 ## Licences

@@ -13,6 +13,35 @@ service:
   # The same secret key as in the service's own config. It must be set if the address is.
   key: ""
 
+# The maps to show, each of one of the server's dimensions. Its `kind` is which of the dimension's
+# blocks are on it:
+#
+# - `surface` is what daylight reaches, so caves and sealed rooms are left out.
+# - `cave` is everything that touches air or a fluid, however deep it is.
+#
+# Everything above `cut_above` is left out, if it's set. A cave map also leaves out the roof over
+# its highest caves below that, or below the top of the dimension if it's not set, e.g. the
+# Nether's roof. Each column is cut at the top of its highest gap of 4 or more blocks of air.
+#
+# Each map needs an `id` of its own, with only a to z, 0 to 9, - and _ in it. Changing it starts a
+# new map.
+#
+# A cave map of the Overworld shows ores and hidden bases to anyone who can see the map, so think
+# twice about adding one. To leave out a map, list the others without it.
+maps:
+  - id: overworld
+    name: Overworld
+    dimension: minecraft:overworld
+    kind: surface
+  - id: nether
+    name: Nether
+    dimension: minecraft:the_nether
+    kind: cave
+  - id: end
+    name: End
+    dimension: minecraft:the_end
+    kind: surface
+
 # Maps are drawn with an asset pack, which has the game's models and textures. It's made when the
 # server starts, if the game or any of these settings have changed, then sent to the service.
 asset_pack:

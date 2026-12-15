@@ -6,22 +6,44 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Optional;
 
 /**
- * Reads what can be seen in tiles of a surface map. It must not be used on the server's main
- * thread, or on several threads at once.
+ * Reads what can be seen in tiles of a map. It must not be used on the server's main thread, or on
+ * several threads at once.
  */
 public final class TileReader {
     private static final int CHUNK_WIDTH = 16;
+    private static final byte FULL_DAYLIGHT = (byte) 0xF0;
 
     private final ServerLevel level;
+    private final MapKind kind;
+    private final int highestY;
     private final ChunkReader reader;
     private final BlockGrid grid = new BlockGrid();
     private final Light light = new Light();
 
-    public TileReader(ServerLevel level) {
+    /**
+     * @param level The dimension that the map is of.
+     * @param kind The kind of map.
+     * @param cutAbove The Y that everything above is left out of the map, if there is one. On a
+     *     cave map, the roof over the highest caves under it is left out too.
+     */
+    public TileReader(ServerLevel level, MapKind kind, Optional<Integer> cutAbove) {
         this.level = level;
+        this.kind = kind;
+        this.highestY = cutAbove.orElseGet(() -> highestY(level, kind));
         this.reader = new ChunkReader(level);
+    }
+
+    // The highest Y on a map with no cut
+    private static int highestY(ServerLevel level, MapKind kind) {
+        // A roof goes up to the top of the dimension's logical height. What's on top of it, e.g. a
+        // path on the Nether's roof, isn't in the caves below, so it's left out of cave maps too.
+        if (kind == MapKind.CAVE) {
+            return level.getMinY() + level.dimensionType().logicalHeight() - 1;
+        }
+        return level.getMaxY();
     }
 
     /**
@@ -35,7 +57,10 @@ public final class TileReader {
 
         final var explored = List.copyOf(chunks.values());
         chunks.putAll(reader.read(tile.chunksAround()));
-        grid.fill(tile, chunks, level);
+        grid.fill(tile, chunks, level, highestY);
+        if (kind == MapKind.CAVE) {
+            Roofs.remove(grid, highestY);
+        }
         light.fill(grid);
 
         final var biomes = new Biomes(chunks, level, level.getSeed());
@@ -43,8 +68,14 @@ public final class TileReader {
     }
 
     private VisibleChunk visible(ChunkCopy chunk, Biomes biomes) {
-        final var blocks = ChunkSight.blocks(grid, chunk.pos());
+        final var blocks = ChunkSight.blocks(grid, chunk.pos(), kind);
         final var spaces = ChunkSight.light(grid, chunk.pos(), blocks);
+        // Dimensions with no day or night, like the Nether and the End, look as they do in daylight
+        if (level.dimensionType().hasFixedTime()) {
+            for (var i = 0; i < spaces.length; i++) {
+                spaces[i] |= FULL_DAYLIGHT;
+            }
+        }
         return new VisibleChunk(chunk.pos(), blocks, spaces, biomesSeen(chunk, blocks, biomes));
     }
 

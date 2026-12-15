@@ -3,20 +3,29 @@ package dev.seeruk.scry.connector.imports;
 import com.sun.net.httpserver.HttpServer;
 import dev.seeruk.scry.connector.config.ConnectorConfig;
 import dev.seeruk.scry.connector.service.ServiceClient;
+import dev.seeruk.scry.connector.world.MapKind;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.storage.LevelResource;
 
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 public class ImporterGameTest {
     // The service refuses the first message, as if it's still starting
     private static final int REFUSED = 1;
+    private static final ConnectorConfig.MapSettings OVERWORLD = new ConnectorConfig.MapSettings(
+        "overworld", "Overworld", Identifier.withDefaultNamespace("overworld"), MapKind.SURFACE, Optional.empty()
+    );
 
     // Game tests' ticks go as fast as they can, so it needs lots of them to wait for the retry
     @GameTest(maxTicks = 100_000)
@@ -26,7 +35,13 @@ public class ImporterGameTest {
         server.saveEverything(true, true, true);
 
         final var requests = new AtomicInteger();
+        final var list = new AtomicReference<String>("");
         final var service = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        service.createContext("/connector/maps", exchange -> {
+            list.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            exchange.sendResponseHeaders(204, -1);
+            exchange.close();
+        });
         service.createContext("/connector/maps/overworld/chunks", exchange -> {
             exchange.getRequestBody().readAllBytes();
             final var count = requests.incrementAndGet();
@@ -36,13 +51,14 @@ public class ImporterGameTest {
         service.start();
 
         final var client = new ServiceClient(URI.create("http://127.0.0.1:" + service.getAddress().getPort()), "key");
-        final var importer = new Importer(server, client, new ConnectorConfig.Imports(100_000));
+        final var importer = new Importer(server, client, List.of(OVERWORLD), new ConnectorConfig.Imports(100_000));
         importer.startAgain();
 
         final var progress = server.getWorldPath(LevelResource.ROOT).resolve("scry/overworld-import.json");
         helper.succeedWhen(() -> {
             helper.assertTrue(isFinished(progress), "Still importing");
             helper.assertTrue(requests.get() > REFUSED, "Didn't send anything");
+            helper.assertTrue(list.get().contains("\"id\":\"overworld\""), "Didn't send the list of maps");
             importer.stop();
             client.close();
             service.stop(0);

@@ -31,6 +31,11 @@ export class Tiles {
     this.loader.add(pos, mesh && this.renderer.add(pos, mesh));
   }
 
+  // removeAll removes every one of its tiles from the graphics chip, once they're no longer needed
+  removeAll() {
+    this.loader.removeAll();
+  }
+
   // retryLater has a tile that failed be asked for again, by calling `retry` once it can be
   retryLater(pos: TilePos, retry: () => void) {
     this.loader.retryLater(pos, retry);

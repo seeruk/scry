@@ -5,22 +5,39 @@ import com.mojang.serialization.DataResult;
 import com.mojang.serialization.Dynamic;
 import com.mojang.serialization.JavaOps;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import dev.seeruk.scry.connector.world.MapKind;
+import net.minecraft.resources.Identifier;
 
 import java.net.URI;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
 /**
  * @param service How to reach the service.
+ * @param maps The maps to show.
  * @param assetPack How the asset pack is made.
  * @param imports How imports are done.
  */
-public record ConnectorConfig(Service service, AssetPack assetPack, Imports imports) {
+public record ConnectorConfig(Service service, List<MapSettings> maps, AssetPack assetPack, Imports imports) {
     static final Codec<ConnectorConfig> CODEC = RecordCodecBuilder.create(instance -> instance.group(
         Service.CODEC.fieldOf("service").forGetter(ConnectorConfig::service),
+        MapSettings.CODEC.listOf().validate(ConnectorConfig::checkMapIds).fieldOf("maps")
+            .forGetter(ConnectorConfig::maps),
         AssetPack.CODEC.fieldOf("asset_pack").forGetter(ConnectorConfig::assetPack),
         Imports.CODEC.fieldOf("import").forGetter(ConnectorConfig::imports)
     ).apply(instance, ConnectorConfig::new));
+
+    private static DataResult<List<MapSettings>> checkMapIds(List<MapSettings> maps) {
+        final var ids = new HashSet<String>();
+        for (final var map : maps) {
+            if (!ids.add(map.id())) {
+                return DataResult.error(() -> "There's more than one map with the ID '" + map.id() + "'");
+            }
+        }
+        return DataResult.success(maps);
+    }
 
     /**
      * @param address The service's address, if it's been set.
@@ -89,6 +106,39 @@ public record ConnectorConfig(Service service, AssetPack assetPack, Imports impo
         @Override
         public String toString() {
             return "Service[address=" + address + "]";
+        }
+    }
+
+    /**
+     * @param id Identifies the map, so it must be unique.
+     * @param name The map's name, as visitors see it.
+     * @param dimension The dimension that it's a map of, e.g. {@code minecraft:the_nether}.
+     * @param kind Which of the dimension's blocks are on the map.
+     * @param cutAbove The Y that everything above is left out of the map, if there is one.
+     */
+    public record MapSettings(String id, String name, Identifier dimension, MapKind kind, Optional<Integer> cutAbove) {
+        private static final Codec<String> ID_CODEC = Codec.STRING.validate(id -> id.matches("[a-z0-9_-]+")
+            ? DataResult.success(id)
+            : DataResult.error(() -> "A map's ID can only have a to z, 0 to 9, - and _ in it, unlike '" + id + "'"));
+
+        private static final Codec<MapKind> KIND_CODEC = Codec.STRING.comapFlatMap(
+            MapSettings::parseKind, kind -> kind.name().toLowerCase(Locale.ROOT)
+        );
+
+        static final Codec<MapSettings> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+            ID_CODEC.fieldOf("id").forGetter(MapSettings::id),
+            Codec.STRING.fieldOf("name").forGetter(MapSettings::name),
+            Identifier.CODEC.fieldOf("dimension").forGetter(MapSettings::dimension),
+            KIND_CODEC.fieldOf("kind").forGetter(MapSettings::kind),
+            Codec.INT.optionalFieldOf("cut_above").forGetter(MapSettings::cutAbove)
+        ).apply(instance, MapSettings::new));
+
+        private static DataResult<MapKind> parseKind(String kind) {
+            return switch (kind) {
+                case "surface" -> DataResult.success(MapKind.SURFACE);
+                case "cave" -> DataResult.success(MapKind.CAVE);
+                default -> DataResult.error(() -> "A map's kind should be surface or cave, not '" + kind + "'");
+            };
         }
     }
 

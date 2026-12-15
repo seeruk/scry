@@ -20,7 +20,8 @@ go run ./cmd/scryd
 ```
 
 Set the same key in the connector's config, and the service's address, e.g. `http://localhost:8080`.
-The connector then sends the Overworld when the Minecraft server starts.
+The connector then sends the maps in its config when the Minecraft server starts, which are the
+Overworld, the Nether, and the End to begin with.
 
 Use `-config` for a config file that's somewhere else. These environment variables are used over
 what's in the file, or instead of one with `-config=`:
@@ -56,7 +57,12 @@ Minecraft server starts, but only makes an asset pack once you've accepted the M
 config. You can also put one there that you've
 [made yourself](../docs/asset-pack.md#making-one-yourself).
 
-To start a map again, delete its folder, then run `/scry import` on the Minecraft server.
+Which maps visitors can see is in `maps.json`, which the connector sends when the Minecraft server
+starts. A map that's been taken out of its config keeps its folder, in case it's put back, so the
+service warns about it then. Delete its folder if it isn't needed.
+
+To start a map again, delete its folder, then run `/scry import <map>` on the Minecraft server, e.g.
+`/scry import nether`. `/scry import` on its own imports every map again.
 
 ## Licence
 

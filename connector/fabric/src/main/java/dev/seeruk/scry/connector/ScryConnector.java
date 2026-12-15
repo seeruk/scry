@@ -1,6 +1,7 @@
 package dev.seeruk.scry.connector;
 
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.context.CommandContext;
 import dev.seeruk.scry.connector.config.ConfigFiles;
 import dev.seeruk.scry.connector.config.ConnectorConfig;
 import dev.seeruk.scry.connector.imports.Importer;
@@ -13,6 +14,8 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.commands.CommandPermissionLevels;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.commands.arguments.StringArgument;
+import net.minecraft.commands.suggestions.SuggestLiteralString;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import org.slf4j.Logger;
@@ -37,7 +40,7 @@ public final class ScryConnector implements ModInitializer {
 
         ServerLifecycleEvents.SERVER_STARTED.register(server -> connect(server, config));
         ServerLifecycleEvents.SERVER_STOPPING.register(_ -> disconnect());
-        CommandRegistrationCallback.EVENT.register((dispatcher, _, _) -> registerCommands(dispatcher));
+        CommandRegistrationCallback.EVENT.register((dispatcher, _, _) -> registerCommands(dispatcher, config));
     }
 
     private void connect(MinecraftServer server, ConnectorConfig config) {
@@ -48,7 +51,7 @@ public final class ScryConnector implements ModInitializer {
 
         final var client = new ServiceClient(config.service().address().get(), config.service().key());
         service = Optional.of(client);
-        importer = Optional.of(new Importer(server, client, config.imports()));
+        importer = Optional.of(new Importer(server, client, config.maps(), config.imports()));
         importer.get().start();
         looks = Optional.of(new LooksSender(
             server.registryAccess(), client, config.assetPack(), FabricLoader.getInstance().getGameDir()
@@ -65,20 +68,41 @@ public final class ScryConnector implements ModInitializer {
         service = Optional.empty();
     }
 
-    private void registerCommands(CommandDispatcher<CommandSourceStack> dispatcher) {
+    private void registerCommands(CommandDispatcher<CommandSourceStack> dispatcher, ConnectorConfig config) {
+        final var ids = config.maps().stream().map(ConnectorConfig.MapSettings::id).toArray(String[]::new);
         dispatcher.register(Commands.literal("scry")
             .requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_ADMINS))
-            .then(Commands.literal("import").executes(context -> startImportAgain(context.getSource()))));
+            .then(Commands.literal("import")
+                .executes(context -> startImportsAgain(context.getSource()))
+                .then(Commands.argument("map", StringArgument.word())
+                    .suggests(SuggestLiteralString.suggestLiteral(ids))
+                    .executes(this::startImportAgain))));
     }
 
-    private int startImportAgain(CommandSourceStack source) {
+    private int startImportsAgain(CommandSourceStack source) {
         if (importer.isEmpty()) {
             source.sendFailure(Component.literal("Scry's config has no address for the service"));
             return 0;
         }
 
         importer.get().startAgain();
-        source.sendSuccess(() -> Component.literal("Importing the Overworld again"), true);
+        source.sendSuccess(() -> Component.literal("Importing every map again"), true);
+        return 1;
+    }
+
+    private int startImportAgain(CommandContext<CommandSourceStack> context) {
+        final var source = context.getSource();
+        final var map = StringArgument.getString(context, "map");
+        if (importer.isEmpty()) {
+            source.sendFailure(Component.literal("Scry's config has no address for the service"));
+            return 0;
+        }
+        if (!importer.get().startAgain(map)) {
+            source.sendFailure(Component.literal("There's no map with the ID " + map + " in Scry's config"));
+            return 0;
+        }
+
+        source.sendSuccess(() -> Component.literal("Importing " + map + " again"), true);
         return 1;
     }
 }

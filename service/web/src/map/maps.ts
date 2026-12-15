@@ -1,0 +1,30 @@
+// MapDetails is one of the maps that the service lists, which are the ones visitors can see
+export interface MapDetails {
+  id: string;
+  name: string;
+  // dimension is the Minecraft server's dimension that it's a map of, e.g. `minecraft:the_nether`
+  dimension: string;
+  // scale is how far apart things are in its dimension, compared to others. Its X and Z, times its
+  // scale, are where the same place is in a dimension with a scale of 1.
+  scale: number;
+}
+
+// The colour behind each dimension's maps, which is about the colour of its sky or fog in the game
+const BACKGROUNDS: Record<string, readonly [number, number, number]> = {
+  'minecraft:overworld': [0.56, 0.66, 0.75],
+  'minecraft:the_nether': [0.2, 0.05, 0.04],
+  'minecraft:the_end': [0.1, 0.08, 0.12],
+};
+
+// fetchMaps gets the list of maps from the service
+export async function fetchMaps(): Promise<MapDetails[]> {
+  const reply = await fetch('/maps');
+  if (!reply.ok) throw new Error(`the service replied with ${reply.status}`);
+  return (await reply.json() as { maps: MapDetails[] }).maps;
+}
+
+// backgroundOf gives the colour behind a dimension's maps, as red, green, and blue from 0 to 1.
+// Dimensions added by mods have the Overworld's.
+export function backgroundOf(dimension: string): readonly [number, number, number] {
+  return BACKGROUNDS[dimension] ?? BACKGROUNDS['minecraft:overworld']!;
+}

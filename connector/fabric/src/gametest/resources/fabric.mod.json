@@ -9,7 +9,8 @@
         "fabric-gametest": [
             "dev.seeruk.scry.connector.imports.ImporterGameTest",
             "dev.seeruk.scry.connector.looks.BiomeLooksGameTest",
-            "dev.seeruk.scry.connector.world.ChunkReaderGameTest"
+            "dev.seeruk.scry.connector.world.ChunkReaderGameTest",
+            "dev.seeruk.scry.connector.world.TileReaderGameTest"
         ]
     },
     "depends": {

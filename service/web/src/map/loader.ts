@@ -68,6 +68,11 @@ export class Loader<Pos, Drawn extends Loaded<Pos>> {
     return [...this.squares.values()].filter(drawn => drawn !== undefined && drawn !== UNEXPLORED);
   }
 
+  // removeAll removes every square from the graphics chip, once the loader's no longer needed
+  removeAll() {
+    for (const drawn of this.drawn()) this.remove(drawn);
+  }
+
   // forget removes squares from the graphics chip, in the order they're given, until there's room
   // for more
   forget(unwanted: Drawn[]) {

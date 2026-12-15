@@ -28,6 +28,11 @@ export class Reliefs {
     this.loader.add(pos, relief && this.renderer.addRelief(pos, relief));
   }
 
+  // removeAll removes every one of its reliefs from the graphics chip, once they're no longer needed
+  removeAll() {
+    this.loader.removeAll();
+  }
+
   // retryLater has a relief that failed be asked for again, by calling `retry` once it can be
   retryLater(pos: ReliefPos, retry: () => void) {
     this.loader.retryLater(pos, retry);

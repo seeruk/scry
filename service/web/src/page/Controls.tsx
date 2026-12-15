@@ -15,6 +15,10 @@ export function Controls({ map }: { map: WorldMap }) {
   return <>
     <Message state={state} />
     <div className="controls">
+      {state.maps && state.maps.length > 1 && <div className="group" role="group" aria-label="Map">
+        {state.maps.map(({ id, name }) =>
+          <button key={id} aria-pressed={state.map === id} onClick={() => map.setMap(id)}>{name}</button>)}
+      </div>}
       <div className="group" role="group" aria-label="View">
         {views.map(({ view, name }) =>
           <button key={view} aria-pressed={state.view === view} onClick={() => map.setView(view)}>{name}</button>)}
@@ -32,8 +36,8 @@ export function Controls({ map }: { map: WorldMap }) {
   </>;
 }
 
-function Message({ state: { stage, problem } }: { state: MapState }) {
-  const message = messageFor(stage, problem);
+function Message({ state: { maps, stage, problem } }: { state: MapState }) {
+  const message = maps?.length === 0 ? 'There are no maps to show.' : messageFor(stage, problem);
   return <div className="message" role="status" hidden={!message}>{message}</div>;
 }
 

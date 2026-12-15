@@ -5,13 +5,15 @@ export type View = 'isometric' | 'top-down';
 
 // Place is what of a map is on the screen, which is kept in the page's address so it can be shared
 export interface Place {
+  // map is the map's ID, which is undefined for the first that the service lists
+  map: string | undefined;
   x: number;
   z: number;
   zoom: number;
   view: View;
 }
 
-const START: Place = { x: 0, z: 0, zoom: 6, view: 'isometric' };
+const START: Place = { map: undefined, x: 0, z: 0, zoom: 6, view: 'isometric' };
 
 // readPlace reads a place from the part of an address after its #. Anything that's missing or
 // wrong is as it'd be at the start.
@@ -22,6 +24,7 @@ export function readPlace(hash: string): Place {
     return Number.isFinite(value) ? value : START[name];
   };
   return {
+    map: values.get('map') || START.map,
     x: number('x'),
     z: number('z'),
     zoom: clamp(number('zoom'), MIN_ZOOM, MAX_ZOOM),
@@ -30,6 +33,7 @@ export function readPlace(hash: string): Place {
 }
 
 // writePlace gives a place as it's written in an address, starting with the #
-export function writePlace({ x, z, zoom, view }: Place): string {
-  return `#x=${Math.round(x)}&z=${Math.round(z)}&zoom=${Number(zoom.toPrecision(3))}&view=${view}`;
+export function writePlace({ map, x, z, zoom, view }: Place): string {
+  const place = `x=${Math.round(x)}&z=${Math.round(z)}&zoom=${Number(zoom.toPrecision(3))}&view=${view}`;
+  return map === undefined ? `#${place}` : `#map=${encodeURIComponent(map)}&${place}`;
 }

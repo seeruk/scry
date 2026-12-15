@@ -2,17 +2,20 @@
 package connector
 
 import (
+	"context"
 	"crypto/subtle"
 	"errors"
 	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"path"
 	"strings"
 
 	"github.com/seeruk/go-errslog"
 	"github.com/seeruk/scry/service/internal/chunk"
 	"github.com/seeruk/scry/service/internal/looks"
+	"github.com/seeruk/scry/service/internal/maplist"
 	"github.com/seeruk/scry/service/internal/relief"
 	"github.com/seeruk/scry/service/internal/tile"
 )
@@ -25,9 +28,12 @@ const (
 	maxAssetPackSize = 128 << 20
 	// The game's own biomes are about 6 KB
 	maxBiomesSize = 4 << 20
+	// A map's details are about 100 bytes
+	maxMapsSize = 1 << 20
 )
 
 type handler struct {
+	maps    *maplist.Store
 	tiles   *tile.Store
 	looks   *looks.Store
 	reliefs *relief.Builder
@@ -35,10 +41,13 @@ type handler struct {
 
 // NewHandler returns a handler for the connector's requests, all under /connector/. Requests
 // without the right key are refused. What's stored has its reliefs built again by reliefs.
-func NewHandler(key string, tiles *tile.Store, looks *looks.Store, reliefs *relief.Builder) http.Handler {
-	h := &handler{tiles: tiles, looks: looks, reliefs: reliefs}
+func NewHandler(
+	key string, maps *maplist.Store, tiles *tile.Store, looks *looks.Store, reliefs *relief.Builder,
+) http.Handler {
+	h := &handler{maps: maps, tiles: tiles, looks: looks, reliefs: reliefs}
 
 	mux := http.NewServeMux()
+	mux.HandleFunc("PUT /connector/maps", receive("list of maps", maxMapsSize, h.storeMaps))
 	mux.HandleFunc("POST /connector/maps/{map}/chunks", receive("chunks", maxChunksSize, h.storeChunks))
 	mux.HandleFunc("HEAD /connector/asset-pack", h.describeAssetPack)
 	mux.HandleFunc("PUT /connector/asset-pack", receive("asset pack", maxAssetPackSize, h.storeAssetPack))
@@ -119,6 +128,36 @@ func (h *handler) storeChunks(r *http.Request, body []byte) (int, error) {
 	h.reliefs.Outdate(mapID, message.Chunks)
 	slog.DebugContext(r.Context(), "stored chunks", "map", mapID, "chunks", len(message.Chunks))
 	return http.StatusNoContent, nil
+}
+
+func (h *handler) storeMaps(r *http.Request, body []byte) (int, error) {
+	err := h.maps.Replace(body)
+	if errors.Is(err, maplist.ErrDamaged) {
+		return http.StatusBadRequest, err
+	}
+	if err != nil {
+		return http.StatusInternalServerError, err
+	}
+	slog.DebugContext(r.Context(), "stored the list of maps", "bytes", len(body))
+	h.warnAboutHiddenMaps(r.Context())
+	return http.StatusNoContent, nil
+}
+
+// warnAboutHiddenMaps logs a warning for each map that's stored, but not in the list, as its files
+// are kept in case it's put back.
+func (h *handler) warnAboutHiddenMaps(ctx context.Context) {
+	stored, err := h.tiles.Maps()
+	if err != nil {
+		slog.ErrorContext(ctx, "couldn't list the stored maps", "error", err)
+		return
+	}
+	for _, id := range stored {
+		shown, err := h.maps.Has(id)
+		if err == nil && !shown {
+			slog.WarnContext(ctx, "a map isn't in the connector's config, so visitors can't see it. "+
+				"Delete its folder if it isn't needed", "map", id, "folder", path.Join("maps", id))
+		}
+	}
 }
 
 func (h *handler) storeAssetPack(r *http.Request, body []byte) (int, error) {

@@ -1,11 +1,13 @@
 import { fetchLooks, type DrawnLooks, type Looks } from '../looks/looks';
+import { fetchMaps, type MapDetails } from '../map/maps';
 import { readRelief, type Relief, type ReliefPos } from '../relief/relief';
 import { buildMesh, type Mesh, type TilePos } from './mesh';
 import { readMessage } from './message';
 
-// Request asks the worker for how everything looks, for a tile, which it can only build once it has
-// the looks, or for a relief
+// Request asks the worker for the list of maps, how everything looks, a tile, which it can only
+// build once it has the looks, or a relief
 export type Request =
+  | { kind: 'maps' }
   | { kind: 'looks' }
   | { kind: 'tile'; map: string; pos: TilePos }
   | { kind: 'relief'; map: string; pos: ReliefPos };
@@ -13,9 +15,10 @@ export type Request =
 // Reply is the worker's answer. The looks are undefined if the service doesn't have them yet, and
 // so is a tile's mesh or a relief if none of it has been explored.
 export type Reply =
+  | { kind: 'maps'; maps: MapDetails[] }
   | { kind: 'looks'; drawn: DrawnLooks | undefined }
-  | { kind: 'tile'; pos: TilePos; mesh: Mesh | undefined }
-  | { kind: 'relief'; pos: ReliefPos; relief: Relief | undefined }
+  | { kind: 'tile'; map: string; pos: TilePos; mesh: Mesh | undefined }
+  | { kind: 'relief'; map: string; pos: ReliefPos; relief: Relief | undefined }
   | { kind: 'failed'; request: Request; reason: string };
 
 let looks: Looks | undefined;
@@ -23,6 +26,7 @@ let looks: Looks | undefined;
 self.onmessage = async ({ data: request }: MessageEvent<Request>) => {
   try {
     switch (request.kind) {
+      case 'maps': send({ kind: 'maps', maps: await fetchMaps() }); break;
       case 'looks': await sendLooks(); break;
       case 'tile': await sendTile(request.map, request.pos); break;
       case 'relief': await sendRelief(request.map, request.pos);
@@ -42,21 +46,21 @@ async function sendLooks() {
 async function sendTile(map: string, pos: TilePos) {
   const bytes = await fetchExplored(`/maps/${map}/tiles/${pos.x}/${pos.z}`);
   if (!bytes) {
-    send({ kind: 'tile', pos, mesh: undefined });
+    send({ kind: 'tile', map, pos, mesh: undefined });
     return;
   }
   const mesh = buildMesh(readMessage(bytes), pos, looks!);
-  send({ kind: 'tile', pos, mesh }, [mesh.solid.buffer, mesh.translucent.buffer]);
+  send({ kind: 'tile', map, pos, mesh }, [mesh.solid.buffer, mesh.translucent.buffer]);
 }
 
 async function sendRelief(map: string, pos: ReliefPos) {
   const bytes = await fetchExplored(`/maps/${map}/reliefs/${pos.level}/${pos.x}/${pos.z}`);
   if (!bytes) {
-    send({ kind: 'relief', pos, relief: undefined });
+    send({ kind: 'relief', map, pos, relief: undefined });
     return;
   }
   const relief = readRelief(bytes);
-  send({ kind: 'relief', pos, relief }, [relief.colours.buffer, relief.heights.buffer]);
+  send({ kind: 'relief', map, pos, relief }, [relief.colours.buffer, relief.heights.buffer]);
 }
 
 // Fetches a tile or relief, which is undefined if none of it has been explored

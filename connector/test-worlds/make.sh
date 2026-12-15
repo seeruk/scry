@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Makes the test worlds, and imports them into a store of their own for the service to show. One is
 # the game's debug world, with every block state in a grid going east and south from 0, 0. The
-# other has scenes for what the grid doesn't show, west of it (see scenes.mcfunction). They're made
-# from the game's files, so everything goes in fabric/build/test-worlds, which git leaves out.
+# other has scenes for what the grid doesn't show, west of it (see scenes.mcfunction), and the
+# Nether and the End around 0, 0, as the game makes them. They're made from the game's files, so
+# everything goes in fabric/build/test-worlds, which git leaves out.
 set -euo pipefail
 
 connector=$(cd "$(dirname "$0")/.." && pwd)
@@ -12,10 +13,9 @@ service_address=127.0.0.1:8127
 service_key=test-worlds
 server_port=25598
 
-# The lines the server logs when it's ready, when it's saved, and when an import has finished
+# The lines the server logs when it's ready, and when it's saved
 ready='\[Server thread/INFO\].*Done \('
 saved='Saved the game'
-imported='Finished importing overworld, after sending [0-9]+ chunks'
 # Words in what the game logs for a command that fails
 failed='unknown|incorrect|invalid|not loaded|expected|could not|failed'
 
@@ -101,18 +101,27 @@ wait_for() {
   fail "The server took too long, waiting for '$1'. Its log is in $log"
 }
 
-# import_world saves the world, and imports all of it, which must have at least $1 chunks
+# import_world saves the world, and imports every map. Its arguments are pairs of a map's ID, in the
+# order they're imported, and the fewest chunks it must have.
 import_world() {
   console "save-all flush"
   wait_for "$saved" 0 120
-  local before
-  before=$(grep -cE "$imported" "$log" || true)
+  local finished=()
+  for map in $(seq 1 2 $#); do
+    finished+=("$(grep -cE "Finished importing ${!map}," "$log" || true)")
+  done
   console "scry import"
-  wait_for "$imported" "$before" 600
-  local sent
-  sent=$(grep -oE "$imported" "$log" | tail -1 | grep -oE '[0-9]+')
-  (( sent >= $1 )) || fail "Only $sent of at least $1 chunks were imported. Its log is in $log"
-  echo "Imported $sent chunks"
+  local i=0
+  while (( $# > 0 )); do
+    local imported="Finished importing $1, after sending [0-9]+ chunks"
+    wait_for "$imported" "${finished[i]}" 600
+    local sent
+    sent=$(grep -oE "$imported" "$log" | tail -1 | grep -oE '[0-9]+ chunks' | grep -oE '[0-9]+')
+    (( sent >= $2 )) || fail "Only $sent of at least $2 chunks of $1 were imported. Its log is in $log"
+    echo "Imported $sent chunks of $1"
+    shift 2
+    i=$((i + 1))
+  done
 }
 
 # stop_server stops the server, and waits for it
@@ -135,9 +144,11 @@ cleanup() {
 make_scenes() {
   start_server scenes minecraft:flat \
     '{"layers":[{"block":"minecraft:air","height":1}],"biome":"minecraft:plains"}'
-  # The scenes are all in these chunks
-  console "forceload add -208 0 -113 79"
-  sleep 5
+  # The scenes are all in these chunks, and the Nether's and the End's are made around 0, 0
+  console "forceload add -208 0 -113 79" \
+    "execute in minecraft:the_nether run forceload add -128 -128 127 127" \
+    "execute in minecraft:the_end run forceload add -128 -128 127 127"
+  sleep 20
   local before
   before=$(wc -l < "$log")
   grep -vE '^[[:space:]]*(#|$)' "$connector/test-worlds/scenes.mcfunction" >&3
@@ -146,7 +157,7 @@ make_scenes() {
   if tail -n +"$((before + 1))" "$log" | grep -iE "$failed"; then
     fail "Some of the scenes' commands failed. Its log is in $log"
   fi
-  import_world 30
+  import_world overworld 30 nether 200 end 200
   stop_server
 }
 
@@ -157,7 +168,8 @@ make_debug() {
   console "forceload add 0 0 255 255" "forceload add 256 0 511 255" \
     "forceload add 0 256 255 511" "forceload add 256 256 511 511"
   sleep 30
-  import_world 1024
+  # Its Nether and End haven't been explored, so only the Overworld's waited for
+  import_world overworld 1024
   stop_server
 }
 

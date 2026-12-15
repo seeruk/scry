@@ -10,9 +10,6 @@ import {
 // Drawing at more than this many pixels for each CSS pixel is a lot slower, and looks much the same
 const MAX_PIXEL_RATIO = 2;
 
-// What's behind the map, where nothing's been explored
-const BACKGROUND = [0.56, 0.66, 0.75] as const;
-
 // DrawnTile is a tile that's ready on the graphics chip
 export interface DrawnTile {
   pos: TilePos;
@@ -85,7 +82,6 @@ export class Renderer {
     gl.uniform1i(gl.getUniformLocation(this.blocks, 'atlas'), 1);
 
     gl.vertexAttribDivisor(0, 1);
-    gl.clearColor(...BACKGROUND, 1);
     gl.enable(gl.CULL_FACE);
     // Some of a model's faces are in the same place, where the later one goes on top
     gl.depthFunc(gl.LEQUAL);
@@ -139,6 +135,17 @@ export class Renderer {
   remove(tile: DrawnTile) {
     this.gl.deleteBuffer(tile.solid.buffer);
     this.gl.deleteBuffer(tile.translucent.buffer);
+  }
+
+  // setBackground sets the colour behind the map, where nothing's been explored, as red, green, and
+  // blue from 0 to 1
+  setBackground(colour: readonly [number, number, number]) {
+    this.gl.clearColor(...colour, 1);
+  }
+
+  // clear draws only the background
+  clear() {
+    this.gl.clear(this.gl.COLOR_BUFFER_BIT);
   }
 
   // addRelief gives the graphics chip a relief, until it's removed

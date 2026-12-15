@@ -50,6 +50,18 @@ public final class ServiceClient implements AutoCloseable {
     }
 
     /**
+     * Sends the list of maps, replacing what the service already has.
+     *
+     * @param maps The maps, as JSON.
+     * @throws IOException if the service can't be reached, or doesn't accept them
+     */
+    public void sendMaps(String maps) throws IOException, InterruptedException {
+        checkAccepted(send(request("/connector/maps")
+            .header("Content-Type", "application/json")
+            .PUT(HttpRequest.BodyPublishers.ofString(maps))));
+    }
+
+    /**
      * Sends how the server's biomes look, replacing what the service already has.
      *
      * @param biomes The biomes, as JSON.

@@ -53,6 +53,38 @@ public class ChunkSightTest {
     }
 
     @Test
+    void seesSealedRoomsOnCaveMaps() {
+        final var grids = ground().fill(4, 4, 4, 8, 6, 8, Blocks.AIR).set(6, 4, 6, Blocks.DIAMOND_BLOCK);
+
+        final var diamond = of(grids.visible(MapKind.CAVE, Grids.HEIGHT.getMaxY()), Blocks.DIAMOND_BLOCK);
+        assertEquals(1, diamond.size());
+        assertEquals(EVERY_SIDE & ~sides(Direction.DOWN), diamond.getFirst().sides());
+    }
+
+    @Test
+    void leavesOutBlocksThatTouchNoAirOnCaveMaps() {
+        final var visible = ground().visible(MapKind.CAVE, Grids.HEIGHT.getMaxY());
+
+        assertEquals(16 * 16, visible.size());
+        for (final var block : visible) {
+            assertEquals(10, block.y());
+        }
+    }
+
+    @Test
+    void leavesOutEverythingAboveTheCut() {
+        for (final var kind : MapKind.values()) {
+            final var visible = ground().visible(kind, 5);
+
+            assertEquals(16 * 16, visible.size(), () -> "On a " + kind + " map");
+            for (final var block : visible) {
+                assertEquals(5, block.y());
+                assertEquals(sides(Direction.UP), block.sides());
+            }
+        }
+    }
+
+    @Test
     void leavesOutRoomsUnderBlocksThatStopLight() {
         final var roofs = List.of(
             Blocks.OAK_SLAB.defaultBlockState(),
@@ -78,7 +110,8 @@ public class ChunkSightTest {
         );
         roofs.forEach((name, room) -> {
             final var grid = room.set(6, 8, 6, Blocks.GLOWSTONE).lit();
-            for (final var light : ChunkSight.light(grid, Grids.CHUNK, ChunkSight.blocks(grid, Grids.CHUNK))) {
+            final var visible = ChunkSight.blocks(grid, Grids.CHUNK, MapKind.SURFACE);
+            for (final var light : ChunkSight.light(grid, Grids.CHUNK, visible)) {
                 assertEquals(0, light & 15, () -> "Lit through " + name);
             }
         });
@@ -228,7 +261,7 @@ public class ChunkSightTest {
         // The space between the two blocks is faced by both
         final var grid = new Grids().set(4, 10, 4, Blocks.STONE).set(6, 10, 4, Blocks.STONE).lit();
 
-        final var light = ChunkSight.light(grid, Grids.CHUNK, ChunkSight.blocks(grid, Grids.CHUNK));
+        final var light = ChunkSight.light(grid, Grids.CHUNK, ChunkSight.blocks(grid, Grids.CHUNK, MapKind.SURFACE));
         assertEquals(11, light.length);
     }
 

@@ -13,7 +13,7 @@ import java.util.BitSet;
 import java.util.List;
 
 /**
- * Finds what can be seen of a chunk on a surface map, in a {@link BlockGrid}, which must be lit.
+ * Finds what can be seen of a chunk on a map, in a {@link BlockGrid}, which must be lit.
  */
 final class ChunkSight {
     private static final int CHUNK_WIDTH = 16;
@@ -26,14 +26,18 @@ final class ChunkSight {
 
     /**
      * Finds the chunk's visible blocks, in the order of a {@link VisibleChunk}.
+     *
+     * @param grid The chunk's blocks, and those around it.
+     * @param pos The chunk's position.
+     * @param kind The kind of map that it's on.
      */
-    static List<VisibleBlock> blocks(BlockGrid grid, ChunkPos pos) {
+    static List<VisibleBlock> blocks(BlockGrid grid, ChunkPos pos, MapKind kind) {
         final var blocks = new ArrayList<VisibleBlock>();
         for (var y = 0; y < grid.height(); y++) {
             for (var z = 0; z < CHUNK_WIDTH; z++) {
                 final var start = BlockGrid.index(grid.startX(pos), y, grid.startZ(pos) + z);
                 for (var x = 0; x < CHUNK_WIDTH; x++) {
-                    final var sides = visibleSides(grid, start + x);
+                    final var sides = visibleSides(grid, start + x, kind);
                     if (sides != 0) {
                         blocks.add(block(grid, start + x, x, y, z, sides));
                     }
@@ -43,8 +47,8 @@ final class ChunkSight {
         return blocks;
     }
 
-    // A side can be seen if daylight reaches the space next to it, unless the block there covers it
-    private static int visibleSides(BlockGrid grid, int i) {
+    // A side can be seen if the space next to it is open, unless the block there covers it
+    private static int visibleSides(BlockGrid grid, int i, MapKind kind) {
         final var palette = grid.palette();
         final var block = grid.blocks()[i];
         if (block == BlockPalette.AIR || isNeverDrawn(palette.state(block))) {
@@ -53,7 +57,7 @@ final class ChunkSight {
 
         var sides = 0;
         for (var side = 0; side < SIDES; side++) {
-            if (!isDaylit(grid, i + BlockGrid.step(side))) {
+            if (!isOpen(grid, i + BlockGrid.step(side), kind)) {
                 continue;
             }
             final var next = grid.blocks()[i + BlockGrid.step(side)];
@@ -116,8 +120,16 @@ final class ChunkSight {
         return false;
     }
 
-    private static boolean isDaylit(BlockGrid grid, int i) {
-        return i >= 0 && (grid.light()[i] & DAYLIGHT) != 0;
+    // Whether a space can be seen into. On a surface map, that's if daylight reaches it. Anything on
+    // a cave map can be, as long as it's in the grid, since sides against solid blocks are covered.
+    private static boolean isOpen(BlockGrid grid, int i, MapKind kind) {
+        if (i < 0) {
+            return false;
+        }
+        return switch (kind) {
+            case SURFACE -> (grid.light()[i] & DAYLIGHT) != 0;
+            case CAVE -> true;
+        };
     }
 
     private static int opposite(int side) {

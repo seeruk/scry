@@ -14,6 +14,7 @@ import (
 
 	"github.com/seeruk/scry/service/internal/chunk"
 	"github.com/seeruk/scry/service/internal/looks"
+	"github.com/seeruk/scry/service/internal/maplist"
 	"github.com/seeruk/scry/service/internal/relief"
 	"github.com/seeruk/scry/service/internal/storage"
 	"github.com/seeruk/scry/service/internal/tile"
@@ -160,6 +161,30 @@ func TestHandler_biomes(t *testing.T) {
 	}
 }
 
+func TestHandler_maps(t *testing.T) {
+	tests := map[string]struct {
+		body string
+		want int
+	}{
+		"a list":  {body: `{"maps":[{"id":"nether","name":"Nether","scale":8}]}`, want: http.StatusNoContent},
+		"damaged": {body: `{"maps":[{"id":"../up","name":"Up","scale":1}]}`, want: http.StatusBadRequest},
+	}
+
+	for name, tt := range tests {
+		t.Run("should only store a list that can be used: "+name, func(t *testing.T) {
+			handler, folder := newHandler(t)
+			must.Eq(t, tt.want, send(handler, request(http.MethodPut, "/connector/maps", []byte(tt.body))).Code)
+
+			stored, _ := os.ReadFile(filepath.Join(folder, "maps.json"))
+			if tt.want == http.StatusNoContent {
+				must.Eq(t, tt.body, string(stored))
+			} else {
+				must.SliceEmpty(t, stored)
+			}
+		})
+	}
+}
+
 func newHandler(t *testing.T) (http.Handler, string) {
 	t.Helper()
 
@@ -168,7 +193,7 @@ func newHandler(t *testing.T) (http.Handler, string) {
 	must.NoError(t, err)
 	tiles, looks := tile.NewStore(opened), looks.NewStore(opened)
 	reliefs := relief.NewBuilder(tiles, looks, relief.NewStore(opened), opened)
-	return NewHandler("test-key", tiles, looks, reliefs), folder
+	return NewHandler("test-key", maplist.NewStore(opened), tiles, looks, reliefs), folder
 }
 
 func gzipped(t *testing.T, data []byte) []byte {

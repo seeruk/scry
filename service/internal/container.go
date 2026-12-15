@@ -14,6 +14,7 @@ import (
 	"github.com/seeruk/go-errslog"
 	"github.com/seeruk/scry/service/internal/connector"
 	"github.com/seeruk/scry/service/internal/looks"
+	"github.com/seeruk/scry/service/internal/maplist"
 	"github.com/seeruk/scry/service/internal/relief"
 	"github.com/seeruk/scry/service/internal/storage"
 	"github.com/seeruk/scry/service/internal/tile"
@@ -30,6 +31,7 @@ type Container struct {
 	httpServerRoutine *httpdaemon.Routine
 	logger            *slog.Logger
 	looksStore        *looks.Store
+	mapList           *maplist.Store
 	reliefBuilder     *relief.Builder
 	reliefStore       *relief.Store
 	storageFolder     *storage.Folder
@@ -73,8 +75,10 @@ func (c *Container) HTTPServerRoutine() *httpdaemon.Routine {
 // Handler returns the handler for every HTTP request.
 func (c *Container) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.Handle("/connector/", connector.NewHandler(c.config.Connector.Key, c.TileStore(), c.LooksStore(), c.ReliefBuilder()))
-	mux.Handle("/", visitor.NewHandler(c.TileStore(), c.ReliefStore(), c.LooksStore(), web.Page()))
+	mux.Handle("/connector/", connector.NewHandler(
+		c.config.Connector.Key, c.MapList(), c.TileStore(), c.LooksStore(), c.ReliefBuilder(),
+	))
+	mux.Handle("/", visitor.NewHandler(c.MapList(), c.TileStore(), c.ReliefStore(), c.LooksStore(), web.Page()))
 	return mux
 }
 
@@ -92,6 +96,14 @@ func (c *Container) LooksStore() *looks.Store {
 		c.looksStore = looks.NewStore(c.StorageFolder())
 	}
 	return c.looksStore
+}
+
+// MapList returns the singleton list of maps that visitors can see.
+func (c *Container) MapList() *maplist.Store {
+	if c.mapList == nil {
+		c.mapList = maplist.NewStore(c.StorageFolder())
+	}
+	return c.mapList
 }
 
 // ReliefBuilder returns the singleton routine that builds reliefs.

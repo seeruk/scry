@@ -4,6 +4,7 @@ package visitor
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -14,24 +15,30 @@ import (
 	"time"
 
 	"github.com/seeruk/scry/service/internal/looks"
+	"github.com/seeruk/scry/service/internal/maplist"
 	"github.com/seeruk/scry/service/internal/relief"
 	"github.com/seeruk/scry/service/internal/tile"
 )
 
 type handler struct {
+	maps    *maplist.Store
 	tiles   *tile.Store
 	reliefs *relief.Store
 }
 
-// NewHandler returns a handler for visitors' requests. The page has the files that Vite built.
-func NewHandler(tiles *tile.Store, reliefs *relief.Store, looks *looks.Store, page fs.FS) http.Handler {
-	h := &handler{tiles: tiles, reliefs: reliefs}
+// NewHandler returns a handler for visitors' requests. Only the maps in maps can be seen, and the
+// page has the files that Vite built.
+func NewHandler(
+	maps *maplist.Store, tiles *tile.Store, reliefs *relief.Store, looks *looks.Store, page fs.FS,
+) http.Handler {
+	h := &handler{maps: maps, tiles: tiles, reliefs: reliefs}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", servePage(page))
 	mux.HandleFunc("GET /assets/", serveAssets(page))
 	mux.HandleFunc("GET /asset-pack", serveFile(looks.OpenAssetPack, "application/zip"))
 	mux.HandleFunc("GET /biomes", serveFile(looks.OpenBiomes, "application/json"))
+	mux.HandleFunc("GET /maps", h.serveMaps)
 	mux.HandleFunc("GET /maps/{map}/tiles/{x}/{z}", h.serveTile)
 	mux.HandleFunc("GET /maps/{map}/reliefs/{level}/{x}/{z}", h.serveRelief)
 	return mux
@@ -86,9 +93,24 @@ func serveFile(open func() (*os.File, error), contentType string) http.HandlerFu
 	}
 }
 
+func (h *handler) serveMaps(w http.ResponseWriter, r *http.Request) {
+	maps, err := h.maps.List()
+	if err != nil {
+		replyWithError(w, r, err)
+		return
+	}
+	// The connector sends it when the server starts, so it can change at any time
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Content-Type", "application/json")
+	// Encoding plain fields can't fail, and a failed write can't be replied to
+	_ = json.NewEncoder(w).Encode(struct {
+		Maps []maplist.Map `json:"maps"`
+	}{maps})
+}
+
 func (h *handler) serveTile(w http.ResponseWriter, r *http.Request) {
 	x, z, ok := position(r)
-	if !ok {
+	if !ok || !h.isShown(r) {
 		http.NotFound(w, r)
 		return
 	}
@@ -99,12 +121,22 @@ func (h *handler) serveTile(w http.ResponseWriter, r *http.Request) {
 func (h *handler) serveRelief(w http.ResponseWriter, r *http.Request) {
 	x, z, ok := position(r)
 	level, err := strconv.Atoi(r.PathValue("level"))
-	if !ok || err != nil || level < 0 || level > relief.MaxLevel {
+	if !ok || err != nil || level < 0 || level > relief.MaxLevel || !h.isShown(r) {
 		http.NotFound(w, r)
 		return
 	}
 	data, err := h.reliefs.Read(r.PathValue("map"), relief.Pos{Level: level, X: x, Z: z})
 	sendStored(w, r, data, err)
+}
+
+// isShown returns whether visitors can see the map in a request. A map that's been taken out of the
+// connector's config can't be, though its files are still there.
+func (h *handler) isShown(r *http.Request) bool {
+	shown, err := h.maps.Has(r.PathValue("map"))
+	if err != nil {
+		slog.ErrorContext(r.Context(), "couldn't read the list of maps", "error", err)
+	}
+	return shown
 }
 
 // sendStored sends a tile or relief as it was read, or the status for the error from reading it

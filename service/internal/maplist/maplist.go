@@ -1,0 +1,120 @@
+// Package maplist keeps the list of maps that the connector sends, which are the ones that
+// visitors can see.
+package maplist
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"slices"
+	"sync"
+
+	"github.com/seeruk/scry/service/internal/storage"
+	"github.com/seeruk/scry/service/internal/tile"
+)
+
+// listFile is where the list is kept, in the storage folder
+const listFile = "maps.json"
+
+// ErrDamaged is returned for a list that isn't one at all, or has a map that can't be used.
+var ErrDamaged = errors.New("not a list of maps")
+
+// Map is one of the maps that visitors can see.
+type Map struct {
+	// ID identifies the map, and is the name of its folder.
+	ID string `json:"id"`
+	// Name is the map's name, as visitors see it.
+	Name string `json:"name"`
+	// Dimension is the server's dimension that it's a map of, e.g. "minecraft:the_nether".
+	Dimension string `json:"dimension"`
+	// Scale is how far apart things are in its dimension, compared to others. Its X and Z, times
+	// its scale, are where the same place is in a dimension with a scale of 1.
+	Scale float64 `json:"scale"`
+}
+
+// older is the list for connectors from before the list was sent, which only sent the Overworld.
+var older = []Map{{ID: "overworld", Name: "Overworld", Dimension: "minecraft:overworld", Scale: 1}}
+
+// Store keeps the list of maps as a file.
+type Store struct {
+	folder *storage.Folder
+
+	// Held while the list is read or changed
+	mu sync.Mutex
+	// maps is nil until the list is first needed
+	maps []Map
+}
+
+// NewStore returns a store that keeps the list in folder.
+func NewStore(folder *storage.Folder) *Store {
+	return &Store{folder: folder}
+}
+
+// List returns the maps that visitors can see, in the order the connector sent them.
+func (s *Store) List() ([]Map, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.maps != nil {
+		return s.maps, nil
+	}
+	data, err := s.folder.Read(listFile)
+	if errors.Is(err, fs.ErrNotExist) {
+		return older, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if s.maps, err = parse(data); err != nil {
+		return nil, err
+	}
+	return s.maps, nil
+}
+
+// Has returns whether visitors can see a map.
+func (s *Store) Has(id string) (bool, error) {
+	maps, err := s.List()
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(maps, func(m Map) bool { return m.ID == id }), nil
+}
+
+// Replace stores a list, as the connector sends it, replacing the one that was there. It returns
+// ErrDamaged if it's not a list of maps.
+func (s *Store) Replace(data []byte) error {
+	maps, err := parse(data)
+	if err != nil {
+		return err
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.folder.Replace(listFile, data); err != nil {
+		return err
+	}
+	s.maps = maps
+	return nil
+}
+
+func parse(data []byte) ([]Map, error) {
+	var list struct {
+		Maps []Map `json:"maps"`
+	}
+	if err := json.Unmarshal(data, &list); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrDamaged, err)
+	}
+	if list.Maps == nil {
+		return nil, fmt.Errorf("%w: it has no maps field", ErrDamaged)
+	}
+	for _, m := range list.Maps {
+		if _, err := tile.MapFolder(m.ID); err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrDamaged, err)
+		}
+		if m.Name == "" || m.Scale <= 0 {
+			return nil, fmt.Errorf("%w: %q has no name or scale", ErrDamaged, m.ID)
+		}
+	}
+	return list.Maps, nil
+}

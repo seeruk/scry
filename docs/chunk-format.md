@@ -12,9 +12,9 @@ Content-Type: application/octet-stream
 Content-Encoding: gzip
 ```
 
-The `<map>` is the map's ID, which is only ever `overworld` so far. The `<key>` is the secret in
-both the connector's and the service's config. Each chunk replaces all of what the service already
-had for it.
+The `<map>` is the map's ID, from the connector's config, which only has a to z, 0 to 9, - and _ in
+it. The `<key>` is the secret in both the connector's and the service's config. Each chunk replaces
+all of what the service already had for it.
 
 The connector sends the same message again, waiting longer each time (up to a minute), until it gets
 a status from 200 to 299. It doesn't read the rest of the reply. A service should reply with 401 if
@@ -129,6 +129,25 @@ of a block.
 
 Version 1 didn't have them, so a tile's chunks that were sent in version 1 have none. Their fluids
 can be drawn with a level top instead, as high as their `level` says.
+
+## The list of maps
+
+Before any chunks, the connector sends the list of maps in its config, each time the server starts:
+
+```
+PUT /connector/maps
+Authorization: Bearer <key>
+Content-Type: application/json
+
+{"maps": [{"id": "nether", "name": "Nether", "dimension": "minecraft:the_nether", "scale": 8}]}
+```
+
+The `name` is what visitors see. The `scale` is how far apart things are in the dimension, compared
+to others, as in the game, so a place's X and Z times its `scale` are where it is in a dimension
+with a scale of 1. Maps of dimensions that the server doesn't have are left out.
+
+Visitors' browsers get it from `GET /maps`, and can only get the tiles of maps in it. Before a
+connector has sent one, it's as if it had sent only the Overworld, as older connectors didn't.
 
 ## Tiles
 

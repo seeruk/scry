@@ -3,6 +3,7 @@ package dev.seeruk.scry.connector.world;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntList;
 import net.minecraft.core.Direction;
+import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.block.state.BlockState;
@@ -40,13 +41,15 @@ final class BlockGrid {
      * @param tile The tile to fill it with.
      * @param chunks The explored chunks in the tile and around it.
      * @param world How high the tile's world goes.
+     * @param highestY The highest Y to fill, so that everything above is air.
      */
-    void fill(Tile tile, Map<ChunkPos, ChunkCopy> chunks, LevelHeightAccessor world) {
+    void fill(Tile tile, Map<ChunkPos, ChunkCopy> chunks, LevelHeightAccessor world, int highestY) {
         final var first = tile.firstChunk();
         firstChunk = new ChunkPos(first.x() - 1, first.z() - 1);
         minY = world.getMinY();
+        final var highestSection = Math.min(highestSection(chunks, world), SectionPos.blockToSectionCoord(highestY));
         // A layer of sections that's only air goes on top, so light can spread over the top blocks
-        height = (highestSection(chunks, world) - world.getMinSectionY() + 2) * SECTION;
+        height = (highestSection - world.getMinSectionY() + 2) * SECTION;
 
         final var size = height * LAYER;
         if (size > blocks.length) {
@@ -64,7 +67,7 @@ final class BlockGrid {
                 if (chunk == null) {
                     fillUnexplored(x * SECTION, z * SECTION);
                 } else {
-                    fillChunk(x * SECTION, z * SECTION, chunk, world);
+                    fillChunk(x * SECTION, z * SECTION, chunk, world, highestY);
                 }
             }
         }
@@ -93,20 +96,22 @@ final class BlockGrid {
         }
     }
 
-    private void fillChunk(int startX, int startZ, ChunkCopy chunk, LevelHeightAccessor world) {
+    private void fillChunk(int startX, int startZ, ChunkCopy chunk, LevelHeightAccessor world, int highestY) {
         for (var sectionY = world.getMinSectionY(); sectionY <= world.getMaxSectionY(); sectionY++) {
             final var section = chunk.sections().get(sectionY);
-            if (hasBlocks(section)) {
-                fillSection(startX, (sectionY - world.getMinSectionY()) * SECTION, startZ, section);
+            final var layers = Math.min(SECTION, highestY - SectionPos.sectionToBlockCoord(sectionY) + 1);
+            if (layers > 0 && hasBlocks(section)) {
+                fillSection(startX, (sectionY - world.getMinSectionY()) * SECTION, startZ, section, layers);
             }
         }
     }
 
-    private void fillSection(int startX, int startY, int startZ, LevelChunkSection section) {
+    // Fills a section's lowest layers, leaving the rest as air
+    private void fillSection(int startX, int startY, int startZ, LevelChunkSection section, int layers) {
         // Most blocks are the same as the last one, so it's quicker to only look up different ones
         BlockState last = null;
         var number = BlockPalette.AIR;
-        for (var y = 0; y < SECTION; y++) {
+        for (var y = 0; y < layers; y++) {
             for (var z = 0; z < SECTION; z++) {
                 var i = index(startX, startY + y, startZ + z);
                 for (var x = 0; x < SECTION; x++, i++) {

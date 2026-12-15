@@ -1,5 +1,6 @@
 package dev.seeruk.scry.connector.config;
 
+import dev.seeruk.scry.connector.world.MapKind;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -35,6 +36,33 @@ public class ConfigFilesTest {
         assertEquals(
             new ConnectorConfig.AssetPack(true, List.of("a.zip", "b.zip")), ConfigFiles.load(folder).assetPack()
         );
+    }
+
+    @Test
+    void hasMapsOfEveryDimensionByDefault() {
+        final var maps = ConfigFiles.load(folder).maps();
+
+        final var ids = maps.stream().map(ConnectorConfig.MapSettings::id).toList();
+        assertEquals(List.of("overworld", "nether", "end"), ids);
+        assertEquals(MapKind.CAVE, maps.get(1).kind());
+        assertEquals(Optional.empty(), maps.get(1).cutAbove());
+    }
+
+    @Test
+    void failsWithMapsThatHaveTheSameId() throws IOException {
+        final var map = "{id: caves, name: Caves, dimension: 'minecraft:overworld', kind: cave}";
+        writeSettings("maps: [" + map + ", " + map + "]\n");
+
+        final var error = assertThrows(ConfigException.class, () -> ConfigFiles.load(folder));
+        assertTrue(error.getMessage().contains("more than one map with the ID 'caves'"), error.getMessage());
+    }
+
+    @Test
+    void failsWithAMapIdThatCannotBeUsed() throws IOException {
+        writeSettings("maps: [{id: The/Caves, name: Caves, dimension: 'minecraft:overworld', kind: cave}]\n");
+
+        final var error = assertThrows(ConfigException.class, () -> ConfigFiles.load(folder));
+        assertTrue(error.getMessage().contains("'The/Caves'"), error.getMessage());
     }
 
     @Test

@@ -79,17 +79,40 @@ final class Grids {
     }
 
     BlockGrid lit() {
+        return lit(HEIGHT.getMaxY());
+    }
+
+    BlockGrid lit(int highestY) {
         final var grid = new BlockGrid();
-        grid.fill(new Tile(0, 0), chunks, HEIGHT);
+        grid.fill(new Tile(0, 0), chunks, HEIGHT, highestY);
         new Light().fill(grid);
         return grid;
     }
 
     /**
-     * The visible blocks in the {@link #CHUNK}.
+     * Fills a grid, and lights it, with the roof taken off above {@code topY}.
+     */
+    BlockGrid roofless(int topY) {
+        final var grid = new BlockGrid();
+        grid.fill(new Tile(0, 0), chunks, HEIGHT, topY);
+        Roofs.remove(grid, topY);
+        new Light().fill(grid);
+        return grid;
+    }
+
+    /**
+     * The visible blocks in the {@link #CHUNK} on a surface map.
      */
     List<VisibleBlock> visible() {
-        return ChunkSight.blocks(lit(), CHUNK);
+        return visible(MapKind.SURFACE, HEIGHT.getMaxY());
+    }
+
+    /**
+     * The visible blocks in the {@link #CHUNK} on a kind of map, which everything above
+     * {@code highestY} is left out of.
+     */
+    List<VisibleBlock> visible(MapKind kind, int highestY) {
+        return ChunkSight.blocks(lit(highestY), CHUNK, kind);
     }
 
     static int daylight(BlockGrid grid, int x, int y, int z) {

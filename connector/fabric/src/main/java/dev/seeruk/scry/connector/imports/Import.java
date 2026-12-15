@@ -1,5 +1,6 @@
 package dev.seeruk.scry.connector.imports;
 
+import dev.seeruk.scry.connector.config.ConnectorConfig;
 import dev.seeruk.scry.connector.service.ChunkMessage;
 import dev.seeruk.scry.connector.service.Retries;
 import dev.seeruk.scry.connector.service.ServiceClient;
@@ -19,8 +20,8 @@ import java.time.Instant;
 import java.util.List;
 
 /**
- * Sends every explored chunk of a world to the service, carrying on from where it got to before. It
- * goes a tile at a time, starting around the world's spawn.
+ * Sends every explored chunk of a map to the service, carrying on from where it got to before. It
+ * goes a tile at a time, starting around the dimension's spawn.
  */
 final class Import {
     private static final Logger LOGGER = LoggerFactory.getLogger(Import.class);
@@ -37,19 +38,21 @@ final class Import {
     private Instant lastReport = Instant.now();
 
     /**
-     * @param level The world to import.
-     * @param map The ID of the map that it's for.
+     * @param level The dimension to import.
+     * @param map The map that it's for.
      * @param service Where to send the chunks.
      * @param pace How fast to go.
      * @param progressFile Where to keep how far the import has got.
      */
-    Import(ServerLevel level, String map, ServiceClient service, ImportPace pace, Path progressFile) {
+    Import(
+        ServerLevel level, ConnectorConfig.MapSettings map, ServiceClient service, ImportPace pace, Path progressFile
+    ) {
         this.level = level;
-        this.map = map;
+        this.map = map.id();
         this.service = service;
         this.pace = pace;
         this.progressFile = progressFile;
-        this.reader = new TileReader(level);
+        this.reader = new TileReader(level, map.kind(), map.cutAbove());
     }
 
     /**
@@ -66,8 +69,8 @@ final class Import {
     }
 
     /**
-     * Imports what's left, stopping early if the thread is interrupted. Does nothing if it's
-     * already finished.
+     * Imports what's left, stopping early if the thread is interrupted, which it stays. Does nothing
+     * if it's already finished.
      */
     void carryOn() {
         try {
@@ -76,6 +79,7 @@ final class Import {
                 importRegions(progress);
             }
         } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
             LOGGER.info("Stopped importing {}, and will carry on next time", map);
         } catch (IOException | RuntimeException | Error e) {
             LOGGER.error("Couldn't import {}. It'll try again when the server next starts", map, e);

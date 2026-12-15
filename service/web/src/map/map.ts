@@ -3,12 +3,10 @@ import type { Reply, Request } from '../tile/worker';
 import { type Place, readPlace, type View, writePlace } from './address';
 import { type Angle, Camera, MAX_ZOOM, MIN_ZOOM } from './camera';
 import { listenForGestures } from './gestures';
+import { backgroundOf, type MapDetails } from './maps';
 import { Reliefs } from './reliefs';
 import { Renderer } from './renderer';
 import { Tiles } from './tiles';
-
-// The only map there is so far
-const MAP = 'overworld';
 
 const ANGLES: Record<View, Angle> = {
   isometric: { yaw: Math.PI / 4, pitch: Math.PI / 6 },
@@ -22,11 +20,15 @@ const SWING_TIME = 350;
 // Safari stops pages from changing theirs too often.
 const ADDRESS_DELAY = 250;
 
-// How long to wait before asking for what maps are drawn with again, in milliseconds
+// How long to wait before asking again for the list of maps, or what they're drawn with, in ms
 const RETRY_DELAY = 10_000;
 
 // MapState is what the controls around a map need to know about it. It's replaced when it changes.
 export interface MapState {
+  // maps is the maps that can be shown, which is undefined until the list's loaded
+  maps: MapDetails[] | undefined;
+  // map is the ID of the one that's shown
+  map: string | undefined;
   view: View;
   canZoomIn: boolean;
   canZoomOut: boolean;
@@ -36,15 +38,27 @@ export interface MapState {
   problem: string | undefined;
 }
 
+// Shown is a map that's being shown, with its tiles and reliefs
+interface Shown {
+  map: MapDetails;
+  tiles: Tiles;
+  reliefs: Reliefs;
+}
+
 // WorldMap draws a map on a canvas, and moves it as the visitor does. It starts at the place in the
 // page's address, and keeps the address up to date.
 export class WorldMap {
-  state: MapState = { view: 'isometric', canZoomIn: true, canZoomOut: true, stage: 'loading', problem: undefined };
+  state: MapState = {
+    maps: undefined, map: undefined, view: 'isometric', canZoomIn: true, canZoomOut: true, stage: 'loading',
+    problem: undefined,
+  };
 
   private readonly camera = new Camera();
   private readonly renderer: Renderer;
-  private readonly tiles: Tiles;
-  private readonly reliefs: Reliefs;
+  // shown is undefined until the list of maps is loaded, or if it has none
+  private shown: Shown | undefined;
+  // wanted is the ID of the map in the page's address, until the list of maps is loaded
+  private wanted: string | undefined;
   private readonly worker = new Worker(new URL('../tile/worker.ts', import.meta.url), { type: 'module' });
   private readonly listeners = new Set<() => void>();
   private swing: { from: Angle; to: Angle; start: number } | undefined;
@@ -54,9 +68,8 @@ export class WorldMap {
   // Throws if the browser can't draw maps
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new Renderer(canvas);
-    this.tiles = new Tiles(this.renderer, pos => this.ask({ kind: 'tile', map: MAP, pos }));
-    this.reliefs = new Reliefs(this.renderer, pos => this.ask({ kind: 'relief', map: MAP, pos }));
     this.worker.onmessage = ({ data }: MessageEvent<Reply>) => this.receive(data);
+    this.ask({ kind: 'maps' });
     this.ask({ kind: 'looks' });
 
     this.goTo(readPlace(location.hash));
@@ -106,6 +119,16 @@ export class WorldMap {
     this.swingTo({ yaw: corner * quarter + Math.PI / 4, pitch: ANGLES.isometric.pitch });
   }
 
+  // setMap shows another map, moving to where the same place is in its dimension
+  setMap(id: string) {
+    const map = this.state.maps?.find(map => map.id === id);
+    if (!map || map === this.shown?.map) return;
+    const scale = (this.shown?.map.scale ?? 1) / map.scale;
+    this.camera.moveTo(this.camera.x * scale, this.camera.z * scale);
+    this.show(map);
+    this.updateAfterMove();
+  }
+
   setView(view: View) {
     if (view === this.state.view) return;
     this.changeState({ view });
@@ -113,7 +136,8 @@ export class WorldMap {
     this.updateAfterMove();
   }
 
-  private goTo({ x, z, zoom, view }: Place) {
+  private goTo({ map, x, z, zoom, view }: Place) {
+    this.showFromList(map);
     this.camera.moveTo(x, z);
     this.camera.zoom = zoom;
     this.swing = undefined;
@@ -121,6 +145,32 @@ export class WorldMap {
     this.camera.pitch = ANGLES[view].pitch;
     this.changeState({ view });
     this.updateAfterMove();
+  }
+
+  // Shows the map with an ID, or the first if it's not in the list. If the list hasn't loaded yet,
+  // that's done once it has.
+  private showFromList(id: string | undefined) {
+    const { maps } = this.state;
+    if (!maps) {
+      this.wanted = id;
+      return;
+    }
+    const map = maps.find(map => map.id === id) ?? maps[0];
+    if (map && map !== this.shown?.map) this.show(map);
+  }
+
+  // Shows a map, forgetting the one that was shown
+  private show(map: MapDetails) {
+    this.shown?.tiles.removeAll();
+    this.shown?.reliefs.removeAll();
+    this.shown = {
+      map,
+      tiles: new Tiles(this.renderer, pos => this.ask({ kind: 'tile', map: map.id, pos })),
+      reliefs: new Reliefs(this.renderer, pos => this.ask({ kind: 'relief', map: map.id, pos })),
+    };
+    this.renderer.setBackground(backgroundOf(map.dimension));
+    this.changeState({ map: map.id });
+    this.redraw();
   }
 
   private swingTo(to: Angle) {
@@ -136,7 +186,7 @@ export class WorldMap {
     clearTimeout(this.addressTimer);
     this.addressTimer = setTimeout(() => {
       const { x, z, zoom } = this.camera;
-      history.replaceState(null, '', writePlace({ x, z, zoom, view: this.state.view }));
+      history.replaceState(null, '', writePlace({ map: this.state.map, x, z, zoom, view: this.state.view }));
     }, ADDRESS_DELAY);
     this.redraw();
   }
@@ -162,16 +212,21 @@ export class WorldMap {
 
   private receive(reply: Reply) {
     switch (reply.kind) {
+      case 'maps':
+        this.receiveMaps(reply.maps);
+        break;
       case 'looks':
         this.receiveLooks(reply.drawn);
         break;
       case 'tile':
-        this.tiles.add(reply.pos, reply.mesh);
+        if (reply.map !== this.shown?.map.id) return;
+        this.shown.tiles.add(reply.pos, reply.mesh);
         this.changeState({ problem: undefined });
         this.redraw();
         break;
       case 'relief':
-        this.reliefs.add(reply.pos, reply.relief);
+        if (reply.map !== this.shown?.map.id) return;
+        this.shown.reliefs.add(reply.pos, reply.relief);
         this.changeState({ problem: undefined });
         this.redraw();
         break;
@@ -182,12 +237,23 @@ export class WorldMap {
     }
   }
 
+  // Asks again for what failed. A tile or relief of a map that's no longer shown is left out.
   private retryLater(request: Request) {
+    const { shown } = this;
     switch (request.kind) {
+      case 'maps': setTimeout(() => this.ask({ kind: 'maps' }), RETRY_DELAY); break;
       case 'looks': this.askForLooksLater(); break;
-      case 'tile': this.tiles.retryLater(request.pos, () => this.retrySquares()); break;
-      case 'relief': this.reliefs.retryLater(request.pos, () => this.retrySquares());
+      case 'tile':
+        if (request.map === shown?.map.id) shown.tiles.retryLater(request.pos, () => this.retrySquares());
+        break;
+      case 'relief':
+        if (request.map === shown?.map.id) shown.reliefs.retryLater(request.pos, () => this.retrySquares());
     }
+  }
+
+  private receiveMaps(maps: MapDetails[]) {
+    this.changeState({ maps, problem: undefined });
+    this.showFromList(this.wanted);
   }
 
   private receiveLooks(drawn: DrawnLooks | undefined) {
@@ -221,22 +287,23 @@ export class WorldMap {
 
   private draw(now: number) {
     this.continueSwing(now);
-    if (this.camera.isFlat()) this.drawReliefs();
-    else this.drawTiles();
+    if (!this.shown) this.renderer.clear();
+    else if (this.camera.isFlat()) this.drawReliefs(this.shown.reliefs);
+    else this.drawTiles(this.shown.tiles);
   }
 
-  private drawTiles() {
-    this.renderer.draw(this.camera, this.tiles.inView(this.camera));
+  private drawTiles(tiles: Tiles) {
+    this.renderer.draw(this.camera, tiles.inView(this.camera));
     if (this.state.stage !== 'ready') return;
-    this.tiles.forgetFurthest(this.camera);
-    this.tiles.loadInView(this.camera);
+    tiles.forgetFurthest(this.camera);
+    tiles.loadInView(this.camera);
   }
 
   // Reliefs don't need what maps are drawn with, so they can load before it's there
-  private drawReliefs() {
-    this.renderer.drawReliefs(this.camera, this.reliefs.inView(this.camera));
-    this.reliefs.forgetFurthest(this.camera);
-    this.reliefs.loadInView(this.camera);
+  private drawReliefs(reliefs: Reliefs) {
+    this.renderer.drawReliefs(this.camera, reliefs.inView(this.camera));
+    reliefs.forgetFurthest(this.camera);
+    reliefs.loadInView(this.camera);
   }
 
   private continueSwing(now: number) {
