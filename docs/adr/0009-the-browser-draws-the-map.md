@@ -11,14 +11,22 @@ the size of the last, so the whole world can fit on the screen without being any
 The reliefs are only drawn flat, from straight above. As a visitor zooms out of the isometric or 3D
 view, the camera tips over smoothly until it's looking straight down, and only then does the map
 switch to the reliefs. The 3D view's perspective flattens on the way too, so the two line up and
-there's no jump. Zooming back in tips the camera back to where it was.
+there's no jump. The blocks fade into the reliefs' look on the way: their textures fade into their
+average colours, and the darker corners where blocks meet, as in the game, fade into hillshading.
+Hillshading is weaker the more light from blocks there is, so what glows, and what it lights, isn't
+shaded. Shadows only come from the daylight that reaches each block, and maps with no day (e.g. the
+Nether) are in full daylight everywhere, as nothing casts a shadow there in the game. Zooming back
+in tips the camera back to where it was.
 
 How far out that happens depends on the visitor's device, so the page works it out for itself. It
-watches how often frames are late while the visitor moves around, then switches to the reliefs
-sooner if too many are, or later if there's room. It aims for 60 frames a second, or as many as the
-screen shows if that's fewer (e.g. a phone saving its battery), and remembers the answer in the
-browser. Visitors can aim for 30 instead, which also limits the map to 30, to save battery or keep
-blocks for longer. They can pick the point themselves too.
+watches how often frames are late while the visitor zooms around that point, then switches to the
+reliefs sooner if too many are, or later if there's room. While it watches, the map's drawn on every
+frame until the visitor stops moving it, so it's timing the device, not how often they move it. It
+aims for 60 frames a second, or as many as the screen shows if that's fewer (e.g. a phone saving its
+battery), and remembers the answer in the browser. Visitors can aim for 30 instead, which also
+limits the map to 30, to save battery or keep blocks for longer. Or they can aim for as many as the
+screen shows (e.g. 120), which is smoother, but blocks are drawn less far out. They can also pick
+where it switches by hand.
 
 Anything that makes the map look better but slower to draw (e.g. anti-aliasing) is a setting as
 well, so visitors can turn it down if their device is struggling.

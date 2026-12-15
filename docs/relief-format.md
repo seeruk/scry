@@ -25,11 +25,14 @@ It's worked out from the blocks' faces that face up, from the top block down:
 - A block covers as much of what's under it as its faces do, less any of their textures that can be
   seen through. Plants that only have upright faces don't cover anything, for example.
 - Under water, a block fades towards deep blue, as it does on the page, and the water's own colour
-  goes over it.
+  goes over it. Water stops at its bottom, if that can be seen, or at the first block with no water
+  in it, which is the last that's under it.
 
-Its height is the top of the first block that covers at least half of it, in whole blocks. Its
-light is the light from other blocks on top of its highest block, or in it if its top can't be seen
-(e.g. a torch). Daylight isn't in it, as the page lights reliefs for the time of day.
+Its height is the top of the first block that covers at least half of it, in whole blocks. A
+fluid's top counts as 8 ninths of a block high however far it's flowed, so lakes are level, as they
+nearly are in the game. Its light is the light from other blocks on top of its highest block,
+or in it if its top can't be seen (e.g. a torch). Daylight isn't in it, as the page lights reliefs
+for the time of day.
 
 A pixel above level 0 has the average colour, height, and light of the 4 under it that have anything
 there.

@@ -25,6 +25,9 @@ export interface Atlas {
   layers: number;
 }
 
+// MISSING_TEXTURE is the size of the texture that's drawn for blocks the asset pack doesn't have
+export const MISSING_TEXTURE = { width: 16, height: 16 };
+
 // layOutAtlas gives each texture a cell. It's the next power of two up from the texture's own size,
 // unless there's too much to fit, when the biggest textures are shrunk.
 export function layOutAtlas(textures: Pick<Texture, 'width' | 'height'>[]): Atlas {
@@ -71,12 +74,14 @@ function cellAt(slot: number, size: number): Cell {
   return { layer: Math.floor(slot / slotsAcross ** 2), x: x * SMALLEST_CELL, y: y * SMALLEST_CELL, size };
 }
 
-// drawAtlas draws every texture in its cell, with the first frame of any that are animated. It
-// gives each layer's pixels in turn, with their colours already multiplied by their alpha, so that
-// shrinking the atlas doesn't mix in the colours of pixels that can't be seen.
+// drawAtlas draws every texture in its cell, with the first frame of any that are animated, and the
+// missing texture in any cells after theirs. It gives each layer's pixels in turn, with their
+// colours already multiplied by their alpha, so that shrinking the atlas doesn't mix in the colours
+// of pixels that can't be seen.
 export async function drawAtlas(atlas: Atlas, textures: Texture[], pack: Zip): Promise<Uint8Array> {
   const contexts = Array.from({ length: atlas.layers }, () =>
     new OffscreenCanvas(LAYER_SIZE, LAYER_SIZE).getContext('2d', { willReadFrequently: true })!);
+  for (const cell of atlas.cells.slice(textures.length)) drawMissing(contexts[cell.layer]!, cell);
 
   await Promise.all(textures.map(async (texture, i) => {
     const image = await readImage(pack, texture.image);
@@ -106,4 +111,14 @@ function multiplyByAlpha(pixels: Uint8Array) {
     pixels[i + 1] = Math.round(pixels[i + 1]! * alpha);
     pixels[i + 2] = Math.round(pixels[i + 2]! * alpha);
   }
+}
+
+// Draws purple and black squares in the cell, as the game does for textures it can't find
+function drawMissing(context: OffscreenCanvasRenderingContext2D, { x, y, size }: Cell) {
+  const half = size / 2;
+  context.fillStyle = '#000';
+  context.fillRect(x, y, size, size);
+  context.fillStyle = '#f800f8';
+  context.fillRect(x + half, y, half, half);
+  context.fillRect(x, y + half, half, half);
 }

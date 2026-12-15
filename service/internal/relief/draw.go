@@ -71,7 +71,8 @@ type column struct {
 	height  float64
 	// hasHeight is true once something has covered enough to give the height
 	hasHeight bool
-	// surface is the top of the first water, which is where what's under it is faded from
+	// surface is the top of the water that the column's in, which is where what's under it is faded
+	// from
 	surface float64
 	inWater bool
 	// lowest is the bottom of the last block that was seen, which is the height if nothing covered
@@ -94,16 +95,23 @@ func (c *column) addBlock(block chunk.Block, colours *Colours, tints [biomeTints
 	c.lowest = y
 
 	look, known := colours.look(block.State)
+	// Fluids' tops are as high wherever they've flowed, so lakes are level, as they nearly are in
+	// the game
 	if hasWater(block) && !c.inWater {
 		c.inWater = true
 		c.surface = y + colours.water.top
 		c.addLayer(colours.water, tints, y)
 	}
-	if strings.HasPrefix(block.State, "minecraft:lava") {
+	if id, _, _ := strings.Cut(block.State, "["); id == "minecraft:lava" {
 		look, known = colours.lava, true
 	}
 	if known && look.cover > 0 {
 		c.addLayer(look, tints, y)
+	}
+	// Water stops at its bottom, if it can be seen, or at the first block with no water in it, which
+	// is the last that's under it
+	if !hasWater(block) || waterSides(block)&chunk.Down != 0 {
+		c.inWater = false
 	}
 }
 
@@ -146,6 +154,14 @@ func (c *column) pixel() (uint32, int16) {
 var waterInBlocks = map[string]bool{
 	"minecraft:kelp": true, "minecraft:kelp_plant": true, "minecraft:seagrass": true,
 	"minecraft:tall_seagrass": true, "minecraft:bubble_column": true,
+}
+
+// waterSides returns which of a block's visible sides show water
+func waterSides(block chunk.Block) chunk.Sides {
+	if id, _, _ := strings.Cut(block.State, "["); id == "minecraft:water" {
+		return block.Sides
+	}
+	return block.WaterSides
 }
 
 func hasWater(block chunk.Block) bool {

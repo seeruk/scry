@@ -62,6 +62,38 @@ func TestFromTile(t *testing.T) {
 		must.Greater(t, blueness(shallow.Colours[0]), blueness(deep.Colours[0]))
 	})
 
+	t.Run("should only tint what's under water while it's in it", func(t *testing.T) {
+		// Water falling off an edge, which can be seen from below
+		underFalling := func(y int) uint32 {
+			return reliefOf(colours,
+				chunk.Block{Y: y, State: "minecraft:stone"},
+				chunk.Block{Y: 63, State: "minecraft:water[level=8]", Sides: chunk.Up | chunk.Down},
+			).Colours[0]
+		}
+		// Water with a block under it that has no water in it, and doesn't cover what's under that
+		underGrass := func(y int) uint32 {
+			return reliefOf(colours,
+				chunk.Block{Y: y, State: "minecraft:stone"},
+				chunk.Block{Y: 62, State: "minecraft:short_grass"},
+				chunk.Block{Y: 63, State: "minecraft:water[level=0]", Sides: chunk.Up},
+			).Colours[0]
+		}
+
+		must.Eq(t, underFalling(61), underFalling(40))
+		must.Eq(t, underGrass(61), underGrass(40))
+	})
+
+	t.Run("should give a fluid the same height however far it's flowed", func(t *testing.T) {
+		height := func(state string) int16 {
+			return reliefOf(colours, chunk.Block{Y: 62, State: "minecraft:stone"}, chunk.Block{Y: 63, State: state}).Heights[0]
+		}
+
+		must.Eq(t, 64, height("minecraft:water[level=0]"))
+		must.Eq(t, 64, height("minecraft:lava[level=3]"))
+		must.Eq(t, 64, height("minecraft:lava[level=7]"))
+		must.Eq(t, 64, height("minecraft:lava[level=9]"))
+	})
+
 	t.Run("should give each pixel the light from other blocks on its top block", func(t *testing.T) {
 		ground := chunk.Block{Y: 63, State: "minecraft:stone", Sides: chunk.Up}
 		c := chunk.Chunk{Biomes: plains(), Blocks: []chunk.Block{ground}, Light: []byte{0xFD}}

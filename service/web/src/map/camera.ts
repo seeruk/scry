@@ -6,12 +6,15 @@ import { TILE_WIDTH, type TilePos } from '../tile/mesh';
 export const MIN_ZOOM = 2 ** -MAX_LEVEL;
 export const MAX_ZOOM = 48;
 
-// RELIEF_ZOOM is how far out blocks are drawn. Any further out, there's too much to draw as blocks,
-// so the map's drawn from its reliefs, from straight above.
-export const RELIEF_ZOOM = 2.5;
+// MIN_RELIEF_ZOOM and MAX_RELIEF_ZOOM limit a Camera's `reliefZoom`, and DEFAULT_RELIEF_ZOOM is
+// where it starts
+export const MIN_RELIEF_ZOOM = 1.5;
+export const MAX_RELIEF_ZOOM = 8;
+export const DEFAULT_RELIEF_ZOOM = 2.5;
 
-// From TIP_ZOOM out to RELIEF_ZOOM, the camera tips over until it's looking straight down
-const TIP_ZOOM = RELIEF_ZOOM * 2.4;
+// From this many times a Camera's `reliefZoom` out to it, the camera tips over until it's looking
+// straight down
+const TIP_RANGE = 2.4;
 
 // Sea level, which is the middle of what most maps show
 const GROUND = 63;
@@ -50,10 +53,19 @@ export class Camera {
   // width and height are the screen's, in CSS pixels
   width = 1;
   height = 1;
+  // reliefZoom is how far out blocks are drawn. Any further out, there's too much to draw as
+  // blocks, so the map's drawn from its reliefs, from straight above.
+  reliefZoom = DEFAULT_RELIEF_ZOOM;
 
   // isFlat is whether the map's drawn from its reliefs, as it's too far out for blocks
   isFlat(): boolean {
-    return this.zoom <= RELIEF_ZOOM;
+    return this.zoom <= this.reliefZoom;
+  }
+
+  // isTipping is whether the camera's tipped over by how far it's zoomed out, and still drawing
+  // blocks
+  isTipping(): boolean {
+    return this.zoom < this.reliefZoom * TIP_RANGE && !this.isFlat();
   }
 
   // reliefLevel is the level of reliefs to draw, with pixels about as wide as a CSS pixel or wider
@@ -225,12 +237,17 @@ export class Camera {
     };
   }
 
-  // Finds how far down the camera looks, which is its pitch until it's zoomed out past TIP_ZOOM.
-  // It's measured by how many times it's been zoomed out, so it's even under the visitor's fingers.
+  // tipped is how far the camera's tipped over towards looking straight down, from 0 before it
+  // starts to 1 where the map's drawn from its reliefs. It's measured by how many times it's been
+  // zoomed out, so it's even under the visitor's fingers.
+  tipped(): number {
+    const tipped = clamp(Math.log(this.reliefZoom * TIP_RANGE / this.zoom) / Math.log(TIP_RANGE), 0, 1);
+    return tipped * tipped * (3 - 2 * tipped);
+  }
+
+  // Finds how far down the camera looks, which is its pitch until it's tipping over
   private tippedPitch(): number {
-    const tipped = clamp(Math.log(TIP_ZOOM / this.zoom) / Math.log(TIP_ZOOM / RELIEF_ZOOM), 0, 1);
-    const eased = tipped * tipped * (3 - 2 * tipped);
-    return this.pitch + (Math.PI / 2 - this.pitch) * eased;
+    return this.pitch + (Math.PI / 2 - this.pitch) * this.tipped();
   }
 }
 

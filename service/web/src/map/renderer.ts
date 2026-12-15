@@ -4,6 +4,7 @@ import { type Relief, RELIEF_WIDTH, type ReliefPos } from '../relief/relief';
 import { FACE_WORDS, type Mesh, type TilePos } from '../tile/mesh';
 import type { Camera } from './camera';
 import type { Colour, Light } from './lighting';
+import type { Settings } from './settings';
 import {
   FRAGMENT_SHADER, RELIEF_FRAGMENT_SHADER, RELIEF_VERTEX_SHADER, SHAPES_WIDTH, VERTEX_SHADER,
 } from './shaders';
@@ -46,19 +47,24 @@ export interface ReliefPart {
 export class Renderer {
   private readonly gl: WebGL2RenderingContext;
   private readonly blocks: WebGLProgram;
-  private readonly uniforms: Record<'matrix' | 'offset' | 'translucent', WebGLUniformLocation | null>;
+  private readonly uniforms:
+    Record<'matrix' | 'offset' | 'tipped' | 'translucent' | 'smoothEdges', WebGLUniformLocation | null>;
   private readonly reliefs: WebGLProgram;
   private readonly reliefUniforms: Record<'matrix' | 'offset' | 'width' | 'pixels' | 'pixelWidth', WebGLUniformLocation | null>;
   private background: Colour = [0, 0, 0];
-  private light: Light = { daylight: [1, 1, 1], blockLight: [1, 1, 1] };
+  private light: Light = { daylight: [1, 1, 1], blockLight: [1, 1, 1], sky: 0 };
+  private resolution: Settings['resolution'];
+  private smoothEdges: boolean;
+  // size is the canvas's size on the page, in CSS pixels
+  private size = { width: 1, height: 1 };
 
-  // Throws if the browser can't use WebGL 2
-  constructor(private readonly canvas: HTMLCanvasElement) {
+  // Throws if the browser can't use WebGL 2. Anti-aliasing can't be changed once it's made.
+  constructor(
+    private readonly canvas: HTMLCanvasElement,
+    { antialiasing, resolution, smoothEdges }: Pick<Settings, 'antialiasing' | 'resolution' | 'smoothEdges'>,
+  ) {
     const gl = canvas.getContext('webgl2', {
-      alpha: false,
-      // Screens with more pixels don't need it, and it's slower
-      antialias: devicePixelRatio < MAX_PIXEL_RATIO,
-      powerPreference: 'high-performance',
+      alpha: false, antialias: antialiasing, powerPreference: 'high-performance',
     });
     if (!gl) throw new Error('this browser, or its graphics chip, can\'t use WebGL 2');
     this.gl = gl;
@@ -81,25 +87,43 @@ export class Renderer {
     this.uniforms = {
       matrix: gl.getUniformLocation(this.blocks, 'matrix'),
       offset: gl.getUniformLocation(this.blocks, 'offset'),
+      tipped: gl.getUniformLocation(this.blocks, 'tipped'),
       translucent: gl.getUniformLocation(this.blocks, 'translucent'),
+      smoothEdges: gl.getUniformLocation(this.blocks, 'smoothEdges'),
     };
     gl.uniform1i(gl.getUniformLocation(this.blocks, 'shapes'), 0);
     gl.uniform1i(gl.getUniformLocation(this.blocks, 'atlas'), 1);
 
     gl.vertexAttribDivisor(0, 1);
+    gl.vertexAttribDivisor(1, 1);
     gl.enable(gl.CULL_FACE);
     // Some of a model's faces are in the same place, where the later one goes on top
     gl.depthFunc(gl.LEQUAL);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     this.useLight();
+    this.resolution = resolution;
+    this.smoothEdges = smoothEdges && antialiasing;
   }
 
   // resize matches the canvas's pixels to its size on the page, in CSS pixels
   resize(width: number, height: number) {
-    const ratio = Math.min(MAX_PIXEL_RATIO, devicePixelRatio);
+    this.size = { width, height };
+    const ratio = Math.min(MAX_PIXEL_RATIO, devicePixelRatio) * (this.resolution === 'half' ? 0.5 : 1);
     this.canvas.width = Math.round(width * ratio);
     this.canvas.height = Math.round(height * ratio);
     this.gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+  }
+
+  // setResolution draws at another resolution, from the next frame
+  setResolution(resolution: Settings['resolution']) {
+    this.resolution = resolution;
+    this.resize(this.size.width, this.size.height);
+  }
+
+  // setSmoothEdges sets whether the edges of see-through parts of textures are blended, which they
+  // only can be with anti-aliasing
+  setSmoothEdges(smoothEdges: boolean) {
+    this.smoothEdges = smoothEdges && this.gl.getContextAttributes()?.antialias === true;
   }
 
   // setLooks gives the graphics chip everything that tiles are drawn with
@@ -188,6 +212,7 @@ export class Renderer {
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
     gl.disableVertexAttribArray(0);
+    gl.disableVertexAttribArray(1);
     gl.uniformMatrix4fv(this.reliefUniforms.matrix, false, camera.matrix([]));
 
     for (const { relief: { pos, colours, heights, light }, part } of parts) {
@@ -217,13 +242,18 @@ export class Renderer {
     gl.useProgram(this.blocks);
     gl.enable(gl.DEPTH_TEST);
     gl.enableVertexAttribArray(0);
+    gl.enableVertexAttribArray(1);
     gl.depthMask(true);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.uniformMatrix4fv(this.uniforms.matrix, false, camera.matrix(tiles));
+    gl.uniform1f(this.uniforms.tipped, camera.tipped());
 
     gl.disable(gl.BLEND);
     gl.uniform1i(this.uniforms.translucent, 0);
+    gl.uniform1i(this.uniforms.smoothEdges, this.smoothEdges ? 1 : 0);
+    if (this.smoothEdges) gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
     for (const tile of tiles) this.drawFaces(camera, tile, tile.solid);
+    gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
 
     // These are drawn over what's behind them, without hiding each other
     gl.enable(gl.BLEND);
@@ -234,12 +264,15 @@ export class Renderer {
 
   // Gives both programs the light, and lights the background with daylight
   private useLight() {
-    const { gl, light: { daylight, blockLight } } = this;
+    const { gl, light: { daylight, blockLight, sky } } = this;
     for (const program of [this.blocks, this.reliefs]) {
       gl.useProgram(program);
       gl.uniform3f(gl.getUniformLocation(program, 'daylight'), ...daylight);
       gl.uniform3f(gl.getUniformLocation(program, 'blockLight'), ...blockLight);
     }
+    // Reliefs are all under the sky, so only blocks need it
+    gl.useProgram(this.blocks);
+    gl.uniform1f(gl.getUniformLocation(this.blocks, 'sky'), sky);
     const [red, green, blue] = this.background;
     gl.clearColor(red * daylight[0], green * daylight[1], blue * daylight[2], 1);
   }
@@ -269,7 +302,9 @@ export class Renderer {
     const { gl } = this;
     gl.uniform3f(this.uniforms.offset, ...camera.offset(tile.pos));
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-    gl.vertexAttribIPointer(0, FACE_WORDS, gl.UNSIGNED_INT, 0, 0);
+    // The first 4 words, then the light at its corners
+    gl.vertexAttribIPointer(0, 4, gl.UNSIGNED_INT, FACE_WORDS * 4, 0);
+    gl.vertexAttribIPointer(1, 1, gl.UNSIGNED_INT, FACE_WORDS * 4, 16);
     gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, count);
   }
 }

@@ -3,8 +3,9 @@
 // The newest version. Tiles that haven't changed since an older one are still in that.
 const VERSION = 2;
 
-// UP is the bit for a block's top in its visible sides. They're in the order of SIDES, then there's
-// one for the inside.
+// DOWN and UP are the bits for a block's bottom and top in its visible sides. They're in the order
+// of SIDES, then there's one for the inside.
+export const DOWN = 1 << 0;
 export const UP = 1 << 1;
 
 // In the format, this bit of a block's sides says that it has some that show water
@@ -47,14 +48,25 @@ export interface Chunk {
   fluidCorners: Uint32Array;
 }
 
+// FACED is the bit of a space in a ChunkLight that says a visible side faces it, so it's open
+export const FACED = 1 << 8;
+
 // ChunkLight is the light in the spaces around a chunk's visible blocks. Daylight is in the higher
-// 4 bits, and light from other blocks in the lower 4.
+// 4 bits of each, light from other blocks in the lower 4, and FACED is set on those that a visible
+// side faces.
 export class ChunkLight {
-  constructor(private readonly spaces: Uint8Array, private readonly lowestLayer: number) {}
+  constructor(private readonly spaces: Uint16Array, private readonly lowestLayer: number) {}
 
   // faced gives the light in the space that a block's visible side faces. 6 is its own.
   faced(position: number, side: number): number {
-    return this.spaces[spaceAt(position, this.lowestLayer) + steps[side]!]!;
+    return this.spaces[spaceAt(position, this.lowestLayer) + steps[side]!]! & 0xff;
+  }
+
+  // near gives the light in a space up to one away from a block's own each way, or undefined if no
+  // visible side faces it
+  near(position: number, x: number, y: number, z: number): number | undefined {
+    const space = this.spaces[spaceAt(position, this.lowestLayer) + (y * SPACES_WIDTH + z) * SPACES_WIDTH + x]!;
+    return space & FACED ? space & 0xff : undefined;
   }
 }
 
@@ -110,19 +122,19 @@ function readFluidCorners(reader: Reader, count: number): Uint32Array {
 // Each space that's faced is in the message once, in order, so they're all marked first to find
 // which they are
 function readLight(reader: Reader, positions: Uint32Array, sides: Uint8Array): ChunkLight {
-  if (positions.length === 0) return new ChunkLight(new Uint8Array(), 0);
+  if (positions.length === 0) return new ChunkLight(new Uint16Array(), 0);
 
   const lowestLayer = layerOf(positions[0]!);
   const layers = layerOf(positions.at(-1)!) - lowestLayer + 1;
-  const spaces = new Uint8Array((layers + 2) * SPACES_WIDTH ** 2);
+  const spaces = new Uint16Array((layers + 2) * SPACES_WIDTH ** 2);
   for (let i = 0; i < positions.length; i++) {
     const space = spaceAt(positions[i]!, lowestLayer);
     for (let side = 0; side < steps.length; side++) {
-      if (sides[i]! >> side & 1) spaces[space + steps[side]!] = 1;
+      if (sides[i]! >> side & 1) spaces[space + steps[side]!] = FACED;
     }
   }
   for (let space = 0; space < spaces.length; space++) {
-    if (spaces[space]) spaces[space] = reader.byte();
+    if (spaces[space]) spaces[space] = FACED | reader.byte();
   }
   return new ChunkLight(spaces, lowestLayer);
 }

@@ -1,5 +1,5 @@
 import { ASSET_PACK_FORMAT, type Blocks, type PackInfo } from './asset-pack';
-import { drawAtlas, layOutAtlas } from './atlas';
+import { drawAtlas, layOutAtlas, MISSING_TEXTURE } from './atlas';
 import { biomeColours, type BiomeColours, type Biomes, BIOMES_FORMAT, readColormaps, UNKNOWN_BIOME } from './biomes';
 import { BlockLooks } from './block-looks';
 import { FaceList } from './faces';
@@ -34,7 +34,8 @@ export async function fetchLooks(): Promise<{ looks: Looks; drawn: DrawnLooks } 
   if (info.format !== ASSET_PACK_FORMAT) throw new Error(`the asset pack is in format ${info.format}`);
 
   const blocks = JSON.parse(await (await pack.read('blocks.json')).text()) as Blocks;
-  const atlas = layOutAtlas(blocks.textures);
+  // The missing texture's after the asset pack's, as block looks expect
+  const atlas = layOutAtlas([...blocks.textures, MISSING_TEXTURE]);
   const faces = new FaceList(atlas.cells);
   const blockLooks = new BlockLooks(blocks, faces);
   const [pixels, colormaps] = await Promise.all([drawAtlas(atlas, blocks.textures, pack), readColormaps(pack)]);

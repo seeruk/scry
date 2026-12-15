@@ -6,8 +6,10 @@ import { type ClockTime, Clocks } from './clocks';
 import { listenForGestures } from './gestures';
 import { type Light, lightAt, mixLight, pinnedTicks } from './lighting';
 import { backgroundOf, type MapDetails } from './maps';
+import { FrameCounter, leastFrameTime, measureScreenFrame, ReliefZoomFinder, STILL } from './pace';
 import { Reliefs } from './reliefs';
 import { Renderer } from './renderer';
+import { keepFoundReliefZoom, keepSettings, readFoundReliefZoom, readSettings, type Settings } from './settings';
 import { Tiles } from './tiles';
 
 const ANGLES: Record<View, Angle> = {
@@ -40,6 +42,13 @@ const MOST_TICKS_OUT = 100;
 // How often to draw the map again as its day goes by, in milliseconds
 const DAY_REDRAW_DELAY = 1000;
 
+// How much earlier than the frame rate a frame can come, in milliseconds
+const EARLY_FRAME = 4;
+
+// SHOW_MISSING is whether blocks that the asset pack doesn't have are drawn, which is only for
+// debugging, from `?debug=missing` in the page's address
+const SHOW_MISSING = new URLSearchParams(location.search).get('debug') === 'missing';
+
 // MapState is what the controls around a map need to know about it. It's replaced when it changes.
 export interface MapState {
   // maps is the maps that can be shown, which is undefined until the list's loaded
@@ -50,6 +59,11 @@ export interface MapState {
   time: Time;
   canZoomIn: boolean;
   canZoomOut: boolean;
+  settings: Settings;
+  // reliefZoom is how far out blocks are drawn, which is found for the device if it's set to `auto`
+  reliefZoom: number;
+  // screenFrameRate is how many frames a second the screen shows, once it's been measured
+  screenFrameRate: number | undefined;
   // stage is `waiting` while the service doesn't have what maps are drawn with yet
   stage: 'loading' | 'waiting' | 'ready';
   // problem is why something couldn't be loaded, if it's still missing
@@ -66,10 +80,7 @@ interface Shown {
 // WorldMap draws a map on a canvas, and moves it as the visitor does. It starts at the place in the
 // page's address, and keeps the address up to date.
 export class WorldMap {
-  state: MapState = {
-    maps: undefined, map: undefined, view: 'isometric', time: 'live', canZoomIn: true, canZoomOut: true,
-    stage: 'loading', problem: undefined,
-  };
+  state: MapState;
 
   private readonly camera = new Camera();
   private readonly renderer: Renderer;
@@ -81,6 +92,12 @@ export class WorldMap {
   private readonly listeners = new Set<() => void>();
   private swing: { from: Angle; to: Angle; start: number } | undefined;
   private readonly clocks = new Clocks();
+  private readonly reliefZoomFinder = new ReliefZoomFinder(readFoundReliefZoom());
+  private readonly frames = new FrameCounter();
+  // lastDrawn is when the map was last drawn, and lastMoved when the camera was last moved, in
+  // milliseconds
+  private lastDrawn = -Infinity;
+  private lastMoved = -Infinity;
   private drawnLight: Light | undefined;
   private fade: { from: Light; start: number; time: number } | undefined;
   private frame: number | undefined;
@@ -89,7 +106,19 @@ export class WorldMap {
 
   // Throws if the browser can't draw maps
   constructor(canvas: HTMLCanvasElement) {
-    this.renderer = new Renderer(canvas);
+    const settings = readSettings();
+    this.state = {
+      maps: undefined, map: undefined, view: 'isometric', time: 'live', canZoomIn: true, canZoomOut: true,
+      settings, reliefZoom: this.reliefZoomFor(settings), screenFrameRate: undefined, stage: 'loading',
+      problem: undefined,
+    };
+    this.camera.reliefZoom = this.state.reliefZoom;
+    void measureScreenFrame().then(time => {
+      if (time === undefined) return;
+      this.reliefZoomFinder.screenFrame = time;
+      this.changeState({ screenFrameRate: Math.round(1000 / time) });
+    });
+    this.renderer = new Renderer(canvas, settings);
     this.worker.onmessage = ({ data }: MessageEvent<Reply>) => this.receive(data);
     this.ask({ kind: 'maps' });
     this.ask({ kind: 'looks' });
@@ -112,6 +141,12 @@ export class WorldMap {
     return () => this.listeners.delete(listener);
   };
 
+  // framesPerSecond gives how many frames were drawn in the last second. The map's only drawn while
+  // something on it changes, so it's 0 while it's still.
+  framesPerSecond(): number {
+    return this.frames.perSecond(performance.now());
+  }
+
   pan(right: number, down: number) {
     this.camera.pan(right, down);
     this.updateAfterMove();
@@ -131,6 +166,7 @@ export class WorldMap {
     this.swing = undefined;
     this.camera.pitch = ANGLES.isometric.pitch;
     this.camera.yaw += radians;
+    this.lastMoved = performance.now();
     this.redraw();
   }
 
@@ -157,6 +193,23 @@ export class WorldMap {
     if (view === this.state.view) return;
     this.changeState({ view });
     this.swingTo(ANGLES[view]);
+    this.updateAfterMove();
+  }
+
+  // setSettings changes how the map's drawn, and keeps the settings in the browser. Anti-aliasing
+  // can only be changed by loading the page again.
+  setSettings(changes: Partial<Settings>) {
+    const was = this.state.settings, settings = { ...was, ...changes };
+    keepSettings(settings);
+    if (settings.antialiasing !== was.antialiasing) {
+      location.reload();
+      return;
+    }
+    this.changeState({ settings });
+    this.renderer.setResolution(settings.resolution);
+    this.renderer.setSmoothEdges(settings.smoothEdges);
+    this.useReliefZoom(this.reliefZoomFor(settings));
+    if (settings.smoothLighting !== was.smoothLighting) this.rebuildTiles();
     this.updateAfterMove();
   }
 
@@ -197,7 +250,7 @@ export class WorldMap {
     this.shown?.reliefs.removeAll();
     this.shown = {
       map,
-      tiles: new Tiles(this.renderer, pos => this.ask({ kind: 'tile', map: map.id, pos })),
+      tiles: this.tilesOf(map),
       reliefs: new Reliefs(this.renderer, pos => this.ask({ kind: 'relief', map: map.id, pos })),
     };
     this.renderer.setBackground(backgroundOf(map.dimension));
@@ -206,6 +259,28 @@ export class WorldMap {
     this.fade = undefined;
     this.changeState({ map: map.id });
     this.redraw();
+  }
+
+  private tilesOf(map: MapDetails): Tiles {
+    const options = { smoothLighting: this.state.settings.smoothLighting, showMissing: SHOW_MISSING };
+    return new Tiles(this.renderer, pos => this.ask({ kind: 'tile', map: map.id, pos, options }));
+  }
+
+  // Builds the shown map's tiles again, with the settings as they are now
+  private rebuildTiles() {
+    if (!this.shown) return;
+    this.shown.tiles.removeAll();
+    this.shown.tiles = this.tilesOf(this.shown.map);
+  }
+
+  // The relief zoom that the settings say, or that's been found for the device
+  private reliefZoomFor(settings: Settings): number {
+    return settings.reliefZoom === 'auto' ? this.reliefZoomFinder.zoom : settings.reliefZoom;
+  }
+
+  private useReliefZoom(zoom: number) {
+    this.camera.reliefZoom = zoom;
+    this.changeState({ reliefZoom: zoom });
   }
 
   private swingTo(to: Angle) {
@@ -217,6 +292,7 @@ export class WorldMap {
   }
 
   private updateAfterMove() {
+    this.lastMoved = performance.now();
     this.changeState({ canZoomIn: this.camera.zoom < MAX_ZOOM, canZoomOut: this.camera.zoom > MIN_ZOOM });
     clearTimeout(this.addressTimer);
     this.addressTimer = setTimeout(() => {
@@ -338,14 +414,20 @@ export class WorldMap {
     setTimeout(() => this.ask({ kind: 'looks' }), RETRY_DELAY);
   }
 
+  // Draws the map on the next frame, but no more often than the frame rate that's set
   private redraw() {
     this.frame ??= requestAnimationFrame(now => {
       this.frame = undefined;
-      this.draw(now);
+      // Frames don't come exactly on time, so they're let through a little early
+      if (now - this.lastDrawn < leastFrameTime(this.state.settings.frameRate) - EARLY_FRAME) this.redraw();
+      else this.draw(now);
     });
   }
 
   private draw(now: number) {
+    const sinceLast = now - this.lastDrawn;
+    this.lastDrawn = now;
+    this.frames.recordFrame(now);
     this.continueSwing(now);
     this.continueFade(now);
     this.drawnLight = this.lightToDraw(now);
@@ -354,6 +436,20 @@ export class WorldMap {
     if (!this.shown) this.renderer.clear();
     else if (this.camera.isFlat()) this.drawReliefs(this.shown.reliefs);
     else this.drawTiles(this.shown.tiles);
+    if (this.camera.isTipping()) this.findReliefZoom(now, sinceLast);
+  }
+
+  // Moves the relief zoom to suit the device, if it's set to `auto`, by how late frames of blocks
+  // are while the camera's tipping over. The map's drawn on every frame until it's still, so the
+  // time between frames is how long the device takes to draw one, not how often it was moved.
+  private findReliefZoom(now: number, sinceLast: number) {
+    const { settings } = this.state;
+    if (settings.reliefZoom !== 'auto') return;
+    if (now - this.lastMoved < STILL) this.redraw();
+    if (!this.reliefZoomFinder.recordFrame(sinceLast, settings.frameRate)) return;
+    keepFoundReliefZoom(this.reliefZoomFinder.zoom);
+    this.useReliefZoom(this.reliefZoomFinder.zoom);
+    this.redraw();
   }
 
   private drawTiles(tiles: Tiles) {

@@ -1,11 +1,15 @@
 import { LAYER_SIZE } from '../looks/atlas';
 import { FACE_TEXELS, FLUID_INSET } from '../looks/faces';
 import { RELIEF_WIDTH } from '../relief/relief';
-import { LOWEST_Y } from '../tile/mesh';
+import { CONTRAST, DARKEST, LIGHTEST, SUN } from '../tile/hillshade';
+import { HILLSHADE_STEP, LEVEL_HILLSHADE, LOWEST_Y } from '../tile/mesh';
 
 // SHAPES_WIDTH is how wide the texture of the faces' shapes is. It fits a whole number of faces in
 // each row, and every device has textures of at least 2048.
 export const SHAPES_WIDTH = Math.floor(2048 / FACE_TEXELS) * FACE_TEXELS;
+
+// BLOCKED_SHADE is how much darker a corner gets for each block that's in the way of its light
+const BLOCKED_SHADE = 0.15;
 
 // LIGHT_UNIFORMS is how a map's lit at the moment, and how bright that makes what's drawn
 const LIGHT_UNIFORMS = `
@@ -17,6 +21,12 @@ uniform vec3 blockLight;
 vec3 brightness(float fromBlocks, float fromSky) {
   vec3 light = max(fromBlocks / 15.0 * blockLight, fromSky / 15.0 * daylight);
   return 0.12 + 0.88 * pow(light, vec3(1.4));
+}
+
+// How much a hillshade lightens or darkens something with light from blocks on it, from 0 to 15.
+// It's less the more light there is, so what glows, and what it lights, isn't shaded by the sun.
+float hillshaded(float hillshade, float fromBlocks) {
+  return mix(hillshade, 1.0, fromBlocks / 15.0);
 }`;
 
 // VERTEX_SHADER places a face of a Mesh, which is drawn as 2 triangles
@@ -26,15 +36,22 @@ precision highp int;
 precision highp sampler2D;
 
 layout(location = 0) in uvec4 face;
+layout(location = 1) in uint light;
 
 uniform sampler2D shapes;
 uniform mat4 matrix;
+// tipped is how far the camera's tipped over towards looking straight down, from 0 to 1. As it
+// goes up, faces are hillshaded more and their corners darkened less, until they're shaded as
+// reliefs are.
+uniform float tipped;
+// sky is how much daylight comes from a sky, from 0 to 1, so it's less under what's above
+uniform float sky;
 uniform vec3 offset;
 ${LIGHT_UNIFORMS}
 
 out vec2 uv;
 flat out vec4 cell;
-flat out vec3 colour;
+out vec3 colour;
 flat out float depth;
 
 const int corners[6] = int[6](0, 1, 2, 0, 2, 3);
@@ -61,26 +78,37 @@ void main() {
     if (isSide) uv.y = cell.y + (0.5 - height / 2.0) * cell.z;
   }
 
-  vec3 block = vec3(face.x & 127u, float(face.x >> 14) + ${LOWEST_Y}.0, face.x >> 7 & 127u);
+  vec3 block = vec3(face.x & 127u, float(face.x >> 14 & 4095u) + ${LOWEST_Y}.0, face.x >> 7 & 127u);
   gl_Position = matrix * vec4(block + position.xyz + offset, 1.0);
   depth = float(face.z >> 24);
 
   vec3 tint = vec3(face.z >> 16 & 255u, face.z >> 8 & 255u, face.z & 255u) / 255.0;
-  colour = tint * brightness(float(face.y >> 20 & 15u), float(face.y >> 24 & 15u));
+  uint cornerLight = light >> (uint(corner) * 8u) & 255u;
+  float blocked = float(face.y >> (20u + uint(corner) * 2u) & 3u);
+  float hillshade = 1.0 + (float(face.x >> 26) - ${glslFloat(LEVEL_HILLSHADE)}) * ${glslFloat(HILLSHADE_STEP)};
+  float fromBlocks = float(cornerLight & 15u), fromSky = mix(15.0, float(cornerLight >> 4), sky);
+  float shade = (1.0 - blocked * ${glslFloat(BLOCKED_SHADE)} * (1.0 - tipped))
+    * hillshaded(mix(1.0, hillshade, tipped), fromBlocks);
+  colour = tint * brightness(fromBlocks, fromSky) * shade;
 }`;
 
 // FRAGMENT_SHADER colours a face from the atlas, and fades whatever's deep in water. Both the atlas
-// and what it gives have their colours multiplied by their alpha.
+// and what it gives have their colours multiplied by their alpha. As the camera tips over, textures
+// fade into their average colour, which is what reliefs have.
 export const FRAGMENT_SHADER = `#version 300 es
 precision highp float;
 precision highp sampler2DArray;
 
 uniform sampler2DArray atlas;
+// tipped is how far the camera's tipped over towards looking straight down, from 0 to 1
+uniform float tipped;
 uniform bool translucent;
+// smoothEdges blends the edges of textures' see-through parts by how much of each pixel they cover
+uniform bool smoothEdges;
 
 in vec2 uv;
 flat in vec4 cell;
-flat in vec3 colour;
+in vec3 colour;
 flat in float depth;
 
 out vec4 result;
@@ -92,12 +120,20 @@ void main() {
   // At its very edge, it'd otherwise be the next texture's pixel
   vec2 at = clamp(uv, cell.xy + halfPixel, cell.xy + cell.z - halfPixel);
   vec4 texel = texture(atlas, vec3(at, cell.w));
+  // Each texture fills a cell whose size is a power of 2, so its average is the one pixel the cell
+  // shrinks to in the atlas's mipmaps
+  vec4 average = textureLod(atlas, vec3(cell.xy + cell.z / 2.0, cell.w), log2(cell.z * ${LAYER_SIZE}.0));
   if (translucent) {
-    result = vec4(texel.rgb * colour, texel.a);
+    result = mix(texel, average, tipped) * vec4(colour, 1.0);
     return;
   }
-  if (texel.a < 0.4) discard;
-  result = vec4(mix(texel.rgb / texel.a * colour, deepWater, 1.0 - exp(-depth / 11.0)), 1.0);
+  float alpha = texel.a < 0.4 ? 0.0 : 1.0;
+  // The edge is sharpened to a pixel wide, however small the texture's drawn
+  if (smoothEdges) alpha = clamp((texel.a - 0.4) / max(fwidth(texel.a), 0.0001) + 0.5, 0.0, 1.0);
+  // Pixels with nothing in them can't be coloured, as their colour's divided by their alpha
+  if (alpha <= 0.0 || texel.a <= 0.0) discard;
+  vec3 rgb = mix(texel.rgb / texel.a, average.rgb / max(average.a, 0.0001), tipped) * colour;
+  result = vec4(mix(rgb, deepWater, 1.0 - exp(-depth / 11.0)), alpha);
 }`;
 
 // RELIEF_VERTEX_SHADER places a part of a relief, which is drawn flat as 2 triangles
@@ -120,8 +156,7 @@ void main() {
   gl_Position = matrix * vec4(offset + vec3(corner.x, 0.0, corner.y) * width, 1.0);
 }`;
 
-// RELIEF_FRAGMENT_SHADER colours a relief's pixel, and shades it by how its heights slope, as if
-// lit from the north-west
+// RELIEF_FRAGMENT_SHADER colours a relief's pixel, and hillshades it by how its heights slope
 export const RELIEF_FRAGMENT_SHADER = `#version 300 es
 precision highp float;
 precision highp int;
@@ -138,9 +173,7 @@ in vec2 at;
 
 out vec4 result;
 
-const vec3 sun = normalize(vec3(-1.0, 2.0, -1.0));
-// How much lighter or darker slopes are than if the sun's light was all there was
-const float contrast = 0.6;
+const vec3 sun = vec3(${SUN.map(glslFloat).join(', ')});
 
 // The height of a pixel next to this one, or this one's own if there's nothing there
 float heightNear(ivec2 pixel, float own) {
@@ -165,6 +198,11 @@ void main() {
   float lit = dot(normal, sun) / sun.y;
   // A relief's pixels are all under the sky, so they're in full daylight, whatever its strength
   float blockLight = texelFetch(light, pixel, 0).r * 255.0;
-  vec3 shaded = colour.rgb * clamp(1.0 + (lit - 1.0) * contrast, 0.6, 1.25);
-  result = vec4(shaded * brightness(blockLight, 15.0), 1.0);
+  float hillshade = clamp(1.0 + (lit - 1.0) * ${glslFloat(CONTRAST)}, ${glslFloat(DARKEST)}, ${glslFloat(LIGHTEST)});
+  result = vec4(colour.rgb * brightness(blockLight, 15.0) * hillshaded(hillshade, blockLight), 1.0);
 }`;
+
+// glslFloat writes a number so that GLSL reads it as a float, even if it's whole
+function glslFloat(value: number): string {
+  return Number.isInteger(value) ? `${value}.0` : String(value);
+}

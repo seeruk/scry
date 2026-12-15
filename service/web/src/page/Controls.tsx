@@ -1,8 +1,12 @@
-import { useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { Time, View } from '../map/address';
 import type { MapState, WorldMap } from '../map/map';
+import { SettingsPanel } from './SettingsPanel';
 
 const ZOOM_STEP = 1.5;
+
+// FRAME_RATE_DELAY is how often the frame rate's shown again, in milliseconds
+const FRAME_RATE_DELAY = 500;
 
 const views: { view: View; name: string }[] = [
   { view: 'isometric', name: 'Isometric' },
@@ -19,8 +23,11 @@ const times: { time: Time; name: string }[] = [
 export function Controls({ map }: { map: WorldMap }) {
   const state = useSyncExternalStore(map.subscribe, () => map.state);
   const hasDay = state.maps?.find(({ id }) => id === state.map)?.lighting?.day !== undefined;
+  const [showSettings, setShowSettings] = useState(false);
   return <>
     <Message state={state} />
+    {state.settings.showFrameRate && <FrameRate map={map} />}
+    {showSettings && <SettingsPanel map={map} state={state} />}
     <div className="controls">
       {state.maps && state.maps.length > 1 && <div className="group" role="group" aria-label="Map">
         {state.maps.map(({ id, name }) =>
@@ -43,6 +50,11 @@ export function Controls({ map }: { map: WorldMap }) {
           onClick={() => map.zoomBy(1 / ZOOM_STEP)}>−</button>
         <button aria-label="Zoom in" disabled={!state.canZoomIn} onClick={() => map.zoomBy(ZOOM_STEP)}>+</button>
       </div>
+      <div className="group">
+        <button aria-label="Settings" aria-expanded={showSettings} onClick={() => setShowSettings(!showSettings)}>
+          ⚙
+        </button>
+      </div>
     </div>
   </>;
 }
@@ -59,4 +71,14 @@ function messageFor(stage: MapState['stage'], problem: string | undefined): stri
     case 'waiting': return "This map isn't ready yet. It'll be here once the Minecraft server has sent everything.";
     case 'ready': return undefined;
   }
+}
+
+// FrameRate shows how many frames the map drew in the last second
+function FrameRate({ map }: { map: WorldMap }) {
+  const [framesPerSecond, setFramesPerSecond] = useState(() => map.framesPerSecond());
+  useEffect(() => {
+    const timer = setInterval(() => setFramesPerSecond(map.framesPerSecond()), FRAME_RATE_DELAY);
+    return () => clearInterval(timer);
+  }, [map]);
+  return <div className="frame-rate" aria-hidden="true">{framesPerSecond} fps</div>;
 }

@@ -12,6 +12,28 @@ export const INSIDE = 6;
 // The game shades each side by a fixed amount, wherever the sun is
 const shades: Record<Side, number> = { down: 0.5, up: 1, north: 0.8, south: 0.8, west: 0.6, east: 0.6 };
 
+// SIDE_STEPS is the way that each side faces, as X, Y, and Z, in the order of SIDES
+export const SIDE_STEPS: readonly (readonly [number, number, number])[] = [
+  [0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0],
+];
+
+// How close a face or corner has to be to a side of its block to be taken as on it. Fluids' faces
+// are a little inside.
+const ON_SIDE = 0.01;
+
+// Smoothing is what's needed to blend light across a face that faces the same way as one of its
+// block's sides, and darken its corners
+export interface Smoothing {
+  // side is the index in SIDES of the side it faces the same way as
+  side: number;
+  // onSide is whether it's on that side, so the space in front of it is the next block's, rather
+  // than its own
+  onSide: boolean;
+  // corners has the way from the space in front to the spaces that meet at each corner, as X, Y,
+  // and Z, each -1, 0, or 1. It's 0 for the way it faces, and for corners that aren't at an edge.
+  corners: [number, number, number][];
+}
+
 // FaceLook is what's needed of a face to pick and colour it, where the rest is in the shapes
 export interface FaceLook {
   // cull is the index in SIDES of the side that has to be visible for it to be, or INSIDE
@@ -19,6 +41,17 @@ export interface FaceLook {
   // tint is an index in the look's tints, or undefined if it isn't tinted
   tint: number | undefined;
   shade: number;
+  // upward is how much it faces up, from 0 for one that's upright or faces down, to 1 for one that
+  // faces straight up
+  upward: number;
+  // fromAbove is how much of its block's square it covers when it's seen from above, which is 0 if
+  // it faces sideways or down
+  fromAbove: number;
+  // top is how high its highest corner is, in blocks
+  top: number;
+  // smoothing is undefined for faces that don't face the same way as a side, e.g. a plant's, and
+  // for those without ambient occlusion, which are lit evenly as they are in the game
+  smoothing: Smoothing | undefined;
   // light is the least that it's lit by, from 0 to 15
   light: number;
   translucent: boolean;
@@ -45,6 +78,10 @@ export class FaceList {
       cull: face.cull ? SIDES.indexOf(face.cull) : INSIDE,
       tint: face.tint,
       shade: face.shade ? shades[face.shade] : shadeFromAngle(corners),
+      upward: upwardOf(corners),
+      fromAbove: areaFromAbove(corners),
+      top: Math.max(...corners.map(([, y]) => y)),
+      smoothing: face.ambientOcclusion === false ? undefined : smoothingOf(corners),
       light: face.light ?? 0,
       translucent: face.layer === 'translucent',
     }) - 1;
@@ -57,29 +94,103 @@ export class FaceList {
 }
 
 // shadeFromAngle mixes the sides' shades by how much the face points at each
-function shadeFromAngle([a, b, c]: Corner[]): number {
+function shadeFromAngle(corners: Corner[]): number {
+  const [x, y, z, total] = normalOf(corners);
+  if (total === 0) return 1;
+  return (x * x * shades.east + y * y * (y > 0 ? shades.up : shades.down) + z * z * shades.south) / total;
+}
+
+// upwardOf gives how much a face points up, as the share of its normal that points up
+function upwardOf(corners: Corner[]): number {
+  const [, y, , total] = normalOf(corners);
+  return total === 0 || y <= 0 ? 0 : y * y / total;
+}
+
+// areaFromAbove gives how much of a block's square a face covers when it's seen from above, or 0
+// if it faces sideways or down. Half the cross product of a quad's diagonals is its area.
+function areaFromAbove([a, b, c, d]: Corner[]): number {
+  const first = [c![0] - a![0], c![2] - a![2]] as const;
+  const second = [d![0] - b![0], d![2] - b![2]] as const;
+  return Math.max(0, (first[1] * second[0] - first[0] * second[1]) / 2);
+}
+
+// smoothingOf works out how to smooth a face's light, if it faces the same way as a side
+function smoothingOf(corners: Corner[]): Smoothing | undefined {
+  const [x, y, z, total] = normalOf(corners);
+  const side = SIDE_STEPS.findIndex(([stepX, stepY, stepZ]) => {
+    const along = stepX * x + stepY * y + stepZ * z;
+    return along > 0 && along * along > total * 0.999;
+  });
+  if (side < 0) return undefined;
+
+  const step = SIDE_STEPS[side]!;
+  const axis = step.findIndex(value => value !== 0);
+  const across = corners[0]![axis]!;
+  return {
+    side,
+    onSide: step[axis]! > 0 ? across > 1 - ON_SIDE : across < ON_SIDE,
+    corners: corners.map(corner => corner.map((value, i) => {
+      if (i === axis) return 0;
+      if (value < ON_SIDE) return -1;
+      return value > 1 - ON_SIDE ? 1 : 0;
+    }) as [number, number, number]),
+  };
+}
+
+// normalOf gives which way a face points, as X, Y, and Z, then their squares' total. It isn't
+// normalized, so the total is 0 if the face has no area.
+function normalOf([a, b, c]: Corner[]): [number, number, number, number] {
   const along = [b![0] - a![0], b![1] - a![1], b![2] - a![2]] as const;
   const across = [c![0] - a![0], c![1] - a![1], c![2] - a![2]] as const;
   const x = along[1] * across[2] - along[2] * across[1];
   const y = along[2] * across[0] - along[0] * across[2];
   const z = along[0] * across[1] - along[1] * across[0];
-  const total = x * x + y * y + z * z;
-  if (total === 0) return 1;
-  return (x * x * shades.east + y * y * (y > 0 ? shades.up : shades.down) + z * z * shades.south) / total;
+  return [x, y, z, x * x + y * y + z * z];
 }
 
-// FLUID_INSET is how far a fluid's faces are inside its block. As in the game, it's just enough for
-// the faces of a block that's in the fluid to go in front of them.
+// FLUID_INSET is how far each of a fluid's faces is inside its side of its block. As in the game,
+// it's just enough for the faces of a block that's in the fluid to go in front of them.
 export const FLUID_INSET = 0.001;
 
+// The axis that each side faces along
+const AXES: Record<Side, number> = { down: 1, up: 1, north: 2, south: 2, west: 0, east: 0 };
+
 // fluidFaces gives the faces of a block of fluid that fills it, in the order of SIDES. Each corner
-// of its top is moved to its own height when it's drawn, and the tops of its sides with them.
+// of its top is moved to its own height when it's drawn, and the tops of its sides with them. As in
+// the game, they don't have ambient occlusion.
 export function fluidFaces(still: number, flowing: number): Omit<Face, 'layer'>[] {
   // Flowing textures are twice the size, so only a quarter of one goes on each side
   const upright: Uv[] = [[0, 0], [0, 0.5], [0.5, 0.5], [0.5, 0]];
-  const flat: Uv[] = [[0, 0], [0, 1], [1, 1], [1, 0]];
-  const low = FLUID_INSET, high = 1 - FLUID_INSET;
-  const corners: Record<Side, Corner[]> = {
+  const cube = boxCorners(0, 1);
+  return SIDES.map(side => {
+    const isFlat = side === 'up' || side === 'down';
+    // Faces are only moved in from their own side, so they reach the edges of the block, and the
+    // faces of fluid next to it, with no gaps between them
+    const corners = cube[side].map(corner => corner.map((n, axis) =>
+      axis !== AXES[side] ? n : n === 0 ? FLUID_INSET : 1 - FLUID_INSET) as Corner);
+    return {
+      texture: isFlat ? still : flowing,
+      corners,
+      uvs: isFlat ? WHOLE_TEXTURE : upright,
+      shade: side,
+      ambientOcclusion: false,
+    };
+  });
+}
+
+// cubeFaces gives the faces of a cube that fills its block, with the same texture on every side, in
+// the order of SIDES
+export function cubeFaces(texture: number): Face[] {
+  const corners = boxCorners(0, 1);
+  return SIDES.map(side =>
+    ({ texture, corners: corners[side], uvs: WHOLE_TEXTURE, layer: 'solid', cull: side, shade: side }));
+}
+
+const WHOLE_TEXTURE: Uv[] = [[0, 0], [0, 1], [1, 1], [1, 0]];
+
+// Gives the corners of each side of a box from `low` to `high` on every axis, in blocks
+function boxCorners(low: number, high: number): Record<Side, Corner[]> {
+  return {
     down: [[low, low, high], [low, low, low], [high, low, low], [high, low, high]],
     up: [[low, high, low], [low, high, high], [high, high, high], [high, high, low]],
     north: [[high, high, low], [high, low, low], [low, low, low], [low, high, low]],
@@ -87,13 +198,4 @@ export function fluidFaces(still: number, flowing: number): Omit<Face, 'layer'>[
     west: [[low, high, low], [low, low, low], [low, low, high], [low, high, high]],
     east: [[high, high, high], [high, low, high], [high, low, low], [high, high, low]],
   };
-  return SIDES.map(side => {
-    const isFlat = side === 'up' || side === 'down';
-    return {
-      texture: isFlat ? still : flowing,
-      corners: corners[side],
-      uvs: isFlat ? flat : upright,
-      shade: side,
-    };
-  });
 }

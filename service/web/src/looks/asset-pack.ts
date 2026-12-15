@@ -41,6 +41,7 @@ export interface Face {
   shade?: Side;
   tint?: number;
   light?: number;
+  ambientOcclusion?: boolean;
 }
 
 export type Layer = 'solid' | 'cutout' | 'translucent';

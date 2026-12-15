@@ -2,7 +2,7 @@ import { fetchLooks, type DrawnLooks, type Looks } from '../looks/looks';
 import { type ClockTime, fetchClocks } from '../map/clocks';
 import { fetchMaps, type MapDetails } from '../map/maps';
 import { readRelief, type Relief, type ReliefPos } from '../relief/relief';
-import { buildMesh, type Mesh, type TilePos } from './mesh';
+import { buildMesh, type Mesh, type MeshOptions, type TilePos } from './mesh';
 import { readMessage } from './message';
 
 // Request asks the worker for the list of maps, the times on the server's clocks, how everything
@@ -11,7 +11,7 @@ export type Request =
   | { kind: 'maps' }
   | { kind: 'clocks' }
   | { kind: 'looks' }
-  | { kind: 'tile'; map: string; pos: TilePos }
+  | { kind: 'tile'; map: string; pos: TilePos; options: MeshOptions }
   | { kind: 'relief'; map: string; pos: ReliefPos };
 
 // Reply is the worker's answer. The looks are undefined if the service doesn't have them yet, and
@@ -32,7 +32,7 @@ self.onmessage = async ({ data: request }: MessageEvent<Request>) => {
       case 'maps': send({ kind: 'maps', maps: await fetchMaps() }); break;
       case 'clocks': send({ kind: 'clocks', times: await fetchClocks() }); break;
       case 'looks': await sendLooks(); break;
-      case 'tile': await sendTile(request.map, request.pos); break;
+      case 'tile': await sendTile(request.map, request.pos, request.options); break;
       case 'relief': await sendRelief(request.map, request.pos);
     }
   } catch (e) {
@@ -47,13 +47,13 @@ async function sendLooks() {
   send({ kind: 'looks', drawn }, drawn ? [drawn.atlas.buffer, drawn.shapes.buffer] : []);
 }
 
-async function sendTile(map: string, pos: TilePos) {
+async function sendTile(map: string, pos: TilePos, options: MeshOptions) {
   const bytes = await fetchExplored(`/maps/${map}/tiles/${pos.x}/${pos.z}`);
   if (!bytes) {
     send({ kind: 'tile', map, pos, mesh: undefined });
     return;
   }
-  const mesh = buildMesh(readMessage(bytes), pos, looks!);
+  const mesh = buildMesh(readMessage(bytes), pos, looks!, options);
   send({ kind: 'tile', map, pos, mesh }, [mesh.solid.buffer, mesh.translucent.buffer]);
 }
 

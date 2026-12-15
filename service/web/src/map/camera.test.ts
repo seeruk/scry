@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { MAX_LEVEL } from '../relief/relief';
-import { Camera, MAX_ZOOM, MIN_ZOOM, RELIEF_ZOOM } from './camera';
+import { Camera, MAX_ZOOM, MIN_ZOOM } from './camera';
 
 function cameraAt(x: number, z: number, yaw: number, pitch: number): Camera {
   const camera = new Camera();
@@ -113,9 +113,15 @@ test("zoomed out, the camera tips over until it's looking straight down", () => 
   const camera = isometric();
   camera.zoom = 6;
   expect(raised(camera)).toBeCloseTo(-20 * 6 * Math.cos(Math.PI / 6));
-  camera.zoom = RELIEF_ZOOM;
+  expect(camera.tipped()).toBe(0);
+  camera.zoom = camera.reliefZoom;
   expect(camera.isFlat()).toBe(true);
   expect(raised(camera)).toBeCloseTo(0);
+  expect(camera.tipped()).toBe(1);
+  // It tips over sooner if blocks are drawn less far out
+  camera.reliefZoom = 4;
+  camera.zoom = 6;
+  expect(Math.abs(raised(camera))).toBeLessThan(20 * 6 * Math.cos(Math.PI / 6) - 1);
 });
 
 test('reliefs are drawn at the level with pixels about a CSS pixel wide, or wider', () => {

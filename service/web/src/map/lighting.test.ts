@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { type Day, lightAt, pinnedTicks } from './lighting';
+import { type Day, lightAt, mixLight, pinnedTicks } from './lighting';
 
 // A day of 400 ticks, in full daylight for its first half, and at its weakest at night
 const day: Day = {
@@ -9,8 +9,14 @@ const day: Day = {
   colours: ['#ffffff', '#ffffff', '#ffffff', '#0000ff'],
 };
 
+test('only a map with a day has a sky, which fades in and out with the rest of the light between maps', () => {
+  const sky = lightAt({ block_light_colour: '#ffffff', day }, 0), none = lightAt(undefined, 0);
+  expect([sky.sky, none.sky]).toEqual([1, 0]);
+  expect(mixLight(none, sky, 0.25).sky).toBe(0.25);
+});
+
 test("a map with no day is in full daylight, in the game's colour of light from blocks if it isn't listed", () => {
-  expect(lightAt(undefined, 123)).toEqual({ daylight: [1, 1, 1], blockLight: [1, 0xd8 / 255, 0x8c / 255] });
+  expect(lightAt(undefined, 123)).toEqual({ daylight: [1, 1, 1], blockLight: [1, 0xd8 / 255, 0x8c / 255], sky: 0 });
   expect(lightAt({ block_light_colour: '#ff0000' }, 123).blockLight).toEqual([1, 0, 0]);
 });
 

@@ -1,6 +1,6 @@
 import { type Blocks, type Fluid, SIDES } from './asset-pack';
 import { type BiomeTint, parseColour } from './biomes';
-import { type FaceList, fluidFaces } from './faces';
+import { cubeFaces, type FaceList, type FaceLook, fluidFaces } from './faces';
 
 // Tint is a colour as 0xRRGGBB, or the name of one that depends on the biome
 export type Tint = number | BiomeTint;
@@ -12,6 +12,18 @@ export interface BlockLook {
   tints: Tint[];
   // fluid is the fluid that the block is, if it's one
   fluid: FluidLook | undefined;
+  // isMissing is whether the asset pack doesn't have the state, and it isn't a fluid
+  isMissing: boolean;
+  // isFullBlock is whether it has a face on every side that hides what's next to it, as a full
+  // block does. It's taken from its first variant.
+  isFullBlock: boolean;
+  // top is how high its top is, as a relief's height is worked out: FLUID_TOP if it has a fluid or
+  // water, or the top of its faces that face up, if they cover at least half of its square from
+  // above. It's undefined if they don't. Faces are taken from its first variant, with textures that
+  // can be seen through taken as solid.
+  top: number | undefined;
+  // hasWater is whether the block is water, or has water in it, e.g. if it's waterlogged
+  hasWater: boolean;
 }
 
 // BlockVariant is one of the ways that a block can look, as the indexes of its faces
@@ -32,6 +44,9 @@ export interface FluidLook {
 export class BlockLooks {
   // water is what's drawn around a block that's in water
   readonly water: FluidLook;
+  // missing is a cube with the texture after the asset pack's on every side, which can be drawn for
+  // blocks that the asset pack doesn't have
+  readonly missing: BlockVariant;
 
   private readonly known = new Map<string, BlockLook>();
   private readonly firstFluidFaces = new Map<string, number>();
@@ -43,6 +58,7 @@ export class BlockLooks {
       this.firstFluidFaces.set(block, addFluid(fluid, block === 'minecraft:lava' ? 15 : 0, faces));
     }
     this.water = this.fluid('minecraft:water', '')!;
+    this.missing = { faces: cubeFaces(blocks.textures.length).map(face => faces.add(face)), weight: 1 };
   }
 
   // find gives a state's look. If the asset pack doesn't have it, there's nothing to draw.
@@ -58,15 +74,27 @@ export class BlockLooks {
   private read(state: string): BlockLook {
     const [block, properties] = splitState(state);
     const fluid = this.fluid(block, properties);
+    const hasWater = block === 'minecraft:water' || WATER_IN_BLOCKS.has(block)
+      || /\bwaterlogged=true\b/.test(properties);
     const index = this.blocks.blocks[block]?.[properties];
-    if (index === undefined) return { variants: [], totalWeight: 0, tints: [], fluid };
+    const fluidTop = fluid || hasWater ? FLUID_TOP : undefined;
+    if (index === undefined) {
+      return {
+        variants: [], totalWeight: 0, tints: [], fluid, isMissing: !fluid, isFullBlock: false, top: fluidTop, hasWater,
+      };
+    }
 
     const { variants, tints } = this.blocks.looks[index]!;
+    const firstFaces = this.blocks.models[variants[0]?.model ?? -1]?.map(face => this.faces.looks[face]!) ?? [];
     return {
       variants: variants.map(({ model, weight }) => ({ faces: this.blocks.models[model]!, weight })),
       totalWeight: variants.reduce((total, variant) => total + variant.weight, 0),
       tints: tints.map(tint => tint.startsWith('#') ? parseColour(tint) : tint as BiomeTint),
       fluid,
+      isMissing: false,
+      isFullBlock: SIDES.every((_, side) => firstFaces.some(face => face.cull === side)),
+      top: fluidTop ?? topOf(firstFaces),
+      hasWater,
     };
   }
 
@@ -80,6 +108,25 @@ export class BlockLooks {
     };
   }
 }
+
+// FLUID_TOP is how high the top of a fluid that hasn't flowed is, when there's none above it. Any
+// fluid's top counts as this however far it's flowed, so lakes are level, nearly as in the game.
+const FLUID_TOP = 8 / 9;
+
+// RELIEF_COVER is how much of its square a block must cover from above to give a relief its height
+const RELIEF_COVER = 0.5;
+
+// topOf gives the top of a model's faces that face up, if they cover enough of its square
+function topOf(faces: FaceLook[]): number | undefined {
+  const upward = faces.filter(face => face.fromAbove > 0);
+  if (upward.reduce((total, face) => total + face.fromAbove, 0) < RELIEF_COVER) return undefined;
+  return Math.max(...upward.map(face => face.top));
+}
+
+// WATER_IN_BLOCKS are the blocks that always have water in them, without a property that says so
+const WATER_IN_BLOCKS = new Set([
+  'minecraft:kelp', 'minecraft:kelp_plant', 'minecraft:seagrass', 'minecraft:tall_seagrass', 'minecraft:bubble_column',
+]);
 
 // splitState splits a state's name into its block's ID, and its properties
 function splitState(state: string): [block: string, properties: string] {

@@ -26,6 +26,9 @@ export interface Light {
   // daylight is daylight's colour, made darker by how weak it is
   daylight: Colour;
   blockLight: Colour;
+  // sky is how much daylight comes from a sky, from 0 to 1, so it's less under what's above. With
+  // none, everything's in full daylight, so nothing casts a shadow, as in the game.
+  sky: number;
 }
 
 // PinnedTime is a time of day that's kept to, whatever the time is on the server
@@ -43,11 +46,12 @@ const BLOCK_LIGHT_COLOUR = '#ffd88c';
 
 const WHITE: Colour = [1, 1, 1];
 
-// lightAt gives how a map's lit at a tick of its day. A map with no day is always in full daylight.
+// lightAt gives how a map's lit at a tick of its day. A map with no day is always in full daylight,
+// and has no sky.
 export function lightAt(lighting: Lighting | undefined, ticks: number): Light {
   const blockLight = colourOf(lighting?.block_light_colour ?? BLOCK_LIGHT_COLOUR);
   const day = lighting?.day;
-  if (!day) return { daylight: WHITE, blockLight };
+  if (!day) return { daylight: WHITE, blockLight, sky: 0 };
 
   // Between two samples, it's part of the way from one to the next
   const samples = day.strengths.length;
@@ -57,7 +61,7 @@ export function lightAt(lighting: Lighting | undefined, ticks: number): Light {
   const tint = mixColours(colourOf(day.colours[before]!), colourOf(day.colours[after]!), part);
   const colour = mixColours(WHITE, tint, DAYLIGHT_TINT);
   const lifted = mix(LEAST_DAYLIGHT, 1, strength);
-  return { daylight: [colour[0] * lifted, colour[1] * lifted, colour[2] * lifted], blockLight };
+  return { daylight: [colour[0] * lifted, colour[1] * lifted, colour[2] * lifted], blockLight, sky: 1 };
 }
 
 // pinnedTicks gives the tick of a day that's kept to for a pinned time. The day's the middle of the
@@ -86,6 +90,7 @@ export function mixLight(from: Light, to: Light, part: number): Light {
   return {
     daylight: mixColours(from.daylight, to.daylight, part),
     blockLight: mixColours(from.blockLight, to.blockLight, part),
+    sky: mix(from.sky, to.sky, part),
   };
 }
 

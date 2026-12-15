@@ -25,6 +25,9 @@ const (
 	// builtFile has what the reliefs were last built from, which is how it's known that they're
 	// out of date
 	builtFile = "reliefs.json"
+	// drawing is the version of how reliefs are drawn from tiles. Raise it when that changes, so every
+	// relief is built again, even though their format hasn't changed.
+	drawing = 4
 )
 
 // Builder builds reliefs in the background from tiles that have changed, and the levels above them.
@@ -49,6 +52,7 @@ type Builder struct {
 // builtFrom is what reliefs were built from
 type builtFrom struct {
 	Format    int    `json:"format"`
+	Drawing   int    `json:"drawing"`
 	AssetPack string `json:"assetPack"`
 	Biomes    string `json:"biomes"`
 }
@@ -163,7 +167,7 @@ func (b *Builder) build(ctx context.Context) error {
 	if changed == nil {
 		return nil
 	}
-	slog.InfoContext(ctx, "built every relief again, with the latest asset pack and biomes", "after", time.Since(start))
+	slog.InfoContext(ctx, "built every relief again, as what they're built from changed", "after", time.Since(start))
 	data, err := json.Marshal(changed)
 	if err != nil {
 		return err
@@ -189,7 +193,7 @@ func (b *Builder) changedLooks() (*builtFrom, error) {
 		return nil, err
 	}
 
-	now := builtFrom{Format: version, AssetPack: assetPack, Biomes: biomes}
+	now := builtFrom{Format: version, Drawing: drawing, AssetPack: assetPack, Biomes: biomes}
 	var last builtFrom
 	data, err := b.folder.Read(builtFile)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
