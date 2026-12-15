@@ -15,6 +15,7 @@ test("the settings that were kept are read back, and they're the defaults until 
   expect(readSettings()).toEqual(DEFAULT_SETTINGS);
   const settings = {
     ...DEFAULT_SETTINGS, frameRate: 30, reliefZoom: 4, smoothLighting: false, showFrameRate: true,
+    switchMapsTo: 'same-place',
   } as const;
   keepSettings(settings);
   expect(readSettings()).toEqual(settings);

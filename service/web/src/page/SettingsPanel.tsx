@@ -11,6 +11,9 @@ export function SettingsPanel({ map, state }: { map: WorldMap; state: MapState }
       options={[[60, '60'], [30, '30'], ['screen', screenFrameRate ? `Screen (${screenFrameRate})` : 'Screen']]} />
     <Choice label="Resolution" value={settings.resolution} onChange={resolution => set({ resolution })}
       options={[['full', 'Full'], ['half', 'Half']]} />
+    <Choice label="Switching maps goes to" value={settings.switchMapsTo}
+      onChange={switchMapsTo => set({ switchMapsTo })}
+      options={[['last-place', 'Where I was'], ['same-place', 'The same place']]} />
     <fieldset>
       <legend>Switch to the flat map</legend>
       <Toggle label="Automatically" checked={settings.reliefZoom === 'auto'}

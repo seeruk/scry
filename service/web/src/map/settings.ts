@@ -20,6 +20,9 @@ export interface Settings {
   smoothLighting: boolean;
   // showFrameRate shows how many frames were drawn in the last second, over the map
   showFrameRate: boolean;
+  // switchMapsTo is where switching to a map of another dimension goes: back to where the camera
+  // last was in it, or to the same place, as the game links dimensions
+  switchMapsTo: 'last-place' | 'same-place';
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -30,6 +33,7 @@ export const DEFAULT_SETTINGS: Settings = {
   smoothEdges: true,
   smoothLighting: true,
   showFrameRate: false,
+  switchMapsTo: 'last-place',
 };
 
 // Where the settings are kept in the browser, and the relief zoom that's been found to suit it
@@ -51,6 +55,7 @@ export function readSettings(): Settings {
     smoothEdges: typeof kept.smoothEdges === 'boolean' ? kept.smoothEdges : DEFAULT_SETTINGS.smoothEdges,
     smoothLighting: typeof kept.smoothLighting === 'boolean' ? kept.smoothLighting : DEFAULT_SETTINGS.smoothLighting,
     showFrameRate: typeof kept.showFrameRate === 'boolean' ? kept.showFrameRate : DEFAULT_SETTINGS.showFrameRate,
+    switchMapsTo: kept.switchMapsTo === 'same-place' ? 'same-place' : DEFAULT_SETTINGS.switchMapsTo,
   };
 }
 

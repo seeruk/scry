@@ -5,7 +5,7 @@ import { type Angle, Camera, MAX_ZOOM, MIN_ZOOM } from './camera';
 import { type ClockTime, Clocks } from './clocks';
 import { listenForGestures } from './gestures';
 import { type Light, lightAt, mixLight, pinnedTicks } from './lighting';
-import { backgroundOf, type MapDetails } from './maps';
+import { backgroundOf, type MapDetails, samePlace } from './maps';
 import { FrameCounter, leastFrameTime, measureScreenFrame, ReliefZoomFinder, STILL } from './pace';
 import { Reliefs } from './reliefs';
 import { Renderer } from './renderer';
@@ -44,6 +44,9 @@ const DAY_REDRAW_DELAY = 1000;
 
 // How much earlier than the frame rate a frame can come, in milliseconds
 const EARLY_FRAME = 4;
+
+// Where the camera goes in a map it hasn't been to, which is its middle
+const MIDDLE = { x: 0, z: 0 };
 
 // SHOW_MISSING is whether blocks that the asset pack doesn't have are drawn, which is only for
 // debugging, from `?debug=missing` in the page's address
@@ -90,6 +93,8 @@ export class WorldMap {
   private wanted: string | undefined;
   private readonly worker = new Worker(new URL('../tile/worker.ts', import.meta.url), { type: 'module' });
   private readonly listeners = new Set<() => void>();
+  // places has where the camera was in each map it's left, by the map's ID
+  private readonly places = new Map<string, { x: number; z: number }>();
   private swing: { from: Angle; to: Angle; start: number } | undefined;
   private readonly clocks = new Clocks();
   private readonly reliefZoomFinder = new ReliefZoomFinder(readFoundReliefZoom());
@@ -179,12 +184,18 @@ export class WorldMap {
     this.swingTo({ yaw: corner * quarter + Math.PI / 4, pitch: ANGLES.isometric.pitch });
   }
 
-  // setMap shows another map, moving to where the same place is in its dimension
+  // setMap shows another map. In a map of the same dimension, the camera's at the same place. In
+  // another dimension, it's back where it was last in that map, or at its middle, unless the
+  // settings say to go to the same place.
   setMap(id: string) {
     const map = this.state.maps?.find(map => map.id === id);
     if (!map || map === this.shown?.map) return;
-    const scale = (this.shown?.map.scale ?? 1) / map.scale;
-    this.camera.moveTo(this.camera.x * scale, this.camera.z * scale);
+    if (this.shown) {
+      const from = this.shown.map;
+      this.places.set(from.id, { x: this.camera.x, z: this.camera.z });
+      const { x, z } = this.placeIn(map, from);
+      this.camera.moveTo(x, z);
+    }
     this.show(map);
     this.updateAfterMove();
   }
@@ -230,6 +241,15 @@ export class WorldMap {
     this.camera.pitch = ANGLES[view].pitch;
     this.changeState({ view, time });
     this.updateAfterMove();
+  }
+
+  // Where the camera goes in a map that's switched to from another. The same place is the middle if
+  // their dimensions aren't linked.
+  private placeIn(map: MapDetails, from: MapDetails): { x: number; z: number } {
+    if (map.dimension === from.dimension || this.state.settings.switchMapsTo === 'same-place') {
+      return samePlace(from, map, this.camera.x, this.camera.z) ?? MIDDLE;
+    }
+    return this.places.get(map.id) ?? MIDDLE;
   }
 
   // Shows the map with an ID, or the first if it's not in the list. If the list hasn't loaded yet,
@@ -435,7 +455,7 @@ export class WorldMap {
     this.redrawAsDayGoesBy();
     if (!this.shown) this.renderer.clear();
     else if (this.camera.isFlat()) this.drawReliefs(this.shown.reliefs);
-    else this.drawTiles(this.shown.tiles);
+    else this.drawTiles(this.shown);
     if (this.camera.isTipping()) this.findReliefZoom(now, sinceLast);
   }
 
@@ -452,8 +472,10 @@ export class WorldMap {
     this.redraw();
   }
 
-  private drawTiles(tiles: Tiles) {
+  // While the camera's tipping, the reliefs it switches to are loaded too
+  private drawTiles({ tiles, reliefs }: Shown) {
     this.renderer.draw(this.camera, tiles.inView(this.camera));
+    if (this.camera.isTipping()) reliefs.loadForSwitch(this.camera);
     if (this.state.stage !== 'ready') return;
     tiles.forgetFurthest(this.camera);
     tiles.loadInView(this.camera);

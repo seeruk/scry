@@ -19,11 +19,25 @@ const BACKGROUNDS: Record<string, Colour> = {
   'minecraft:the_end': [0.1, 0.08, 0.12],
 };
 
+// The dimension that isn't linked to others by place, as the game takes everything that goes in or
+// out of it to the same places
+const UNLINKED = 'minecraft:the_end';
+
 // fetchMaps gets the list of maps from the service
 export async function fetchMaps(): Promise<MapDetails[]> {
   const reply = await fetch('/maps');
   if (!reply.ok) throw new Error(`the service replied with ${reply.status}`);
   return (await reply.json() as { maps: MapDetails[] }).maps;
+}
+
+// samePlace gives where a place in one map is in another, scaled between their dimensions as the
+// game links them. It's undefined if their dimensions aren't linked, i.e. the End and any other.
+export function samePlace(
+  from: MapDetails, to: MapDetails, x: number, z: number,
+): { x: number; z: number } | undefined {
+  if (from.dimension !== to.dimension && (from.dimension === UNLINKED || to.dimension === UNLINKED)) return undefined;
+  const scale = from.scale / to.scale;
+  return { x: x * scale, z: z * scale };
 }
 
 // backgroundOf gives the colour behind a dimension's maps, in full daylight. Dimensions added by

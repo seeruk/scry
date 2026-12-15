@@ -23,6 +23,12 @@ export function reliefAbove({ level, x, z }: ReliefPos): ReliefPos {
   return { level: level + 1, x: Math.floor(x / 2), z: Math.floor(z / 2) };
 }
 
+// reliefsBelow gives the positions of the four reliefs at the next level down that a relief is made
+// from
+export function reliefsBelow({ level, x, z }: ReliefPos): ReliefPos[] {
+  return [0, 1].flatMap(dx => [0, 1].map(dz => ({ level: level - 1, x: x * 2 + dx, z: z * 2 + dz })));
+}
+
 // Relief is a square of a map from straight above, as docs/relief-format.md describes. Its pixels
 // go from north to south, then from west to east.
 export interface Relief {

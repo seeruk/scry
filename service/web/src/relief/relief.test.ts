@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { readRelief, RELIEF_WIDTH } from './relief';
+import { readRelief, RELIEF_WIDTH, reliefAbove, reliefsBelow } from './relief';
 
 // The example in docs/relief-format.md, which the service's own test writes too: a relief with only
 // its 2 most north-western pixels, at 0x102030, 64 blocks high, and in light of 15, then 0x302010,
@@ -30,4 +30,11 @@ test('another version, or a damaged relief, is refused', () => {
   newer[0] = 3;
   expect(() => readRelief(newer)).toThrow('version 3');
   expect(() => readRelief(example().subarray(0, 100))).toThrow('100 bytes');
+});
+
+test('the reliefs below one are the four that it covers', () => {
+  const below = reliefsBelow({ level: 3, x: -2, z: 5 });
+  expect(below).toHaveLength(4);
+  expect(new Set(below.map(pos => JSON.stringify(pos))).size).toBe(4);
+  for (const pos of below) expect(reliefAbove(pos)).toEqual({ level: 3, x: -2, z: 5 });
 });

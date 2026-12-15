@@ -68,9 +68,10 @@ export class Camera {
     return this.zoom < this.reliefZoom * TIP_RANGE && !this.isFlat();
   }
 
-  // reliefLevel is the level of reliefs to draw, with pixels about as wide as a CSS pixel or wider
-  reliefLevel(): number {
-    return clamp(Math.ceil(-Math.log2(this.zoom) - 1e-9), 0, MAX_LEVEL);
+  // reliefLevel is the level of reliefs to draw at a zoom, or the camera's by default, with pixels
+  // about as wide as a CSS pixel or wider
+  reliefLevel(zoom = this.zoom): number {
+    return clamp(Math.ceil(-Math.log2(zoom) - 1e-9), 0, MAX_LEVEL);
   }
 
   // pan moves the map across the screen by some pixels
