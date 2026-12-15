@@ -11,6 +11,7 @@ import (
 
 	"github.com/seeruk/scry/service/internal/chunk"
 	"github.com/seeruk/scry/service/internal/looks"
+	"github.com/seeruk/scry/service/internal/relief"
 	"github.com/seeruk/scry/service/internal/storage"
 	"github.com/seeruk/scry/service/internal/tile"
 	"github.com/shoenig/test/must"
@@ -81,6 +82,42 @@ func TestHandler_tiles(t *testing.T) {
 	})
 }
 
+func TestHandler_reliefs(t *testing.T) {
+	t.Run("should serve a relief as it's stored", func(t *testing.T) {
+		handler, folder := newReliefHandler(t)
+		store := relief.NewStore(folder)
+		must.NoError(t, store.Replace("overworld", relief.Pos{Level: 3, X: -1, Z: 2}, relief.Relief{}))
+
+		reply := get(handler, "/maps/overworld/reliefs/3/-1/2", "")
+
+		must.Eq(t, http.StatusOK, reply.Code)
+		must.Eq(t, "gzip", reply.Header().Get("Content-Encoding"))
+		must.Eq(t, "no-cache", reply.Header().Get("Cache-Control"))
+		stored, err := store.Read("overworld", relief.Pos{Level: 3, X: -1, Z: 2})
+		must.NoError(t, err)
+		must.Eq(t, stored, reply.Body.Bytes())
+	})
+
+	t.Run("should reply with the right status without a relief", func(t *testing.T) {
+		tests := map[string]struct {
+			path string
+			want int
+		}{
+			"unexplored":       {path: "/maps/overworld/reliefs/0/5/5", want: http.StatusNoContent},
+			"not a level":      {path: "/maps/overworld/reliefs/a/5/5", want: http.StatusNotFound},
+			"too high a level": {path: "/maps/overworld/reliefs/13/5/5", want: http.StatusNotFound},
+			"unsafe map ID":    {path: "/maps/Over.world/reliefs/0/5/5", want: http.StatusNotFound},
+		}
+
+		for name, tt := range tests {
+			t.Run(name, func(t *testing.T) {
+				handler, _ := newReliefHandler(t)
+				must.Eq(t, tt.want, get(handler, tt.path, "").Code)
+			})
+		}
+	})
+}
+
 func TestHandler_looks(t *testing.T) {
 	for path, file := range map[string]string{
 		"/asset-pack": "asset-pack.zip",
@@ -120,27 +157,27 @@ func TestHandler_page(t *testing.T) {
 	}
 
 	t.Run("should have browsers check for a new page each time", func(t *testing.T) {
-		reply := get(NewHandler(nil, nil, page), "/", "")
+		reply := get(NewHandler(nil, nil, nil, page), "/", "")
 		must.Eq(t, http.StatusOK, reply.Code)
 		must.Eq(t, "the page", reply.Body.String())
 		must.Eq(t, "no-cache", reply.Header().Get("Cache-Control"))
 	})
 
 	t.Run("should have browsers keep what the page is made of", func(t *testing.T) {
-		reply := get(NewHandler(nil, nil, page), "/assets/index-1a2b.js", "")
+		reply := get(NewHandler(nil, nil, nil, page), "/assets/index-1a2b.js", "")
 		must.Eq(t, http.StatusOK, reply.Code)
 		must.Eq(t, "its code", reply.Body.String())
 		must.StrContains(t, reply.Header().Get("Cache-Control"), "immutable")
 	})
 
 	t.Run("should not have browsers keep that something's missing", func(t *testing.T) {
-		reply := get(NewHandler(nil, nil, page), "/assets/index-0000.js", "")
+		reply := get(NewHandler(nil, nil, nil, page), "/assets/index-0000.js", "")
 		must.Eq(t, http.StatusNotFound, reply.Code)
 		must.Eq(t, "", reply.Header().Get("Cache-Control"))
 	})
 
 	t.Run("should say so if the page wasn't built", func(t *testing.T) {
-		reply := get(NewHandler(nil, nil, fstest.MapFS{}), "/", "")
+		reply := get(NewHandler(nil, nil, nil, fstest.MapFS{}), "/", "")
 		must.Eq(t, http.StatusNotFound, reply.Code)
 		must.StrContains(t, reply.Body.String(), "wasn't built")
 	})
@@ -153,7 +190,15 @@ func newHandler(t *testing.T) (http.Handler, *tile.Store, string) {
 	opened, err := storage.OpenFolder(folder)
 	must.NoError(t, err)
 	tiles := tile.NewStore(opened)
-	return NewHandler(tiles, looks.NewStore(opened), fstest.MapFS{}), tiles, folder
+	return NewHandler(tiles, relief.NewStore(opened), looks.NewStore(opened), fstest.MapFS{}), tiles, folder
+}
+
+func newReliefHandler(t *testing.T) (http.Handler, *storage.Folder) {
+	t.Helper()
+
+	opened, err := storage.OpenFolder(t.TempDir())
+	must.NoError(t, err)
+	return NewHandler(tile.NewStore(opened), relief.NewStore(opened), looks.NewStore(opened), fstest.MapFS{}), opened
 }
 
 // storeTile stores the tile at tilePath, with a block at the given height.

@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
-import { Camera, MAX_ZOOM, MIN_ZOOM } from './camera';
+import { MAX_LEVEL } from '../relief/relief';
+import { Camera, MAX_ZOOM, MIN_ZOOM, RELIEF_ZOOM } from './camera';
 
 function cameraAt(x: number, z: number, yaw: number, pitch: number): Camera {
   const camera = new Camera();
@@ -66,7 +67,7 @@ test('zooming past the limits leaves the map where it is', () => {
   expect(camera.zoom).toBe(MAX_ZOOM);
   camera.zoomBy(2, 300, 300);
   expect([camera.x, camera.z]).toEqual([10, 20]);
-  camera.zoomBy(0.0001, 0, 0);
+  camera.zoomBy(1e-9, 0, 0);
   expect(camera.zoom).toBe(MIN_ZOOM);
 });
 
@@ -105,4 +106,30 @@ test('positions near the edge of the world are still exact', () => {
   const camera = topDown(29_999_900, 0);
   expect(camera.offset({ x: 234_374, z: 0 })[0]).toBe(234_374 * 128 - 29_999_900);
   expect(onScreen(camera, { x: 234_374, z: 0 }).right).toBeCloseTo((234_374 * 128 - 29_999_900) * 4, 2);
+});
+
+test("zoomed out, the camera tips over until it's looking straight down", () => {
+  const raised = (camera: Camera) => onScreen(camera, { x: 0, z: 0 }, 0, 20).down - onScreen(camera, { x: 0, z: 0 }).down;
+  const camera = isometric();
+  camera.zoom = 6;
+  expect(raised(camera)).toBeCloseTo(-20 * 6 * Math.cos(Math.PI / 6));
+  camera.zoom = RELIEF_ZOOM;
+  expect(camera.isFlat()).toBe(true);
+  expect(raised(camera)).toBeCloseTo(0);
+});
+
+test('reliefs are drawn at the level with pixels about a CSS pixel wide, or wider', () => {
+  const levelAt = (zoom: number) => Object.assign(topDown(), { zoom }).reliefLevel();
+  expect([2, 1, 0.9, 0.5, 0.3, MIN_ZOOM].map(levelAt)).toEqual([0, 0, 1, 1, 2, MAX_LEVEL]);
+});
+
+test('every relief on the screen is listed, with the closest first', () => {
+  // From -1,100 to 1,300 blocks east, and -700 to 900 south, in reliefs 256 blocks wide
+  const camera = Object.assign(topDown(100, 100), { zoom: 0.5 });
+  const listed = camera.reliefsInView(1);
+  expect(listed[0]).toEqual({ level: 1, x: 0, z: 0 });
+  expect(listed).toContainEqual({ level: 1, x: -5, z: -3 });
+  expect(listed).toContainEqual({ level: 1, x: 5, z: 3 });
+  expect(listed).not.toContainEqual({ level: 1, x: 6, z: 0 });
+  expect(listed).toHaveLength(11 * 7);
 });

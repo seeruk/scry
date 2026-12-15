@@ -14,16 +14,18 @@ import (
 	"time"
 
 	"github.com/seeruk/scry/service/internal/looks"
+	"github.com/seeruk/scry/service/internal/relief"
 	"github.com/seeruk/scry/service/internal/tile"
 )
 
 type handler struct {
-	tiles *tile.Store
+	tiles   *tile.Store
+	reliefs *relief.Store
 }
 
 // NewHandler returns a handler for visitors' requests. The page has the files that Vite built.
-func NewHandler(tiles *tile.Store, looks *looks.Store, page fs.FS) http.Handler {
-	h := &handler{tiles: tiles}
+func NewHandler(tiles *tile.Store, reliefs *relief.Store, looks *looks.Store, page fs.FS) http.Handler {
+	h := &handler{tiles: tiles, reliefs: reliefs}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", servePage(page))
@@ -31,6 +33,7 @@ func NewHandler(tiles *tile.Store, looks *looks.Store, page fs.FS) http.Handler 
 	mux.HandleFunc("GET /asset-pack", serveFile(looks.OpenAssetPack, "application/zip"))
 	mux.HandleFunc("GET /biomes", serveFile(looks.OpenBiomes, "application/json"))
 	mux.HandleFunc("GET /maps/{map}/tiles/{x}/{z}", h.serveTile)
+	mux.HandleFunc("GET /maps/{map}/reliefs/{level}/{x}/{z}", h.serveRelief)
 	return mux
 }
 
@@ -84,16 +87,31 @@ func serveFile(open func() (*os.File, error), contentType string) http.HandlerFu
 }
 
 func (h *handler) serveTile(w http.ResponseWriter, r *http.Request) {
-	pos, ok := tilePos(r)
+	x, z, ok := position(r)
 	if !ok {
 		http.NotFound(w, r)
 		return
 	}
+	data, err := h.tiles.Read(r.PathValue("map"), tile.Pos{X: x, Z: z})
+	sendStored(w, r, data, err)
+}
 
-	// Browsers keep tiles, but check each time that they haven't changed
+func (h *handler) serveRelief(w http.ResponseWriter, r *http.Request) {
+	x, z, ok := position(r)
+	level, err := strconv.Atoi(r.PathValue("level"))
+	if !ok || err != nil || level < 0 || level > relief.MaxLevel {
+		http.NotFound(w, r)
+		return
+	}
+	data, err := h.reliefs.Read(r.PathValue("map"), relief.Pos{Level: level, X: x, Z: z})
+	sendStored(w, r, data, err)
+}
+
+// sendStored sends a tile or relief as it was read, or the status for the error from reading it
+func sendStored(w http.ResponseWriter, r *http.Request, data []byte, err error) {
+	// Browsers keep them, but check each time that they haven't changed
 	w.Header().Set("Cache-Control", "no-cache")
 
-	data, err := h.tiles.Read(r.PathValue("map"), pos)
 	switch {
 	case errors.Is(err, tile.ErrMapID):
 		http.NotFound(w, r)
@@ -103,14 +121,14 @@ func (h *handler) serveTile(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		replyWithError(w, r, err)
 	default:
-		sendTile(w, r, data)
+		sendZipped(w, r, data)
 	}
 }
 
-// sendTile sends a tile as it's stored, or only says that it hasn't changed if the browser already
-// has it.
-func sendTile(w http.ResponseWriter, r *http.Request, data []byte) {
-	// It's a hash of the tile, so it stays the same if an import stores the same tile again
+// sendZipped sends something that's stored zipped, or only says that it hasn't changed if the
+// browser already has it.
+func sendZipped(w http.ResponseWriter, r *http.Request, data []byte) {
+	// It's a hash of what's stored, so it stays the same if an import stores the same again
 	w.Header().Set("ETag", fmt.Sprintf(`"%x"`, sha256.Sum256(data)))
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Encoding", "gzip")
@@ -122,8 +140,8 @@ func replyWithError(w http.ResponseWriter, r *http.Request, err error) {
 	http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 }
 
-func tilePos(r *http.Request) (tile.Pos, bool) {
+func position(r *http.Request) (x, z int, ok bool) {
 	x, xErr := strconv.Atoi(r.PathValue("x"))
 	z, zErr := strconv.Atoi(r.PathValue("z"))
-	return tile.Pos{X: x, Z: z}, xErr == nil && zErr == nil
+	return x, z, xErr == nil && zErr == nil
 }

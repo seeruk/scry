@@ -16,6 +16,8 @@ its first two steps are done.
 - `docs/chunk-format.md` describes how chunks are sent and stored, which `ChunkMessage.java`, the
   service's `internal/chunk`, and the page's `src/tile/message.ts` have to match. They all test the
   same example, so change them together.
+- `docs/relief-format.md` describes how reliefs are made and stored, which the service's
+  `internal/relief` and the page's `src/relief/` have to match. They test the same example too.
 - The connector and service share a format, not code. Before moving code between them, check
   ADR 0005, as their licences differ.
 

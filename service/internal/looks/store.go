@@ -59,11 +59,7 @@ func (s *Store) AssetPackHash() (string, error) {
 	}
 	defer file.Close() //nolint:errcheck // It's only been read
 
-	hash := sha256.New()
-	if _, err := io.Copy(hash, file); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(hash.Sum(nil)), nil
+	return hashOf(file)
 }
 
 // ReplaceAssetPack stores an asset pack, replacing the last one. It returns ErrFormat or ErrDamaged
@@ -84,6 +80,17 @@ func (s *Store) OpenBiomes() (*os.File, error) {
 	return s.folder.Open(biomesFile)
 }
 
+// BiomesHash returns the biomes' SHA-256, in hex. It returns fs.ErrNotExist if there aren't any.
+func (s *Store) BiomesHash() (string, error) {
+	file, err := s.OpenBiomes()
+	if err != nil {
+		return "", err
+	}
+	defer file.Close() //nolint:errcheck // It's only been read
+
+	return hashOf(file)
+}
+
 // ReplaceBiomes stores the server's biomes, replacing the last ones. It returns ErrFormat or
 // ErrDamaged if visitors' browsers couldn't read them.
 func (s *Store) ReplaceBiomes(data []byte) error {
@@ -91,6 +98,14 @@ func (s *Store) ReplaceBiomes(data []byte) error {
 		return err
 	}
 	return s.folder.Replace(biomesFile, data)
+}
+
+func hashOf(file io.Reader) (string, error) {
+	hash := sha256.New()
+	if _, err := io.Copy(hash, file); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(hash.Sum(nil)), nil
 }
 
 // assetPackDetails returns the pack.json in an asset pack.

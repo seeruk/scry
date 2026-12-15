@@ -14,6 +14,7 @@ import (
 	"github.com/seeruk/go-errslog"
 	"github.com/seeruk/scry/service/internal/connector"
 	"github.com/seeruk/scry/service/internal/looks"
+	"github.com/seeruk/scry/service/internal/relief"
 	"github.com/seeruk/scry/service/internal/storage"
 	"github.com/seeruk/scry/service/internal/tile"
 	"github.com/seeruk/scry/service/internal/visitor"
@@ -29,6 +30,8 @@ type Container struct {
 	httpServerRoutine *httpdaemon.Routine
 	logger            *slog.Logger
 	looksStore        *looks.Store
+	reliefBuilder     *relief.Builder
+	reliefStore       *relief.Store
 	storageFolder     *storage.Folder
 	tileStore         *tile.Store
 }
@@ -70,8 +73,8 @@ func (c *Container) HTTPServerRoutine() *httpdaemon.Routine {
 // Handler returns the handler for every HTTP request.
 func (c *Container) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.Handle("/connector/", connector.NewHandler(c.config.Connector.Key, c.TileStore(), c.LooksStore()))
-	mux.Handle("/", visitor.NewHandler(c.TileStore(), c.LooksStore(), web.Page()))
+	mux.Handle("/connector/", connector.NewHandler(c.config.Connector.Key, c.TileStore(), c.LooksStore(), c.ReliefBuilder()))
+	mux.Handle("/", visitor.NewHandler(c.TileStore(), c.ReliefStore(), c.LooksStore(), web.Page()))
 	return mux
 }
 
@@ -89,6 +92,22 @@ func (c *Container) LooksStore() *looks.Store {
 		c.looksStore = looks.NewStore(c.StorageFolder())
 	}
 	return c.looksStore
+}
+
+// ReliefBuilder returns the singleton routine that builds reliefs.
+func (c *Container) ReliefBuilder() *relief.Builder {
+	if c.reliefBuilder == nil {
+		c.reliefBuilder = relief.NewBuilder(c.TileStore(), c.LooksStore(), c.ReliefStore(), c.StorageFolder())
+	}
+	return c.reliefBuilder
+}
+
+// ReliefStore returns the singleton store of reliefs.
+func (c *Container) ReliefStore() *relief.Store {
+	if c.reliefStore == nil {
+		c.reliefStore = relief.NewStore(c.StorageFolder())
+	}
+	return c.reliefStore
 }
 
 // StorageFolder returns the singleton folder that everything's stored in.

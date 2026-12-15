@@ -1,5 +1,6 @@
 import { LAYER_SIZE } from '../looks/atlas';
 import { FACE_TEXELS, FLUID_INSET } from '../looks/faces';
+import { RELIEF_WIDTH } from '../relief/relief';
 import { LOWEST_Y } from '../tile/mesh';
 
 // SHAPES_WIDTH is how wide the texture of the faces' shapes is. It fits a whole number of faces in
@@ -85,4 +86,68 @@ void main() {
   }
   if (texel.a < 0.4) discard;
   result = vec4(mix(texel.rgb / texel.a * colour, deepWater, 1.0 - exp(-depth / 11.0)), 1.0);
+}`;
+
+// RELIEF_VERTEX_SHADER places a part of a relief, which is drawn flat as 2 triangles
+export const RELIEF_VERTEX_SHADER = `#version 300 es
+precision highp float;
+
+uniform mat4 matrix;
+uniform vec3 offset;
+uniform float width;
+// pixels is where the part that's drawn starts in the relief, and how wide it is, in its pixels
+uniform vec3 pixels;
+
+out vec2 at;
+
+const vec2 corners[6] = vec2[](vec2(0, 0), vec2(0, 1), vec2(1, 1), vec2(0, 0), vec2(1, 1), vec2(1, 0));
+
+void main() {
+  vec2 corner = corners[gl_VertexID];
+  at = pixels.xy + corner * pixels.z;
+  gl_Position = matrix * vec4(offset + vec3(corner.x, 0.0, corner.y) * width, 1.0);
+}`;
+
+// RELIEF_FRAGMENT_SHADER colours a relief's pixel, and shades it by how its heights slope, as if
+// lit from the north-west
+export const RELIEF_FRAGMENT_SHADER = `#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+precision highp isampler2D;
+
+uniform sampler2D colours;
+uniform isampler2D heights;
+uniform float pixelWidth;
+
+in vec2 at;
+
+out vec4 result;
+
+const vec3 sun = normalize(vec3(-1.0, 2.0, -1.0));
+// How much lighter or darker slopes are than if the sun's light was all there was
+const float contrast = 0.6;
+
+// The height of a pixel next to this one, or this one's own if there's nothing there
+float heightNear(ivec2 pixel, float own) {
+  if (texelFetch(colours, pixel, 0).a < 0.5) return own;
+  return float(texelFetch(heights, pixel, 0).r);
+}
+
+void main() {
+  ivec2 pixel = clamp(ivec2(at), ivec2(0), ivec2(${RELIEF_WIDTH - 1}));
+  vec4 colour = texelFetch(colours, pixel, 0);
+  if (colour.a < 0.5) discard;
+
+  // At an edge, the slope is only from the pixel on the other side
+  float own = float(texelFetch(heights, pixel, 0).r);
+  ivec2 west = max(pixel - ivec2(1, 0), 0), east = min(pixel + ivec2(1, 0), ${RELIEF_WIDTH - 1});
+  ivec2 north = max(pixel - ivec2(0, 1), 0), south = min(pixel + ivec2(0, 1), ${RELIEF_WIDTH - 1});
+  float eastward = (heightNear(east, own) - heightNear(west, own)) / (float(east.x - west.x) * pixelWidth);
+  float southward = (heightNear(south, own) - heightNear(north, own)) / (float(south.y - north.y) * pixelWidth);
+
+  // Level ground keeps its colour, and slopes are lighter or darker by how much they face the sun
+  vec3 normal = normalize(vec3(-eastward, 1.0, -southward));
+  float lit = dot(normal, sun) / sun.y;
+  result = vec4(colour.rgb * clamp(1.0 + (lit - 1.0) * contrast, 0.6, 1.25), 1.0);
 }`;

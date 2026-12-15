@@ -3,6 +3,7 @@ import type { Reply, Request } from '../tile/worker';
 import { type Place, readPlace, type View, writePlace } from './address';
 import { type Angle, Camera, MAX_ZOOM, MIN_ZOOM } from './camera';
 import { listenForGestures } from './gestures';
+import { Reliefs } from './reliefs';
 import { Renderer } from './renderer';
 import { Tiles } from './tiles';
 
@@ -43,6 +44,7 @@ export class WorldMap {
   private readonly camera = new Camera();
   private readonly renderer: Renderer;
   private readonly tiles: Tiles;
+  private readonly reliefs: Reliefs;
   private readonly worker = new Worker(new URL('../tile/worker.ts', import.meta.url), { type: 'module' });
   private readonly listeners = new Set<() => void>();
   private swing: { from: Angle; to: Angle; start: number } | undefined;
@@ -53,6 +55,7 @@ export class WorldMap {
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new Renderer(canvas);
     this.tiles = new Tiles(this.renderer, pos => this.ask({ kind: 'tile', map: MAP, pos }));
+    this.reliefs = new Reliefs(this.renderer, pos => this.ask({ kind: 'relief', map: MAP, pos }));
     this.worker.onmessage = ({ data }: MessageEvent<Reply>) => this.receive(data);
     this.ask({ kind: 'looks' });
 
@@ -167,11 +170,23 @@ export class WorldMap {
         this.changeState({ problem: undefined });
         this.redraw();
         break;
+      case 'relief':
+        this.reliefs.add(reply.pos, reply.relief);
+        this.changeState({ problem: undefined });
+        this.redraw();
+        break;
       case 'failed':
         this.changeState({ problem: reply.reason });
-        if (reply.request.kind === 'looks') this.askForLooksLater();
-        else this.tiles.retryLater(reply.request.pos, () => this.retryTiles());
+        this.retryLater(reply.request);
         this.redraw();
+    }
+  }
+
+  private retryLater(request: Request) {
+    switch (request.kind) {
+      case 'looks': this.askForLooksLater(); break;
+      case 'tile': this.tiles.retryLater(request.pos, () => this.retrySquares()); break;
+      case 'relief': this.reliefs.retryLater(request.pos, () => this.retrySquares());
     }
   }
 
@@ -186,9 +201,9 @@ export class WorldMap {
     this.redraw();
   }
 
-  // Tiles that failed are only asked for again if they're still on the screen, so this also clears
-  // the problem in case none are
-  private retryTiles() {
+  // Tiles and reliefs that failed are only asked for again if they're still on the screen, so this
+  // also clears the problem in case none are
+  private retrySquares() {
     this.changeState({ problem: undefined });
     this.redraw();
   }
@@ -206,10 +221,22 @@ export class WorldMap {
 
   private draw(now: number) {
     this.continueSwing(now);
+    if (this.camera.isFlat()) this.drawReliefs();
+    else this.drawTiles();
+  }
+
+  private drawTiles() {
     this.renderer.draw(this.camera, this.tiles.inView(this.camera));
     if (this.state.stage !== 'ready') return;
     this.tiles.forgetFurthest(this.camera);
     this.tiles.loadInView(this.camera);
+  }
+
+  // Reliefs don't need what maps are drawn with, so they can load before it's there
+  private drawReliefs() {
+    this.renderer.drawReliefs(this.camera, this.reliefs.inView(this.camera));
+    this.reliefs.forgetFurthest(this.camera);
+    this.reliefs.loadInView(this.camera);
   }
 
   private continueSwing(now: number) {

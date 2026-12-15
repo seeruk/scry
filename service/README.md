@@ -47,6 +47,10 @@ Each [tile](../GLOSSARY.md#maps) is a file, e.g. `maps/overworld/r.-1.0/t.-4.3.g
 and 3, in the same region as `r.-1.0.mca`. They're in the same
 [format](../docs/chunk-format.md) as the connector sends, and browsers get them as they are.
 
+Each level of reliefs, which maps are drawn from when they're zoomed out, is in a folder of its own,
+e.g. `maps/overworld/reliefs/0/-4/3.gz` is the tile's. They're made from the tiles, as
+[their format](../docs/relief-format.md) says.
+
 What maps are drawn with is in `asset-pack.zip` and `biomes.json`. The connector sends both when the
 Minecraft server starts, but only makes an asset pack once you've accepted the Minecraft EULA in its
 config. You can also put one there that you've

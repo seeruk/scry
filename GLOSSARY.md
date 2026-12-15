@@ -49,6 +49,11 @@ _Avoid_: Full render, sync
 A square of 8 by 8 chunks of a **Map**, which is stored, sent, and updated as a whole.
 _Avoid_: Region (which is a Minecraft file, of 32 by 32 chunks), image
 
+**Relief**:
+A flat picture of a square of a **Map** from straight above, for when it's zoomed out. It has a
+colour and a height for each block, or group of blocks.
+_Avoid_: Image, overview, low-res
+
 **Visible block**:
 A block that's shown on a **Map**. Every other block is a **Hidden block**.
 _Avoid_: Surface block, exposed block

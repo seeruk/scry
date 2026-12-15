@@ -30,6 +30,7 @@ func main() {
 
 	err = daemon.RunE(gracePeriod,
 		container.HTTPServerRoutine(),
+		container.ReliefBuilder(),
 	)
 	if err != nil {
 		slog.Error("stopped because of an error", "error", err)

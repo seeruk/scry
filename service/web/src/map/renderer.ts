@@ -1,8 +1,11 @@
 import { LAYER_SIZE, SMALLEST_CELL } from '../looks/atlas';
 import type { DrawnLooks } from '../looks/looks';
+import { type Relief, RELIEF_WIDTH, type ReliefPos } from '../relief/relief';
 import { FACE_WORDS, type Mesh, type TilePos } from '../tile/mesh';
 import type { Camera } from './camera';
-import { FRAGMENT_SHADER, SHAPES_WIDTH, VERTEX_SHADER } from './shaders';
+import {
+  FRAGMENT_SHADER, RELIEF_FRAGMENT_SHADER, RELIEF_VERTEX_SHADER, SHAPES_WIDTH, VERTEX_SHADER,
+} from './shaders';
 
 // Drawing at more than this many pixels for each CSS pixel is a lot slower, and looks much the same
 const MAX_PIXEL_RATIO = 2;
@@ -25,10 +28,28 @@ interface Faces {
   count: number;
 }
 
-// Renderer draws tiles on a canvas, with WebGL
+// DrawnRelief is a relief that's ready on the graphics chip
+export interface DrawnRelief {
+  pos: ReliefPos;
+  bytes: number;
+  colours: WebGLTexture;
+  heights: WebGLTexture;
+}
+
+// ReliefPart is the part of a relief that's over a square at its level or below, which is drawn in
+// place of a relief that's still loading
+export interface ReliefPart {
+  relief: DrawnRelief;
+  part: ReliefPos;
+}
+
+// Renderer draws tiles and reliefs on a canvas, with WebGL
 export class Renderer {
   private readonly gl: WebGL2RenderingContext;
+  private readonly blocks: WebGLProgram;
   private readonly uniforms: Record<'matrix' | 'offset' | 'translucent', WebGLUniformLocation | null>;
+  private readonly reliefs: WebGLProgram;
+  private readonly reliefUniforms: Record<'matrix' | 'offset' | 'width' | 'pixels' | 'pixelWidth', WebGLUniformLocation | null>;
 
   // Throws if the browser can't use WebGL 2
   constructor(private readonly canvas: HTMLCanvasElement) {
@@ -41,21 +62,31 @@ export class Renderer {
     if (!gl) throw new Error('this browser, or its graphics chip, can\'t use WebGL 2');
     this.gl = gl;
 
-    const program = link(gl);
-    gl.useProgram(program);
-    this.uniforms = {
-      matrix: gl.getUniformLocation(program, 'matrix'),
-      offset: gl.getUniformLocation(program, 'offset'),
-      translucent: gl.getUniformLocation(program, 'translucent'),
+    this.reliefs = link(gl, RELIEF_VERTEX_SHADER, RELIEF_FRAGMENT_SHADER);
+    gl.useProgram(this.reliefs);
+    this.reliefUniforms = {
+      matrix: gl.getUniformLocation(this.reliefs, 'matrix'),
+      offset: gl.getUniformLocation(this.reliefs, 'offset'),
+      width: gl.getUniformLocation(this.reliefs, 'width'),
+      pixels: gl.getUniformLocation(this.reliefs, 'pixels'),
+      pixelWidth: gl.getUniformLocation(this.reliefs, 'pixelWidth'),
     };
-    gl.uniform1i(gl.getUniformLocation(program, 'shapes'), 0);
-    gl.uniform1i(gl.getUniformLocation(program, 'atlas'), 1);
+    gl.uniform1i(gl.getUniformLocation(this.reliefs, 'colours'), 2);
+    gl.uniform1i(gl.getUniformLocation(this.reliefs, 'heights'), 3);
 
-    gl.enableVertexAttribArray(0);
+    this.blocks = link(gl, VERTEX_SHADER, FRAGMENT_SHADER);
+    gl.useProgram(this.blocks);
+    this.uniforms = {
+      matrix: gl.getUniformLocation(this.blocks, 'matrix'),
+      offset: gl.getUniformLocation(this.blocks, 'offset'),
+      translucent: gl.getUniformLocation(this.blocks, 'translucent'),
+    };
+    gl.uniform1i(gl.getUniformLocation(this.blocks, 'shapes'), 0);
+    gl.uniform1i(gl.getUniformLocation(this.blocks, 'atlas'), 1);
+
     gl.vertexAttribDivisor(0, 1);
     gl.clearColor(...BACKGROUND, 1);
     gl.enable(gl.CULL_FACE);
-    gl.enable(gl.DEPTH_TEST);
     // Some of a model's faces are in the same place, where the later one goes on top
     gl.depthFunc(gl.LEQUAL);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -110,8 +141,55 @@ export class Renderer {
     this.gl.deleteBuffer(tile.translucent.buffer);
   }
 
+  // addRelief gives the graphics chip a relief, until it's removed
+  addRelief(pos: ReliefPos, { colours, heights }: Relief): DrawnRelief {
+    const { gl } = this;
+    gl.activeTexture(gl.TEXTURE2);
+    const coloursTexture = this.uploadPixels(gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, colours);
+    const heightsTexture = this.uploadPixels(gl.R16I, gl.RED_INTEGER, gl.SHORT, heights);
+    return { pos, bytes: colours.byteLength + heights.byteLength, colours: coloursTexture, heights: heightsTexture };
+  }
+
+  removeRelief(relief: DrawnRelief) {
+    this.gl.deleteTexture(relief.colours);
+    this.gl.deleteTexture(relief.heights);
+  }
+
+  // drawReliefs draws parts of reliefs from straight above
+  drawReliefs(camera: Camera, parts: ReliefPart[]) {
+    const { gl } = this;
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.useProgram(this.reliefs);
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.BLEND);
+    gl.disableVertexAttribArray(0);
+    gl.uniformMatrix4fv(this.reliefUniforms.matrix, false, camera.matrix([]));
+
+    for (const { relief: { pos, colours, heights }, part } of parts) {
+      const pixelWidth = 2 ** pos.level;
+      const [x, , z] = camera.reliefOffset(part);
+      // At the camera's own height, which is in the middle of what it draws, as it's looking down
+      gl.uniform3f(this.reliefUniforms.offset, x, 0, z);
+      gl.uniform1f(this.reliefUniforms.width, RELIEF_WIDTH * 2 ** part.level);
+      // Where the part starts in the relief, and how wide it is, in the relief's pixels
+      const across = 2 ** (pos.level - part.level);
+      const size = RELIEF_WIDTH / across;
+      gl.uniform3f(this.reliefUniforms.pixels,
+        (part.x - pos.x * across) * size, (part.z - pos.z * across) * size, size);
+      gl.uniform1f(this.reliefUniforms.pixelWidth, pixelWidth);
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, colours);
+      gl.activeTexture(gl.TEXTURE3);
+      gl.bindTexture(gl.TEXTURE_2D, heights);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+    }
+  }
+
   draw(camera: Camera, tiles: DrawnTile[]) {
     const { gl } = this;
+    gl.useProgram(this.blocks);
+    gl.enable(gl.DEPTH_TEST);
+    gl.enableVertexAttribArray(0);
     gl.depthMask(true);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.uniformMatrix4fv(this.uniforms.matrix, false, camera.matrix(tiles));
@@ -125,6 +203,18 @@ export class Renderer {
     gl.depthMask(false);
     gl.uniform1i(this.uniforms.translucent, 1);
     for (const tile of tiles) this.drawFaces(camera, tile, tile.translucent);
+  }
+
+  // Gives the graphics chip a relief's pixels, on the texture unit that's active
+  private uploadPixels(format: number, layout: number, type: number, pixels: ArrayBufferView): WebGLTexture {
+    const { gl } = this;
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, format, RELIEF_WIDTH, RELIEF_WIDTH);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, RELIEF_WIDTH, RELIEF_WIDTH, layout, type, pixels);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    return texture;
   }
 
   private upload(words: Uint32Array): Faces {
@@ -145,10 +235,10 @@ export class Renderer {
   }
 }
 
-function link(gl: WebGL2RenderingContext): WebGLProgram {
+function link(gl: WebGL2RenderingContext, vertexShader: string, fragmentShader: string): WebGLProgram {
   const program = gl.createProgram();
-  gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, VERTEX_SHADER));
-  gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, FRAGMENT_SHADER));
+  gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, vertexShader));
+  gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, fragmentShader));
   gl.linkProgram(program);
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
     throw new Error(`the shaders don't link: ${gl.getProgramInfoLog(program)}`);

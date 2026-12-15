@@ -31,5 +31,5 @@ export function readPlace(hash: string): Place {
 
 // writePlace gives a place as it's written in an address, starting with the #
 export function writePlace({ x, z, zoom, view }: Place): string {
-  return `#x=${Math.round(x)}&z=${Math.round(z)}&zoom=${Number(zoom.toFixed(2))}&view=${view}`;
+  return `#x=${Math.round(x)}&z=${Math.round(z)}&zoom=${Number(zoom.toPrecision(3))}&view=${view}`;
 }

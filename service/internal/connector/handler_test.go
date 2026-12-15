@@ -14,6 +14,7 @@ import (
 
 	"github.com/seeruk/scry/service/internal/chunk"
 	"github.com/seeruk/scry/service/internal/looks"
+	"github.com/seeruk/scry/service/internal/relief"
 	"github.com/seeruk/scry/service/internal/storage"
 	"github.com/seeruk/scry/service/internal/tile"
 	"github.com/shoenig/test/must"
@@ -165,7 +166,9 @@ func newHandler(t *testing.T) (http.Handler, string) {
 	folder := t.TempDir()
 	opened, err := storage.OpenFolder(folder)
 	must.NoError(t, err)
-	return NewHandler("test-key", tile.NewStore(opened), looks.NewStore(opened)), folder
+	tiles, looks := tile.NewStore(opened), looks.NewStore(opened)
+	reliefs := relief.NewBuilder(tiles, looks, relief.NewStore(opened), opened)
+	return NewHandler("test-key", tiles, looks, reliefs), folder
 }
 
 func gzipped(t *testing.T, data []byte) []byte {

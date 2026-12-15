@@ -3,6 +3,7 @@ package storage
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path"
 	"sync"
@@ -31,6 +32,11 @@ func OpenFolder(path string) (*Folder, error) {
 // Open opens a file to read. It returns fs.ErrNotExist if it's not there.
 func (f *Folder) Open(file string) (*os.File, error) {
 	return f.root.Open(file)
+}
+
+// ReadDir returns what's in a folder, sorted by name. It returns fs.ErrNotExist if it's not there.
+func (f *Folder) ReadDir(dir string) ([]fs.DirEntry, error) {
+	return fs.ReadDir(f.root.FS(), dir)
 }
 
 // Read returns what's in a file. It returns fs.ErrNotExist if it's not there.

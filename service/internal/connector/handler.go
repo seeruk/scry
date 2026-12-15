@@ -13,6 +13,7 @@ import (
 	"github.com/seeruk/go-errslog"
 	"github.com/seeruk/scry/service/internal/chunk"
 	"github.com/seeruk/scry/service/internal/looks"
+	"github.com/seeruk/scry/service/internal/relief"
 	"github.com/seeruk/scry/service/internal/tile"
 )
 
@@ -27,14 +28,15 @@ const (
 )
 
 type handler struct {
-	tiles *tile.Store
-	looks *looks.Store
+	tiles   *tile.Store
+	looks   *looks.Store
+	reliefs *relief.Builder
 }
 
 // NewHandler returns a handler for the connector's requests, all under /connector/. Requests
-// without the right key are refused.
-func NewHandler(key string, tiles *tile.Store, looks *looks.Store) http.Handler {
-	h := &handler{tiles: tiles, looks: looks}
+// without the right key are refused. What's stored has its reliefs built again by reliefs.
+func NewHandler(key string, tiles *tile.Store, looks *looks.Store, reliefs *relief.Builder) http.Handler {
+	h := &handler{tiles: tiles, looks: looks, reliefs: reliefs}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /connector/maps/{map}/chunks", receive("chunks", maxChunksSize, h.storeChunks))
@@ -114,6 +116,7 @@ func (h *handler) storeChunks(r *http.Request, body []byte) (int, error) {
 	if err != nil {
 		return http.StatusInternalServerError, err
 	}
+	h.reliefs.Outdate(mapID, message.Chunks)
 	slog.DebugContext(r.Context(), "stored chunks", "map", mapID, "chunks", len(message.Chunks))
 	return http.StatusNoContent, nil
 }
@@ -122,6 +125,7 @@ func (h *handler) storeAssetPack(r *http.Request, body []byte) (int, error) {
 	if err := h.looks.ReplaceAssetPack(body); err != nil {
 		return looksStatus(err), err
 	}
+	h.reliefs.CheckLooks()
 	slog.InfoContext(r.Context(), "stored a new asset pack", "bytes", len(body))
 	return http.StatusNoContent, nil
 }
@@ -130,6 +134,7 @@ func (h *handler) storeBiomes(r *http.Request, body []byte) (int, error) {
 	if err := h.looks.ReplaceBiomes(body); err != nil {
 		return looksStatus(err), err
 	}
+	h.reliefs.CheckLooks()
 	slog.DebugContext(r.Context(), "stored biomes", "bytes", len(body))
 	return http.StatusNoContent, nil
 }

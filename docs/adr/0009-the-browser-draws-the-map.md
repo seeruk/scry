@@ -4,21 +4,21 @@ The service sends visible blocks, and the browser turns them into models and dra
 Top-down, isometric, and 3D are different cameras on the same blocks, and the time of day is only a
 setting, so the service stores one small copy of the world that does for all of them.
 
-Zoomed out, there'd be too much to draw, so the browser switches to small images from the service,
-with a colour and a height for each block, or group of blocks. Each level is half the size of the
-last, so the whole world can fit on the screen without being any slower.
+Zoomed out, there'd be too much to draw, so the browser switches to reliefs from the service, which
+are small images with a colour and a height for each block, or group of blocks. Each level is half
+the size of the last, so the whole world can fit on the screen without being any slower.
 
-The images are only drawn flat, from straight above. As a visitor zooms out of the isometric or 3D
+The reliefs are only drawn flat, from straight above. As a visitor zooms out of the isometric or 3D
 view, the camera tips over smoothly until it's looking straight down, and only then does the map
-switch to the images. The 3D view's perspective flattens on the way too, so the two line up and
+switch to the reliefs. The 3D view's perspective flattens on the way too, so the two line up and
 there's no jump. Zooming back in tips the camera back to where it was.
 
 How far out that happens depends on the visitor's device, so the page works it out for itself. It
-watches how often frames are late while the visitor moves around, then switches to the images sooner
-if too many are, or later if there's room. It aims for 60 frames a second, or as many as the screen
-shows if that's fewer (e.g. a phone saving its battery), and remembers the answer in the browser.
-Visitors can aim for 30 instead, which also limits the map to 30, to save battery or keep blocks for
-longer. They can pick the point themselves too.
+watches how often frames are late while the visitor moves around, then switches to the reliefs
+sooner if too many are, or later if there's room. It aims for 60 frames a second, or as many as the
+screen shows if that's fewer (e.g. a phone saving its battery), and remembers the answer in the
+browser. Visitors can aim for 30 instead, which also limits the map to 30, to save battery or keep
+blocks for longer. They can pick the point themselves too.
 
 Anything that makes the map look better but slower to draw (e.g. anti-aliasing) is a setting as
 well, so visitors can turn it down if their device is struggling.
@@ -28,7 +28,7 @@ player list, and the switches for layers) are in React, and tell the map what to
 
 I tried this with real regions, on an M3 Max. A region of 1.2 million block faces was a 0.5 MB
 download, ready to draw in under a tenth of a second. At 2560 × 1440, a frame took 9 ms with blocks
-about 4 pixels wide, but 76 ms at 1 pixel, which is why zooming out needs the images.
+about 4 pixels wide, but 76 ms at 1 pixel, which is why zooming out needs the reliefs.
 
 On an iPhone 16 Pro Max, the same region was ready in 0.4 seconds. These are its times for a frame
 of the isometric view, at twice the CSS resolution, skipping chunks that are off the screen:
@@ -44,24 +44,24 @@ of the isometric view, at twice the CSS resolution, skipping chunks that are off
 | Stored for a full region | Size |
 | --- | --- |
 | Visible blocks | 0.7 to 1.3 MB |
-| Zoomed-out images, every level | 0.1 to 0.3 MB |
+| Reliefs, every level | 0.1 to 0.3 MB |
 | 3D models, ready to draw | 22 to 25 MB |
 | Isometric images, from one angle in daylight | 38 to 49 MB |
 
 ## Consequences
 
 - The page relies on the visitor's graphics chip, and I've only tried it on one phone, and a fast
-  one. Slower ones switch to the images sooner, but may need a lower resolution too.
+  one. Slower ones switch to the reliefs sooner, but may need a lower resolution too.
 - There's no isometric or 3D view of a large area, only the flat one.
 
 ## Considered Options
 
 - **Images for everything**, as Dynmap and squaremap do: the lightest for visitors, but every angle
   and time of day needs its own set, and they're redrawn whenever something changes.
-- **Zoomed-out images drawn at an angle**, as a landscape made from their heights: the view wouldn't
-  have to tip over, but it's more to draw, for hills that are tiny by then.
+- **Reliefs drawn at an angle**, as a landscape made from their heights: the view wouldn't have to
+  tip over, but it's more to draw, for hills that are tiny by then.
 - **3D models made by the service**, as BlueMap does up close: the browser has less to do, but
   there's over 30 times as much to store and send.
-- **A speed test when the page loads**, to pick when to switch to the images: it'd be right from the
-  start, but the phone took anywhere from 5 to 15 ms to draw about the same number of faces, as if
-  it only worked as hard as it had to, so a short test says little about what it can do.
+- **A speed test when the page loads**, to pick when to switch to the reliefs: it'd be right from
+  the start, but the phone took anywhere from 5 to 15 ms to draw about the same number of faces, as
+  if it only worked as hard as it had to, so a short test says little about what it can do.

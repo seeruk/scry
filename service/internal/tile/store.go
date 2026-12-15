@@ -11,6 +11,7 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/seeruk/go-errslog"
@@ -36,10 +37,62 @@ func NewStore(folder *storage.Folder) *Store {
 	return &Store{folder: folder}
 }
 
+// Maps returns the IDs of the maps that have any tiles.
+func (s *Store) Maps() ([]string, error) {
+	entries, err := s.folder.ReadDir("maps")
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	var ids []string
+	for _, entry := range entries {
+		if entry.IsDir() && mapID.MatchString(entry.Name()) {
+			ids = append(ids, entry.Name())
+		}
+	}
+	return ids, nil
+}
+
+// Positions returns where each of a map's tiles is.
+func (s *Store) Positions(mapID string) ([]Pos, error) {
+	folder, err := MapFolder(mapID)
+	if err != nil {
+		return nil, err
+	}
+	regions, err := s.folder.ReadDir(folder)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	var positions []Pos
+	for _, region := range regions {
+		if !region.IsDir() || !strings.HasPrefix(region.Name(), "r.") {
+			continue
+		}
+		files, err := s.folder.ReadDir(path.Join(folder, region.Name()))
+		if err != nil {
+			return nil, err
+		}
+		for _, file := range files {
+			var pos Pos
+			if _, err := fmt.Sscanf(file.Name(), "t.%d.%d.gz", &pos.X, &pos.Z); err == nil && !file.IsDir() {
+				positions = append(positions, pos)
+			}
+		}
+	}
+	return positions, nil
+}
+
 // Read returns a tile as it's stored, which is a chunk.Message from chunk.Marshal. It returns
 // fs.ErrNotExist if none of the tile has been explored.
 func (s *Store) Read(mapID string, pos Pos) ([]byte, error) {
-	folder, err := mapFolder(mapID)
+	folder, err := MapFolder(mapID)
 	if err != nil {
 		return nil, err
 	}
@@ -49,7 +102,7 @@ func (s *Store) Read(mapID string, pos Pos) ([]byte, error) {
 // ReplaceChunks stores a message's chunks, replacing any that the map already has. The rest of each
 // tile's chunks are kept. If it returns an error, some of the message's tiles may have been stored.
 func (s *Store) ReplaceChunks(ctx context.Context, mapID string, message chunk.Message) error {
-	folder, err := mapFolder(mapID)
+	folder, err := MapFolder(mapID)
 	if err != nil {
 		return err
 	}
@@ -132,7 +185,9 @@ func merge(existing, replacements chunk.Message) chunk.Message {
 	}
 }
 
-func mapFolder(id string) (string, error) {
+// MapFolder returns the folder that a map's kept in, in the storage folder. It returns ErrMapID if
+// the ID can't be used.
+func MapFolder(id string) (string, error) {
 	if !mapID.MatchString(id) {
 		return "", fmt.Errorf("%w: %q", ErrMapID, id)
 	}

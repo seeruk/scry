@@ -1,9 +1,17 @@
+import { MAX_LEVEL, RELIEF_WIDTH, type ReliefPos } from '../relief/relief';
 import { TILE_WIDTH, type TilePos } from '../tile/mesh';
 
-// MIN_ZOOM and MAX_ZOOM limit how wide a block is, in CSS pixels. Any further out, there's too much
-// to draw as blocks.
-export const MIN_ZOOM = 2.5;
+// MIN_ZOOM and MAX_ZOOM limit how wide a block is, in CSS pixels. At MIN_ZOOM, each pixel of the
+// highest level's reliefs is about as wide as a CSS pixel.
+export const MIN_ZOOM = 2 ** -MAX_LEVEL;
 export const MAX_ZOOM = 48;
+
+// RELIEF_ZOOM is how far out blocks are drawn. Any further out, there's too much to draw as blocks,
+// so the map's drawn from its reliefs, from straight above.
+export const RELIEF_ZOOM = 2.5;
+
+// From TIP_ZOOM out to RELIEF_ZOOM, the camera tips over until it's looking straight down
+const TIP_ZOOM = RELIEF_ZOOM * 2.4;
 
 // Sea level, which is the middle of what most maps show
 const GROUND = 63;
@@ -23,7 +31,8 @@ export interface TileBox {
 }
 
 // Angle is which way the camera looks, in radians. Its yaw is 0 with north at the top, and goes
-// anticlockwise. Its pitch is how far down it looks, up to a right angle.
+// anticlockwise. Its pitch is how far down it looks, up to a right angle, before it's tipped over
+// further by zooming out.
 export interface Angle {
   yaw: number;
   pitch: number;
@@ -42,10 +51,20 @@ export class Camera {
   width = 1;
   height = 1;
 
+  // isFlat is whether the map's drawn from its reliefs, as it's too far out for blocks
+  isFlat(): boolean {
+    return this.zoom <= RELIEF_ZOOM;
+  }
+
+  // reliefLevel is the level of reliefs to draw, with pixels about as wide as a CSS pixel or wider
+  reliefLevel(): number {
+    return clamp(Math.ceil(-Math.log2(this.zoom) - 1e-9), 0, MAX_LEVEL);
+  }
+
   // pan moves the map across the screen by some pixels
   pan(right: number, down: number) {
     const across = right / this.zoom;
-    const along = down / this.zoom / Math.sin(this.pitch);
+    const along = down / this.zoom / Math.sin(this.tippedPitch());
     const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
     this.moveTo(this.x - across * cos - along * sin, this.z + across * sin - along * cos);
   }
@@ -55,14 +74,15 @@ export class Camera {
     this.z = clamp(z, -FURTHEST, FURTHEST);
   }
 
-  // zoomBy zooms in by a factor, or out if it's under 1. What's at a point on the screen stays
-  // there, which is measured from the screen's middle.
+  // zoomBy zooms in by a factor, or out if it's under 1. What's at sea level at a point on the
+  // screen stays there, even as the camera tips over. The point's measured from the screen's
+  // middle.
   zoomBy(factor: number, right = 0, down = 0) {
-    const before = this.zoom;
-    const after = clamp(before * factor, MIN_ZOOM, MAX_ZOOM);
-    const moved = before / after - 1;
-    this.pan(right * moved, down * moved);
-    this.zoom = after;
+    const across = right / (this.width / 2), up = -down / (this.height / 2);
+    const before = this.groundAt(across, up, GROUND);
+    this.zoom = clamp(this.zoom * factor, MIN_ZOOM, MAX_ZOOM);
+    const after = this.groundAt(across, up, GROUND);
+    this.moveTo(this.x + before.x - after.x, this.z + before.z - after.z);
   }
 
   // matrix turns positions into where they are on the screen, for WebGL. The positions are from the
@@ -86,8 +106,8 @@ export class Camera {
   private depths(tiles: readonly TileBox[], back: Axis): [furthest: number, nearest: number] {
     if (tiles.length === 0) return [-1, 1];
     let furthest = Infinity, nearest = -Infinity;
-    for (const tile of tiles) {
-      const [lowest, highest] = this.span(back, tile);
+    for (const { pos, bottom, top } of tiles) {
+      const [lowest, highest] = this.span(back, squareOfTile(pos), bottom, top);
       furthest = Math.min(furthest, lowest - MODEL_REACH);
       nearest = Math.max(nearest, highest + MODEL_REACH);
     }
@@ -96,55 +116,99 @@ export class Camera {
 
   // offset is how far a tile's corner is from the camera's position, at a Y of 0
   offset(pos: TilePos): [x: number, y: number, z: number] {
-    return [pos.x * TILE_WIDTH - this.x, -GROUND, pos.z * TILE_WIDTH - this.z];
+    return this.offsetOf(squareOfTile(pos));
+  }
+
+  // reliefOffset is how far a relief's corner is from the camera's position, at a Y of 0
+  reliefOffset(pos: ReliefPos): [x: number, y: number, z: number] {
+    return this.offsetOf(squareOfRelief(pos));
+  }
+
+  private offsetOf({ west, north }: Square): [x: number, y: number, z: number] {
+    return [west - this.x, -GROUND, north - this.z];
   }
 
   // canSee is whether any of a tile could be on the screen, if it goes from `bottom` to `top`. It's
   // sometimes true for one that's just past a corner of the screen.
   canSee(pos: TilePos, bottom: number, top: number): boolean {
+    return this.canSeeSquare(squareOfTile(pos), bottom, top);
+  }
+
+  // canSeeRelief is whether any of a relief could be on the screen, when the camera's looking down
+  canSeeRelief(pos: ReliefPos): boolean {
+    return this.canSeeSquare(squareOfRelief(pos), GROUND, GROUND);
+  }
+
+  private canSeeSquare(square: Square, bottom: number, top: number): boolean {
     const { right, up } = this.axes();
     const overlaps = (axis: Axis, screen: number) => {
-      const [lowest, highest] = this.span(axis, { pos, bottom, top });
+      const [lowest, highest] = this.span(axis, square, bottom, top);
       return lowest < screen / 2 / this.zoom && highest > -screen / 2 / this.zoom;
     };
     return overlaps(right, this.width) && overlaps(up, this.height);
   }
 
-  // Finds how far a tile goes along an axis, from the camera's position, in blocks
-  private span(axis: Axis, { pos, bottom, top }: TileBox): [lowest: number, highest: number] {
-    const [x, y, z] = this.offset(pos);
-    const middle = axis[0] * (x + TILE_WIDTH / 2) + axis[1] * (y + (bottom + top) / 2) + axis[2] * (z + TILE_WIDTH / 2);
-    const reach = (Math.abs(axis[0]) + Math.abs(axis[2])) * TILE_WIDTH / 2 + Math.abs(axis[1]) * (top - bottom) / 2;
+  // Finds how far a square of the map goes along an axis, from the camera's position, in blocks, if
+  // it goes from `bottom` to `top`
+  private span(axis: Axis, square: Square, bottom: number, top: number): [lowest: number, highest: number] {
+    const [x, y, z] = this.offsetOf(square);
+    const half = square.width / 2;
+    const middle = axis[0] * (x + half) + axis[1] * (y + (bottom + top) / 2) + axis[2] * (z + half);
+    const reach = (Math.abs(axis[0]) + Math.abs(axis[2])) * half + Math.abs(axis[1]) * (top - bottom) / 2;
     return [middle - reach, middle + reach];
   }
 
   // tilesInView lists every tile that's on the screen, if they go from `bottom` to `top`, with the
   // closest to the middle first
   tilesInView(bottom: number, top: number): TilePos[] {
+    return this.squaresInView(TILE_WIDTH, bottom, top)
+      .filter(pos => this.canSee(pos, bottom, top))
+      .sort((a, b) => this.distance(a) - this.distance(b));
+  }
+
+  // reliefsInView lists every relief at a level that's on the screen when the camera's looking
+  // down, with the closest to the middle first
+  reliefsInView(level: number): ReliefPos[] {
+    return this.squaresInView(RELIEF_WIDTH * 2 ** level, GROUND, GROUND)
+      .map(({ x, z }) => ({ level, x, z }))
+      .filter(pos => this.canSeeRelief(pos))
+      .sort((a, b) => this.reliefDistance(a) - this.reliefDistance(b));
+  }
+
+  // Lists the squares of a width that the screen's corners are in, and every one between them
+  private squaresInView(width: number, bottom: number, top: number): { x: number; z: number }[] {
     const corners = [bottom, top].flatMap(y => [
       this.groundAt(-1, -1, y), this.groundAt(1, -1, y), this.groundAt(-1, 1, y), this.groundAt(1, 1, y),
     ]);
-    const tiles: TilePos[] = [];
-    const xs = corners.map(corner => Math.floor(corner.x / TILE_WIDTH));
-    const zs = corners.map(corner => Math.floor(corner.z / TILE_WIDTH));
+    const squares = [];
+    const xs = corners.map(corner => Math.floor(corner.x / width));
+    const zs = corners.map(corner => Math.floor(corner.z / width));
     for (let x = Math.min(...xs); x <= Math.max(...xs); x++) {
-      for (let z = Math.min(...zs); z <= Math.max(...zs); z++) {
-        if (this.canSee({ x, z }, bottom, top)) tiles.push({ x, z });
-      }
+      for (let z = Math.min(...zs); z <= Math.max(...zs); z++) squares.push({ x, z });
     }
-    return tiles.sort((a, b) => this.distance(a) - this.distance(b));
+    return squares;
   }
 
   // distance is how far a tile's middle is from the camera's position, in blocks
   distance(pos: TilePos): number {
-    const [x, , z] = this.offset(pos);
-    return Math.hypot(x + TILE_WIDTH / 2, z + TILE_WIDTH / 2);
+    return this.distanceTo(squareOfTile(pos));
+  }
+
+  // reliefDistance is how far a relief's middle is from the camera's position, in blocks
+  reliefDistance(pos: ReliefPos): number {
+    return this.distanceTo(squareOfRelief(pos));
+  }
+
+  private distanceTo(square: Square): number {
+    const [x, , z] = this.offsetOf(square);
+    return Math.hypot(x + square.width / 2, z + square.width / 2);
   }
 
   // Finds what's at a height at a point on the screen, which goes from -1 to 1 each way
   private groundAt(right: number, up: number, y: number): { x: number; z: number } {
     const across = right * this.width / 2 / this.zoom;
-    const along = (up * this.height / 2 / this.zoom - Math.cos(this.pitch) * (y - GROUND)) / Math.sin(this.pitch);
+    const pitch = this.tippedPitch();
+    const along = (up * this.height / 2 / this.zoom - Math.cos(pitch) * (y - GROUND)) / Math.sin(pitch);
     const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
     return { x: this.x + across * cos - along * sin, z: this.z - across * sin - along * cos };
   }
@@ -152,16 +216,41 @@ export class Camera {
   // Which way is right, up, and towards the visitor on the screen
   private axes(): { right: Axis; up: Axis; back: Axis } {
     const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
-    const down = Math.sin(this.pitch), level = Math.cos(this.pitch);
+    const pitch = this.tippedPitch();
+    const down = Math.sin(pitch), level = Math.cos(pitch);
     return {
       right: [cos, 0, -sin],
       up: [-down * sin, level, -down * cos],
       back: [level * sin, down, level * cos],
     };
   }
+
+  // Finds how far down the camera looks, which is its pitch until it's zoomed out past TIP_ZOOM.
+  // It's measured by how many times it's been zoomed out, so it's even under the visitor's fingers.
+  private tippedPitch(): number {
+    const tipped = clamp(Math.log(TIP_ZOOM / this.zoom) / Math.log(TIP_ZOOM / RELIEF_ZOOM), 0, 1);
+    const eased = tipped * tipped * (3 - 2 * tipped);
+    return this.pitch + (Math.PI / 2 - this.pitch) * eased;
+  }
 }
 
 type Axis = readonly [x: number, y: number, z: number];
+
+// Square is a square of a map, in blocks
+interface Square {
+  west: number;
+  north: number;
+  width: number;
+}
+
+function squareOfTile({ x, z }: TilePos): Square {
+  return { west: x * TILE_WIDTH, north: z * TILE_WIDTH, width: TILE_WIDTH };
+}
+
+function squareOfRelief({ level, x, z }: ReliefPos): Square {
+  const width = RELIEF_WIDTH * 2 ** level;
+  return { west: x * width, north: z * width, width };
+}
 
 export function clamp(value: number, lowest: number, highest: number): number {
   return Math.min(highest, Math.max(lowest, value));
