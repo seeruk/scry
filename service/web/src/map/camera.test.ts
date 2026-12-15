@@ -14,7 +14,7 @@ const isometric = (x = 0, z = 0) => cameraAt(x, z, Math.PI / 4, Math.PI / 6);
 // onScreen gives where a tile's corner is on the screen, in CSS pixels from the middle of it. The
 // rest is how far to go from that corner, at sea level, to be somewhere else in the tile.
 function onScreen(camera: Camera, tile: { x: number; z: number }, east = 0, up = 0, south = 0) {
-  const m = camera.matrix(), offset = camera.offset(tile);
+  const m = camera.matrix([]), offset = camera.offset(tile);
   const x = offset[0] + east, z = offset[2] + south;
   return {
     right: (m[0]! * x + m[4]! * up + m[8]! * z) * camera.width / 2,
@@ -83,6 +83,21 @@ test('every tile on the screen is listed, with the closest first', () => {
       }
     }
     expect(listed.size).toBeLessThan(40);
+  }
+});
+
+test("the depths of what's drawn are spread over most of the depths there are", () => {
+  for (const camera of [topDown(), isometric(), cameraAt(0, 0, 2.5, 1)]) {
+    const tiles = camera.tilesInView(60, 75).map(pos => ({ pos, bottom: 60, top: 75 }));
+    const m = camera.matrix(tiles);
+    const depths = tiles.flatMap(({ pos, bottom, top }) => {
+      const [x, , z] = camera.offset(pos);
+      return [0, 128].flatMap(east => [bottom, top].flatMap(y => [0, 128].map(south =>
+        m[2]! * (x + east) + m[6]! * (y - 63) + m[10]! * (z + south) + m[14]!)));
+    });
+    expect(Math.min(...depths)).toBeGreaterThan(-1);
+    expect(Math.max(...depths)).toBeLessThan(1);
+    expect(Math.max(...depths) - Math.min(...depths)).toBeGreaterThan(1.5);
   }
 });
 

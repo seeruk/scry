@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { type Corner, SIDES } from './asset-pack';
-import { FaceList, fluidFaces } from './faces';
+import { FaceList, FLUID_INSET, fluidFaces } from './faces';
 
 const outwards: Corner[] = [[0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]];
 
@@ -13,6 +13,14 @@ function facing([a, b, c]: Corner[]): number[] {
 
 test("a fluid's faces point outwards, as they're only drawn from the front", () => {
   expect(fluidFaces(1, 0, 0).map(face => facing(face.corners))).toEqual(outwards);
+});
+
+test("a fluid's faces are just inside its block, so a block in the fluid is drawn in front", () => {
+  const corners = fluidFaces(0.5, 0, 0).flatMap(face => face.corners).flat();
+  expect(Math.min(...corners)).toBe(FLUID_INSET);
+  expect(Math.max(...corners)).toBe(1 - FLUID_INSET);
+  const top = fluidFaces(0.5, 0, 0)[1]!.corners.map(([, y]) => y);
+  expect(top).toEqual(new Array(4).fill(0.5 - FLUID_INSET));
 });
 
 test('a face without a side is shaded by its angle', () => {

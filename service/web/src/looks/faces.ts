@@ -68,20 +68,24 @@ function shadeFromAngle([a, b, c]: Corner[]): number {
   return (x * x * shades.east + y * y * (y > 0 ? shades.up : shades.down) + z * z * shades.south) / total;
 }
 
+// FLUID_INSET is how far a fluid's faces are inside its block. As in the game, it's just enough for
+// the faces of a block that's in the fluid to go in front of them.
+export const FLUID_INSET = 0.001;
+
 // fluidFaces gives the faces of a block of fluid with its top at `height`, in the order of SIDES
 export function fluidFaces(height: number, still: number, flowing: number): Omit<Face, 'layer'>[] {
   // Flowing textures are twice the size, so only a quarter of one goes on each side
   const top = 0.5 - height / 2;
   const upright: Uv[] = [[0, top], [0, 0.5], [0.5, 0.5], [0.5, top]];
   const flat: Uv[] = [[0, 0], [0, 1], [1, 1], [1, 0]];
-  const h = height;
+  const low = FLUID_INSET, high = 1 - FLUID_INSET, surface = height - FLUID_INSET;
   const corners: Record<Side, Corner[]> = {
-    down: [[0, 0, 1], [0, 0, 0], [1, 0, 0], [1, 0, 1]],
-    up: [[0, h, 0], [0, h, 1], [1, h, 1], [1, h, 0]],
-    north: [[1, h, 0], [1, 0, 0], [0, 0, 0], [0, h, 0]],
-    south: [[0, h, 1], [0, 0, 1], [1, 0, 1], [1, h, 1]],
-    west: [[0, h, 0], [0, 0, 0], [0, 0, 1], [0, h, 1]],
-    east: [[1, h, 1], [1, 0, 1], [1, 0, 0], [1, h, 0]],
+    down: [[low, low, high], [low, low, low], [high, low, low], [high, low, high]],
+    up: [[low, surface, low], [low, surface, high], [high, surface, high], [high, surface, low]],
+    north: [[high, surface, low], [high, low, low], [low, low, low], [low, surface, low]],
+    south: [[low, surface, high], [low, low, high], [high, low, high], [high, surface, high]],
+    west: [[low, surface, low], [low, low, low], [low, low, high], [low, surface, high]],
+    east: [[high, surface, high], [high, low, high], [high, low, low], [high, surface, low]],
   };
   return SIDES.map(side => {
     const isFlat = side === 'up' || side === 'down';

@@ -11,6 +11,17 @@ const GROUND = 63;
 // The game doesn't let anyone go any further than this
 const FURTHEST = 30_000_000;
 
+// How far a model can stick out of its block, which the game allows up to a block each way
+const MODEL_REACH = 1;
+
+// TileBox is the space that a tile's blocks are in, from the bottom of the lowest to the top of the
+// highest
+export interface TileBox {
+  pos: TilePos;
+  bottom: number;
+  top: number;
+}
+
 // Angle is which way the camera looks, in radians. Its yaw is 0 with north at the top, and goes
 // anticlockwise. Its pitch is how far down it looks, up to a right angle.
 export interface Angle {
@@ -55,18 +66,32 @@ export class Camera {
   }
 
   // matrix turns positions into where they are on the screen, for WebGL. The positions are from the
-  // camera's own, as they'd be too big to be exact far from the middle of the world.
-  matrix(): Float32Array {
+  // camera's own, as they'd be too big to be exact far from the middle of the world. Its depths
+  // only go from the nearest of the tiles to the furthest, so that faces very close together are
+  // kept in order.
+  matrix(tiles: readonly TileBox[]): Float32Array {
     const { right, up, back } = this.axes();
     const x = 2 * this.zoom / this.width, y = 2 * this.zoom / this.height;
-    // Everything that could be on the screen is within this many blocks of the middle
-    const z = -1 / (4096 + (this.width + this.height) / this.zoom);
+    const [furthest, nearest] = this.depths(tiles, back);
+    const z = 2 / (furthest - nearest), shift = (nearest + furthest) / (nearest - furthest);
     return new Float32Array([
       right[0] * x, up[0] * y, back[0] * z, 0,
       right[1] * x, up[1] * y, back[1] * z, 0,
       right[2] * x, up[2] * y, back[2] * z, 0,
-      0, 0, 0, 1,
+      0, 0, shift, 1,
     ]);
+  }
+
+  // Finds how far the tiles go towards the visitor, with room for models that stick out of them
+  private depths(tiles: readonly TileBox[], back: Axis): [furthest: number, nearest: number] {
+    if (tiles.length === 0) return [-1, 1];
+    let furthest = Infinity, nearest = -Infinity;
+    for (const tile of tiles) {
+      const [lowest, highest] = this.span(back, tile);
+      furthest = Math.min(furthest, lowest - MODEL_REACH);
+      nearest = Math.max(nearest, highest + MODEL_REACH);
+    }
+    return [furthest, nearest];
   }
 
   // offset is how far a tile's corner is from the camera's position, at a Y of 0
@@ -78,15 +103,19 @@ export class Camera {
   // sometimes true for one that's just past a corner of the screen.
   canSee(pos: TilePos, bottom: number, top: number): boolean {
     const { right, up } = this.axes();
-    const [x, y, z] = this.offset(pos);
-    const middle = [x + TILE_WIDTH / 2, y + (bottom + top) / 2, z + TILE_WIDTH / 2] as const;
-    const reach = [TILE_WIDTH / 2, (top - bottom) / 2, TILE_WIDTH / 2] as const;
     const overlaps = (axis: Axis, screen: number) => {
-      const distance = Math.abs(axis[0] * middle[0] + axis[1] * middle[1] + axis[2] * middle[2]);
-      const size = Math.abs(axis[0]) * reach[0] + Math.abs(axis[1]) * reach[1] + Math.abs(axis[2]) * reach[2];
-      return distance - size < screen / 2 / this.zoom;
+      const [lowest, highest] = this.span(axis, { pos, bottom, top });
+      return lowest < screen / 2 / this.zoom && highest > -screen / 2 / this.zoom;
     };
     return overlaps(right, this.width) && overlaps(up, this.height);
+  }
+
+  // Finds how far a tile goes along an axis, from the camera's position, in blocks
+  private span(axis: Axis, { pos, bottom, top }: TileBox): [lowest: number, highest: number] {
+    const [x, y, z] = this.offset(pos);
+    const middle = axis[0] * (x + TILE_WIDTH / 2) + axis[1] * (y + (bottom + top) / 2) + axis[2] * (z + TILE_WIDTH / 2);
+    const reach = (Math.abs(axis[0]) + Math.abs(axis[2])) * TILE_WIDTH / 2 + Math.abs(axis[1]) * (top - bottom) / 2;
+    return [middle - reach, middle + reach];
   }
 
   // tilesInView lists every tile that's on the screen, if they go from `bottom` to `top`, with the

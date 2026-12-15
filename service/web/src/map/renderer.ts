@@ -114,7 +114,7 @@ export class Renderer {
     const { gl } = this;
     gl.depthMask(true);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    gl.uniformMatrix4fv(this.uniforms.matrix, false, camera.matrix());
+    gl.uniformMatrix4fv(this.uniforms.matrix, false, camera.matrix(tiles));
 
     gl.disable(gl.BLEND);
     gl.uniform1i(this.uniforms.translucent, 0);
