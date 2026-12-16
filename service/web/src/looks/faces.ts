@@ -2,9 +2,13 @@ import { type Cell, LAYER_SIZE } from './atlas';
 import { type Corner, type Face, type Layer, SIDES, type Side, type Uv } from './asset-pack';
 
 // FACE_TEXELS is how many sets of 4 numbers each face has in a FaceList's shapes: its first 4 have
-// a corner's X, Y, and Z, then its U. The next has the corners' Vs, and the last has where the
-// texture starts in the atlas, its size, and its layer.
-export const FACE_TEXELS = 6;
+// a corner's X, Y, and Z, then its U. The next has the corners' Vs, then where the texture starts
+// in the atlas, its size, and its layer. The last has what its colour's multiplied by for the way
+// it points, as the game shades each side, then 1 if it's a fluid's face, or 0 if not, and 2 zeros.
+export const FACE_TEXELS = 7;
+
+// MOST_FACES is the most faces a FaceList can have, so each one's index fits in 18 bits
+export const MOST_FACES = 2 ** 18;
 
 // INSIDE is the `cull` of a face that isn't against a side of its block
 export const INSIDE = 6;
@@ -47,7 +51,6 @@ export interface FaceLook {
   facing: number;
   // tint is an index in the look's tints, or undefined if it isn't tinted
   tint: number | undefined;
-  shade: number;
   // upward is how much it faces up, from 0 for one that's upright or faces down, to 1 for one that
   // faces straight up
   upward: number;
@@ -62,6 +65,7 @@ export interface FaceLook {
   // light is the least that it's lit by, from 0 to 15
   light: number;
   layer: Layer;
+  isFluid: boolean;
 }
 
 // FaceList collects every face that blocks are made up of, so each can be drawn by its index
@@ -71,27 +75,30 @@ export class FaceList {
 
   constructor(private readonly cells: Cell[]) {}
 
-  // add adds a face, and gives its index
-  add(face: Face): number {
+  // add adds a face, which is a fluid's if `isFluid` is true, and gives its index
+  add(face: Face, isFluid = false): number {
+    if (this.looks.length === MOST_FACES) throw new Error(`there are more than ${MOST_FACES} faces`);
     const { corners, uvs } = face;
+    const shade = face.shade ? shades[face.shade] : shadeFromAngle(corners);
     const cell = this.cells[face.texture]!;
     const u = (corner: number) => (cell.x + uvs[corner]![0] * cell.size) / LAYER_SIZE;
     const v = (corner: number) => (cell.y + uvs[corner]![1] * cell.size) / LAYER_SIZE;
     corners.forEach((corner, i) => this.numbers.push(...corner, u(i)));
     this.numbers.push(v(0), v(1), v(2), v(3));
     this.numbers.push(cell.x / LAYER_SIZE, cell.y / LAYER_SIZE, cell.size / LAYER_SIZE, cell.layer);
+    this.numbers.push(shade, isFluid ? 1 : 0, 0, 0);
 
     return this.looks.push({
       cull: face.cull ? SIDES.indexOf(face.cull) : INSIDE,
       facing: facingOf(corners),
       tint: face.tint,
-      shade: face.shade ? shades[face.shade] : shadeFromAngle(corners),
       upward: upwardOf(corners),
       fromAbove: areaFromAbove(corners),
       top: Math.max(...corners.map(([, y]) => y)),
       smoothing: face.ambientOcclusion === false ? undefined : smoothingOf(corners),
       light: face.light ?? 0,
       layer: face.layer,
+      isFluid,
     }) - 1;
   }
 

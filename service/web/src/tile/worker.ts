@@ -70,7 +70,7 @@ async function sendTile(map: string, pos: TilePos, options: MeshOptions) {
   const { solid, cutout, translucent } = mesh;
   send(
     { kind: 'tile', map, pos, tile: { mesh, passages } },
-    [solid.words.buffer, cutout.words.buffer, translucent.words.buffer, passages.buffer],
+    [solid.words.buffer, cutout.words.buffer, translucent.words.buffer, mesh.tints.buffer, passages.buffer],
   );
 }
 

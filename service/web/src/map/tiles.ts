@@ -3,10 +3,11 @@ import type { BuiltTile } from '../tile/worker';
 import type { Camera } from './camera';
 import { CaveCulling } from './cave-culling';
 import { Loader } from './loader';
+import { isLowOnMemory } from './memory';
 import type { DrawnTile, Renderer } from './renderer';
 
 // How much to keep on the graphics chip, in bytes, unless there's more that's near enough to the
-// screen to keep anyway. A tile's often 5 to 15 MB.
+// screen to keep anyway. Devices that are low on memory keep half as much. A tile's about 3 MB.
 const MAX_BYTES = 256 * 1024 * 1024;
 
 // How far past the screen's edges tiles are loaded, as a share of the way from its middle to its
@@ -29,7 +30,8 @@ export class Tiles {
       this.caves.remove(tile);
       renderer.remove(tile);
     };
-    this.loader = new Loader(({ x, z }) => `${x},${z}`, request, remove, MAX_BYTES);
+    const maxBytes = isLowOnMemory() ? MAX_BYTES / 2 : MAX_BYTES;
+    this.loader = new Loader(({ x, z }) => `${x},${z}`, request, remove, maxBytes);
   }
 
   // loadInView asks for the tiles that are missing from the screen, from its middle out, then those

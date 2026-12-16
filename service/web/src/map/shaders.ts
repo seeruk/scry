@@ -1,9 +1,9 @@
 import type { Layer } from '../looks/asset-pack';
 import { LAYER_SIZE } from '../looks/atlas';
-import { FACE_TEXELS, FLUID_INSET } from '../looks/faces';
+import { FACE_TEXELS, FLUID_INSET, MOST_FACES } from '../looks/faces';
 import { RELIEF_WIDTH } from '../relief/relief';
 import { CONTRAST, DARKEST, LIGHTEST, SUN } from '../tile/hillshade';
-import { HILLSHADE_STEP, LEVEL_HILLSHADE, LIGHT_STEPS, LOWEST_Y } from '../tile/mesh';
+import { HILLSHADE_STEP, LEVEL_HILLSHADE, LIGHT_BITS, LIGHT_STEPS, LOWEST_Y } from '../tile/mesh';
 
 // SHAPES_WIDTH is how wide the texture of the faces' shapes is. It fits a whole number of faces in
 // each row, and every device has textures of at least 2048.
@@ -49,8 +49,10 @@ precision highp sampler2D;
 precision highp usampler2D;
 
 uniform sampler2D shapes;
-// faces has the FACE_WORDS of the faces in one layer of a tile, one after another, 4 to a texel
+// faces has the FACE_WORDS of the faces in one layer of a tile, a texel each
 uniform usampler2D faces;
+// tints has the colours that the tile's faces are multiplied by, in a row
+uniform sampler2D tints;
 uniform mat4 matrix;
 // tipped is how far the camera's tipped over towards looking straight down, from 0 to 1. As it
 // goes up, faces are hillshaded more and their corners darkened less, until they're shaded as
@@ -66,40 +68,34 @@ flat out vec4 cell;
 out vec3 colour;
 flat out float depth;
 
-// The first 4 of the face's words, then the light at its corners
+// The face's words
 uvec4 face;
-uvec2 light;
-
-uvec4 facesTexel(int at) {
-  return texelFetch(faces, ivec2(at % ${FACES_WIDTH}, at / ${FACES_WIDTH}), 0);
-}
-
-// Reads the face's words, which start halfway through a texel if it's an odd one, as each face has
-// 6 of them
-void readFace(int index) {
-  uvec4 first = facesTexel(index * 3 / 2), second = facesTexel(index * 3 / 2 + 1);
-  bool odd = (index & 1) == 1;
-  face = odd ? uvec4(first.zw, second.xy) : first;
-  light = odd ? second.zw : second.xy;
-}
 
 vec4 shape(int part) {
-  int at = int(face.y & 0xFFFFFu) * ${FACE_TEXELS} + part;
+  int at = int(face.y & ${MOST_FACES - 1}u) * ${FACE_TEXELS} + part;
   return texelFetch(shapes, ivec2(at % ${SHAPES_WIDTH}, at / ${SHAPES_WIDTH}), 0);
 }
 
+// The height of a corner of a fluid's top, as a fraction of a block, from the face's words
+float fluidHeight(uint at) {
+  uint heights = at < 3u ? face.z >> (at * 8u) : face.w;
+  return float(heights & 255u) / 255.0;
+}
+
 void main() {
-  readFace(gl_VertexID / 4);
+  int index = gl_VertexID / 4;
+  face = texelFetch(faces, ivec2(index % ${FACES_WIDTH}, index / ${FACES_WIDTH}), 0);
   int corner = gl_VertexID % 4;
   vec4 position = shape(corner);
   uv = vec2(position.w, shape(4)[corner]);
   cell = shape(5);
+  vec4 look = shape(6);
+  bool isFluid = look.y > 0.5;
 
   // A fluid's top is as high as the face says at each corner, along with the tops of its sides.
   // Their textures are cut off there, rather than squashed.
-  if (face.w != 0u && position.y > 0.5) {
-    uint at = (position.z > 0.5 ? 2u : 0u) + (position.x > 0.5 ? 1u : 0u);
-    float height = float(face.w >> (at * 8u) & 255u) / 255.0;
+  if (isFluid && position.y > 0.5) {
+    float height = fluidHeight((position.z > 0.5 ? 2u : 0u) + (position.x > 0.5 ? 1u : 0u));
     position.y = height - ${FLUID_INSET};
     // A side goes down from its first corner to its second
     bool isSide = shape(1).y < 0.5;
@@ -109,15 +105,19 @@ void main() {
   vec3 block = vec3(face.x & 127u, float(face.x >> 14 & 4095u) + ${LOWEST_Y}.0, face.x >> 7 & 127u);
   vec3 grown = 0.5 + (position.xyz - 0.5) * ${GROWTH};
   gl_Position = matrix * vec4(block + grown + offset, 1.0);
-  depth = float(face.z >> 24);
+  depth = float(face.y >> 26);
 
-  vec3 tint = vec3(face.z >> 16 & 255u, face.z >> 8 & 255u, face.z & 255u) / 255.0;
-  float blocked = float(face.y >> (20u + uint(corner) * 2u) & 3u);
+  int tintIndex = int(face.z >> 28 | face.w >> 28 << 4);
+  vec3 tint = texelFetch(tints, ivec2(tintIndex, 0), 0).rgb;
+  float blocked = float(face.y >> (18u + uint(corner) * 2u) & 3u);
   float hillshade = 1.0 + (float(face.x >> 26) - ${glslFloat(LEVEL_HILLSHADE)}) * ${glslFloat(HILLSHADE_STEP)};
-  uvec2 cornerLight = light >> (uint(corner) * 8u) & 255u;
+  // A fluid's face has the same light at every corner, after the last corner's height
+  uvec2 cornerLight = isFluid
+    ? uvec2(face.w >> 8u, face.w >> ${8 + LIGHT_BITS}u) & ${2 ** LIGHT_BITS - 1}u
+    : uvec2(face.z, face.w) >> (uint(corner) * ${LIGHT_BITS}u) & ${2 ** LIGHT_BITS - 1}u;
   float fromBlocks = float(cornerLight.y) / ${LIGHT_STEPS}.0;
   float fromSky = mix(15.0, float(cornerLight.x) / ${LIGHT_STEPS}.0, sky);
-  float shade = (1.0 - blocked * ${glslFloat(BLOCKED_SHADE)} * (1.0 - tipped))
+  float shade = look.x * (1.0 - blocked * ${glslFloat(BLOCKED_SHADE)} * (1.0 - tipped))
     * hillshaded(mix(1.0, hillshade, tipped), fromBlocks);
   colour = tint * brightness(fromBlocks, fromSky) * shade;
 }`;

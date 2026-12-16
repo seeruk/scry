@@ -1,8 +1,9 @@
 import type { Reply, Request } from '../tile/worker';
 
-// The most workers that tiles are built in at once. Each keeps its own copy of how everything
-// looks, which is tens of megabytes.
+// The most workers that tiles are built in at once, and on devices that are low on memory. Each
+// keeps its own copy of how everything looks, which is tens of megabytes.
 const MAX_WORKERS = 4;
+const MAX_WORKERS_LOW_ON_MEMORY = 2;
 
 // Workers shares tiles out between a pool of workers, to whichever has the fewest left to build.
 // The first also does everything else, so only it gets what the graphics chip needs.
@@ -36,9 +37,9 @@ export class Workers {
 }
 
 // workerCount gives how many workers to build tiles in: one for each core but the page's, up to
-// MAX_WORKERS
-export function workerCount(cores: number): number {
-  return Math.min(Math.max(cores - 1, 1), MAX_WORKERS);
+// the most for the device's memory
+export function workerCount(cores: number, isLowOnMemory: boolean): number {
+  return Math.min(Math.max(cores - 1, 1), isLowOnMemory ? MAX_WORKERS_LOW_ON_MEMORY : MAX_WORKERS);
 }
 
 function isAboutTile(reply: Reply): boolean {

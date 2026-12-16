@@ -50,5 +50,9 @@ test("every worker's replies are received", () => {
 });
 
 test("there's a worker for each core but the page's, but at least one, and no more than 4", () => {
-  expect([1, 2, 4, 16].map(workerCount)).toEqual([1, 1, 3, 4]);
+  expect([1, 2, 4, 16].map(cores => workerCount(cores, false))).toEqual([1, 1, 3, 4]);
+});
+
+test('devices that are low on memory have no more than 2 workers', () => {
+  expect([2, 16].map(cores => workerCount(cores, true))).toEqual([1, 2]);
 });

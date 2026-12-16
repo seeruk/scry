@@ -24,6 +24,8 @@ export interface DrawnTile {
   top: number;
   bytes: number;
   faces: Record<Layer, Faces>;
+  // tints has the colours that faces are multiplied by, as a row of texels
+  tints: WebGLTexture;
   layers: number;
   passages: Uint8Array;
 }
@@ -48,8 +50,9 @@ interface Runs {
 // costs much more to draw than the faces between them, so those with the fewest between are joined.
 const MOST_RUNS = 4;
 
-// The texture unit that the faces being drawn are on
+// The texture units that the faces being drawn are on, and their tile's tints
 const FACES_UNIT = 5;
+const TINTS_UNIT = 6;
 
 // Each face is 2 triangles, split between its first and third corners
 const FACE_TRIANGLES = [0, 1, 2, 0, 2, 3];
@@ -189,10 +192,11 @@ export class Renderer {
   add(pos: TilePos, { mesh, passages }: BuiltTile): DrawnTile {
     const bytes = LAYERS.reduce((sum, layer) => sum + mesh[layer].words.byteLength + mesh[layer].ends.byteLength, 0);
     return {
-      pos, bottom: mesh.bottom, top: mesh.top, bytes: bytes + passages.byteLength,
+      pos, bottom: mesh.bottom, top: mesh.top, bytes: bytes + mesh.tints.byteLength + passages.byteLength,
       faces: {
         solid: this.upload(mesh.solid), cutout: this.upload(mesh.cutout), translucent: this.upload(mesh.translucent),
       },
+      tints: this.uploadTints(mesh.tints),
       layers: mesh.layers,
       passages,
     };
@@ -200,6 +204,7 @@ export class Renderer {
 
   remove(tile: DrawnTile) {
     for (const layer of LAYERS) this.gl.deleteTexture(tile.faces[layer].texture);
+    this.gl.deleteTexture(tile.tints);
   }
 
   // setBackground sets the colour behind the map, where nothing's been explored, as it is in full
@@ -332,29 +337,41 @@ export class Renderer {
     if (count < words.length / FACE_WORDS) {
       console.warn(`A tile has ${words.length / FACE_WORDS} faces in a layer, so only ${most} of them are drawn`);
     }
-    const kept = words.subarray(0, count * FACE_WORDS);
     this.fitIndices(count);
 
     gl.activeTexture(gl.TEXTURE0 + FACES_UNIT);
     const texture = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, texture);
-    const texels = Math.ceil(kept.length / 4);
-    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32UI, FACES_WIDTH, Math.max(1, Math.ceil(texels / FACES_WIDTH)));
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32UI, FACES_WIDTH, Math.max(1, Math.ceil(count / FACES_WIDTH)));
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    // Whole rows, then what's left in a row of its own, which might end partway through a texel
-    const rows = Math.floor(texels / FACES_WIDTH);
-    const inRows = rows * FACES_WIDTH * 4;
+    // Whole rows, then what's left in a row of its own. Each face is a texel.
+    const rows = Math.floor(count / FACES_WIDTH);
+    const inRows = rows * FACES_WIDTH * FACE_WORDS;
     if (rows > 0) {
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, FACES_WIDTH, rows, gl.RGBA_INTEGER, gl.UNSIGNED_INT,
-        kept.subarray(0, inRows));
+        words.subarray(0, inRows));
     }
-    if (kept.length > inRows) {
-      const rest = new Uint32Array((texels - rows * FACES_WIDTH) * 4);
-      rest.set(kept.subarray(inRows));
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, rows, rest.length / 4, 1, gl.RGBA_INTEGER, gl.UNSIGNED_INT, rest);
+    if (count > rows * FACES_WIDTH) {
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, rows, count - rows * FACES_WIDTH, 1, gl.RGBA_INTEGER, gl.UNSIGNED_INT,
+        words.subarray(inRows, count * FACE_WORDS));
     }
     return { texture, ends: ends.map(end => Math.min(end, count)) };
+  }
+
+  // Gives the graphics chip a tile's tints, as a row of texels with one for each
+  private uploadTints(tints: Uint32Array): WebGLTexture {
+    const { gl } = this;
+    gl.activeTexture(gl.TEXTURE0 + TINTS_UNIT);
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    const pixels = new Uint8Array(Math.max(1, tints.length) * 4);
+    tints.forEach((tint, i) => pixels.set([tint >> 16 & 255, tint >> 8 & 255, tint & 255, 255], i * 4));
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, pixels.length / 4, 1);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, pixels.length / 4, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    return texture;
   }
 
   // Makes sure there are indices for at least `faces` faces, with room to spare
@@ -393,6 +410,8 @@ export class Renderer {
     gl.uniform3f(offset, ...camera.offset(tile.pos));
     gl.activeTexture(gl.TEXTURE0 + FACES_UNIT);
     gl.bindTexture(gl.TEXTURE_2D, faces.texture);
+    gl.activeTexture(gl.TEXTURE0 + TINTS_UNIT);
+    gl.bindTexture(gl.TEXTURE_2D, tile.tints);
     if (this.multiDraw) {
       this.multiDraw.multiDrawElementsWEBGL(gl.TRIANGLES, counts, 0, gl.UNSIGNED_INT, offsets, 0, counts.length);
       return;
@@ -426,6 +445,7 @@ function linkBlocks(gl: WebGL2RenderingContext, layer: Layer): BlockProgram {
   gl.uniform1i(gl.getUniformLocation(program, 'shapes'), 0);
   gl.uniform1i(gl.getUniformLocation(program, 'atlas'), 1);
   gl.uniform1i(gl.getUniformLocation(program, 'faces'), FACES_UNIT);
+  gl.uniform1i(gl.getUniformLocation(program, 'tints'), TINTS_UNIT);
   return {
     program,
     uniforms: {

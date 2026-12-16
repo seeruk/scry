@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { type Corner, SIDES } from './asset-pack';
-import { ASKEW, cubeFaces, FaceList, FLUID_INSET, fluidFaces } from './faces';
+import { ASKEW, cubeFaces, FACE_TEXELS, FaceList, FLUID_INSET, fluidFaces } from './faces';
 
 const outwards: Corner[] = [[0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]];
 
@@ -44,10 +44,19 @@ test('a face without a side is shaded by its angle, and knows how much it faces 
   const slope: Corner[] = [[0, 1, 0], [0, 0, 1], [1, 0, 1], [1, 1, 0]];
   faces.add({ corners: slope, uvs: [[0, 0], [0, 1], [1, 1], [1, 0]], texture: 0, layer: 'solid' });
 
-  expect(faces.looks.map(look => look.shade)).toEqual([0.5, 1, 0.8, 0.8, 0.6, 0.6, 0.9]);
+  expect(lastTexels(faces).map(([shade]) => shade)).toEqual([0.5, 1, 0.8, 0.8, 0.6, 0.6, 0.9].map(Math.fround));
   expect(faces.looks.map(look => look.upward)).toEqual([0, 1, 0, 0, 0, 0, 0.5]);
   expect(faces.looks.map(look => look.smoothing?.side)).toEqual([0, 1, 2, 3, 4, 5, undefined]);
   expect(faces.looks.slice(0, SIDES.length).every(look => look.cull === 6)).toBe(true);
+});
+
+test("a fluid's faces are marked as a fluid's", () => {
+  const faces = new FaceList([{ layer: 0, x: 0, y: 0, size: 16 }]);
+  const [, top] = cubeFaces(0);
+  faces.add(top!);
+  faces.add(top!, true);
+  expect(lastTexels(faces).map(([, isFluid]) => isFluid)).toEqual([0, 1]);
+  expect(faces.looks.map(look => look.isFluid)).toEqual([false, true]);
 });
 
 test('a face knows which side it points the same way as, if any', () => {
@@ -66,3 +75,10 @@ test('only faces with ambient occlusion have their light smoothed, as in the gam
   faces.add({ ...top!, ambientOcclusion: false });
   expect(faces.looks.map(look => look.smoothing?.side)).toEqual([1, 1, undefined]);
 });
+
+// lastTexels gives the last 4 numbers of each face's shapes
+function lastTexels(faces: FaceList): number[][] {
+  const shapes = faces.shapes();
+  const end = (face: number) => (face + 1) * FACE_TEXELS * 4;
+  return faces.looks.map((_, face) => Array.from(shapes.subarray(end(face) - 4, end(face))));
+}

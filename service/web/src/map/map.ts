@@ -6,6 +6,7 @@ import { type ClockTime, Clocks } from './clocks';
 import { listenForGestures } from './gestures';
 import { type Light, lightAt, mixLight, pinnedTicks } from './lighting';
 import { backgroundOf, type MapDetails, samePlace } from './maps';
+import { isLowOnMemory } from './memory';
 import { FrameCounter, leastFrameTime, measureScreenFrame, ReliefZoomFinder, STILL } from './pace';
 import { Reliefs } from './reliefs';
 import { Renderer } from './renderer';
@@ -96,7 +97,7 @@ export class WorldMap {
   // wanted is the ID of the map in the page's address, until the list of maps is loaded
   private wanted: string | undefined;
   private readonly workers = new Workers(
-    workerCount(navigator.hardwareConcurrency),
+    workerCount(navigator.hardwareConcurrency, isLowOnMemory()),
     () => new Worker(new URL('../tile/worker.ts', import.meta.url), { type: 'module' }),
     reply => this.receive(reply),
   );

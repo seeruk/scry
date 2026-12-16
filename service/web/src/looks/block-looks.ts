@@ -172,6 +172,6 @@ function surfaceHeight(properties: string): number {
 // Adds a fluid's faces, and gives the first one's index
 function addFluid(fluid: Fluid, light: number, faces: FaceList): number {
   const first = faces.looks.length;
-  for (const face of fluidFaces(fluid.still, fluid.flowing)) faces.add({ ...face, layer: fluid.layer, light });
+  for (const face of fluidFaces(fluid.still, fluid.flowing)) faces.add({ ...face, layer: fluid.layer, light }, true);
   return first;
 }

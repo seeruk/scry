@@ -1,4 +1,4 @@
-import type { Layer } from '../looks/asset-pack';
+import { type Layer, SIDES } from '../looks/asset-pack';
 import type { BiomeColours } from '../looks/biomes';
 import type { BlockLook, FluidLook, Tint } from '../looks/block-looks';
 import { FACINGS, type FaceLook, SIDE_STEPS } from '../looks/faces';
@@ -10,22 +10,29 @@ import { type Chunk, DOWN, type Message, UP } from './message';
 export const TILE_CHUNKS = 8;
 export const TILE_WIDTH = TILE_CHUNKS * 16;
 
-// FACE_WORDS is how many 32-bit numbers each face in a Mesh has:
+// FACE_WORDS is how many 32-bit numbers each face in a Mesh has, which fill a texel:
 //
 // - Where its block is in the tile: 7 bits of X, 7 of Z, and 12 of its Y above LOWEST_Y. Then 6
 //   bits for how hillshaded it is, in HILLSHADE_STEPs from LEVEL_HILLSHADE.
-// - 20 bits for the face's index in the looks' shapes, then 2 bits for each of its corners, in the
-//   order of the shape's, for how many of the blocks around it are in the way of light.
-// - 24 bits for the colour to multiply it by, then how many blocks of water it's under.
-// - For a fluid's face, the height of each corner of the fluid's top, as in a Chunk's
-//   `fluidCorners`. It's 0 for every other face.
-// - The daylight at each of its corners, a byte each, from the lowest, in LIGHT_STEPS of a level.
-// - The light from other blocks at each of its corners, in the same way.
-export const FACE_WORDS = 6;
+// - 18 bits for the face's index in the looks' shapes, then 2 bits for each of its corners, in the
+//   order of the shape's, for how many of the blocks around it are in the way of light. Then 6 bits
+//   for how many blocks of water it's under, up to MOST_DEPTH.
+// - The daylight at each of its corners, in LIGHT_BITS each, from the lowest, in LIGHT_STEPS of a
+//   level. Then the lower 4 bits of its tint's index in the Mesh's `tints`.
+// - The light from other blocks at each of its corners, in the same way. Then the higher 4 bits of
+//   its tint's index.
+//
+// A fluid's face is lit evenly, so its last 2 words have the heights of the corners of the fluid's
+// top instead, as in a Chunk's `fluidCorners`. The third has the first 3 corners' in its lower 24
+// bits, and the fourth has the last corner's in its lower 8, then the face's daylight and its light
+// from other blocks, in LIGHT_BITS each. Both still end with half of the tint's index.
+export const FACE_WORDS = 4;
 
 // LIGHT_STEPS is how many steps each level of light at a face's corners is split into, so the
-// averages that smooth lighting makes keep their fractions, as in the game
-export const LIGHT_STEPS = 16;
+// averages that smooth lighting makes keep most of their fractions, and LIGHT_BITS is how many bits
+// each corner's light takes
+export const LIGHT_STEPS = 8;
+export const LIGHT_BITS = 7;
 
 // LOWEST_Y is the lowest that the game lets any world go
 export const LOWEST_Y = -2048;
@@ -39,13 +46,27 @@ const WHITE = 0xffffff;
 const NOT_FLUID = 0;
 const NO_WATER = -Infinity;
 
+// DOWNWARD is the `facing` of faces that point straight down
+const DOWNWARD = SIDES.indexOf('down');
+
+// The most blocks of water that a face is darkened by, and the most tints a tile can have, as many
+// as fit in their bits of a face's words
+const MOST_DEPTH = 63;
+const MOST_TINTS = 256;
+
+// LIGHT_MASK has the bits of one corner's light, and EVERY_CORNER is what a corner's light is
+// multiplied by to give every corner the same
+const LIGHT_MASK = (1 << LIGHT_BITS) - 1;
+const EVERY_CORNER = 1 | 1 << LIGHT_BITS | 1 << 2 * LIGHT_BITS | 1 << 3 * LIGHT_BITS;
+
 // TilePos is where a tile is on its map, in tiles
 export interface TilePos {
   x: number;
   z: number;
 }
 
-// Mesh is every face of a tile that can be seen, ready to draw
+// Mesh is every face of a tile that can be seen, ready to draw. Every view looks down, so it leaves
+// out faces that point straight down, which none of them see.
 export interface Mesh {
   // solid has the faces whose textures can't be seen through, cutout those with holes in them, and
   // translucent those that can be partly seen through, which are drawn after the others
@@ -57,6 +78,8 @@ export interface Mesh {
   top: number;
   // layers is how many sections high it is, from the message's `minY` up to its highest block
   layers: number;
+  // tints has the colours that faces are multiplied by, as 0xRRGGBB, which they pick by their index
+  tints: Uint32Array;
 }
 
 // LayerFaces is the faces of a tile in one layer, grouped by their `facing`, then by the section
@@ -137,6 +160,7 @@ class MeshBuilder {
   private readonly fullBlocks: FullBlocks;
   // chunks has the tile's chunks, by their X and Z in it, in chunks
   private readonly chunks: (Chunk | undefined)[] = new Array(TILE_CHUNKS * TILE_CHUNKS);
+  private readonly tints = new Tints();
 
   constructor(
     private readonly message: Message,
@@ -178,6 +202,7 @@ class MeshBuilder {
       bottom,
       top,
       layers,
+      tints: Uint32Array.from(this.tints.colours),
     };
   }
 
@@ -289,7 +314,7 @@ class MeshBuilder {
       const { fluid, hasWater } = this.blocks[chunk.states[i]!]!;
       const sides = fluid?.isWater ? chunk.sides[i]! : chunk.waterSides[i]!;
       if (sides & UP) surfaces[column] = height + 1;
-      depths[i] = Math.min(255, Math.max(0, surfaces[column]! - height));
+      depths[i] = Math.min(MOST_DEPTH, Math.max(0, surfaces[column]! - height));
       if (!hasWater || sides & DOWN) surfaces[column] = NO_WATER;
     }
     return depths;
@@ -326,22 +351,28 @@ class MeshBuilder {
     corners: number,
   ) {
     const look = this.looks.blocks.faces.looks[face]!;
+    if (look.facing === DOWNWARD) return;
     // Faces are only hillshaded as much as they face up
     const steps = Math.round((hillshade - 1) * look.upward / HILLSHADE_STEP) + LEVEL_HILLSHADE;
     const position = chunk.positions[index]!;
     const lit = this.options.smoothLighting && look.smoothing
       ? this.smoothLight(chunk, position, look)
       : flatLight(chunk.light.faced(position, side), look);
+    // Water's own faces are its surface, so only what's behind them is tinted by its depth
+    const tintedBy = look.layer === 'translucent' ? 0 : depth;
+    let third = lit.daylight, fourth = lit.fromBlocks;
+    if (look.isFluid) {
+      third = corners & 0xffffff;
+      fourth = corners >>> 24 | (lit.daylight & LIGHT_MASK) << 8 | (lit.fromBlocks & LIGHT_MASK) << 8 + LIGHT_BITS;
+    }
+    const tint = this.tints.add(colour);
     this.layers[look.layer].add(
       look.facing,
       section,
       (place | steps << 26) >>> 0,
-      (face | lit.blocked << 20) >>> 0,
-      // Water's own faces are its surface, so only what's behind them is tinted by its depth
-      (shaded(colour, look.shade) | (look.layer === 'translucent' ? 0 : depth) << 24) >>> 0,
-      corners,
-      lit.daylight,
-      lit.fromBlocks,
+      (face | lit.blocked << 18 | tintedBy << 26) >>> 0,
+      (third | (tint & 15) << 28) >>> 0,
+      (fourth | tint >> 4 << 28) >>> 0,
     );
   }
 
@@ -370,8 +401,8 @@ class MeshBuilder {
     let daylight = 0, fromBlocks = 0, blocked = 0;
     for (let i = 0; i < corners.length; i++) {
       const lit = lightAtCorner(front, corners[i]!, near);
-      daylight |= lit.daylight << i * 8;
-      fromBlocks |= withOwnLight(lit.fromBlocks, look) << i * 8;
+      daylight |= lit.daylight << i * LIGHT_BITS;
+      fromBlocks |= withOwnLight(lit.fromBlocks, look) << i * LIGHT_BITS;
       blocked |= lit.blocked << i * 2;
     }
     return { daylight: daylight >>> 0, fromBlocks: fromBlocks >>> 0, blocked };
@@ -411,7 +442,7 @@ interface CornerLight {
 // flatLight gives each corner of a face the same light, from the space it faces
 function flatLight(light: number, look: FaceLook): CornerLight {
   const daylight = (light >> 4) * LIGHT_STEPS, fromBlocks = withOwnLight((light & 15) * LIGHT_STEPS, look);
-  return { daylight: daylight * 0x01010101 >>> 0, fromBlocks: fromBlocks * 0x01010101 >>> 0, blocked: 0 };
+  return { daylight: daylight * EVERY_CORNER, fromBlocks: fromBlocks * EVERY_CORNER, blocked: 0 };
 }
 
 // FullBlocks has where a tile's visible full blocks are, with a bit for each space in the tile from
@@ -502,11 +533,6 @@ function colourOf(tint: Tint | undefined, biome: BiomeColours): number {
   return typeof tint === 'number' ? tint : biome[tint];
 }
 
-function shaded(colour: number, shade: number): number {
-  const channel = (value: number) => Math.min(255, Math.round(value * shade));
-  return channel(colour >> 16) << 16 | channel(colour >> 8 & 0xff) << 8 | channel(colour & 0xff);
-}
-
 // scramble turns a position into a number that looks random
 function scramble(x: number, y: number, z: number): number {
   let hash = Math.imul(x, 3129871) ^ Math.imul(z, 116129781) ^ y;
@@ -522,18 +548,13 @@ class Words {
   private sections = new Uint16Array(16384);
   private count = 0;
 
-  add(
-    facing: number, section: number,
-    first: number, second: number, third: number, fourth: number, fifth: number, sixth: number,
-  ) {
+  add(facing: number, section: number, first: number, second: number, third: number, fourth: number) {
     if (this.count === this.facings.length) this.grow();
     const at = this.count * FACE_WORDS;
     this.words[at] = first;
     this.words[at + 1] = second;
     this.words[at + 2] = third;
     this.words[at + 3] = fourth;
-    this.words[at + 4] = fifth;
-    this.words[at + 5] = sixth;
     this.facings[this.count] = facing;
     this.sections[this.count++] = section;
   }
@@ -566,5 +587,32 @@ class Words {
       words.set(face, next[group(i)]!++ * FACE_WORDS);
     }
     return { words, ends };
+  }
+}
+
+// Tints collects the colours that a tile's faces are multiplied by, up to MOST_TINTS. Once there
+// are that many, each new colour is swapped for the closest of them.
+class Tints {
+  readonly colours: number[] = [];
+  private readonly indexes = new Map<number, number>();
+
+  // add adds a colour, as 0xRRGGBB, if it's new, and gives its index in `colours`
+  add(colour: number): number {
+    const known = this.indexes.get(colour);
+    if (known !== undefined) return known;
+    const index = this.colours.length < MOST_TINTS ? this.colours.push(colour) - 1 : this.closest(colour);
+    this.indexes.set(colour, index);
+    return index;
+  }
+
+  private closest(colour: number): number {
+    const distance = (other: number) =>
+      [16, 8, 0].reduce((sum, shift) => sum + ((colour >> shift & 255) - (other >> shift & 255)) ** 2, 0);
+    let closest = 0, closestDistance = Infinity;
+    this.colours.forEach((other, i) => {
+      const otherDistance = distance(other);
+      if (otherDistance < closestDistance) [closest, closestDistance] = [i, otherDistance];
+    });
+    return closest;
   }
 }
