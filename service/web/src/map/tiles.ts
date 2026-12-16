@@ -24,18 +24,25 @@ export class Tiles {
   readonly caves = new CaveCulling();
   private readonly loader: Loader<TilePos, DrawnTile>;
 
-  // `request` asks for a tile, which has to lead to `add` or `retryLater`
-  constructor(private readonly renderer: Renderer, request: (pos: TilePos) => void) {
+  // `request` asks for a tile, which has to lead to `add` or `retryLater`, with at most
+  // `maxLoading` on their way at once. `drop` asks to drop a tile that's no longer wanted, which
+  // has to lead to `forgetDropped`, or to `add` or `retryLater` if it's too late to.
+  constructor(
+    private readonly renderer: Renderer,
+    request: (pos: TilePos) => void,
+    drop: (pos: TilePos) => void,
+    maxLoading: number,
+  ) {
     const remove = (tile: DrawnTile) => {
       this.caves.remove(tile);
       renderer.remove(tile);
     };
     const maxBytes = isLowOnMemory() ? MAX_BYTES / 2 : MAX_BYTES;
-    this.loader = new Loader(({ x, z }) => `${x},${z}`, request, remove, maxBytes);
+    this.loader = new Loader(({ x, z }) => `${x},${z}`, request, remove, maxLoading, maxBytes, drop);
   }
 
   // loadInView asks for the tiles that are missing from the screen, from its middle out, then those
-  // just past its edges
+  // just past its edges, and to drop those that are loading but are no longer in either
   loadInView(camera: Camera) {
     this.loader.load([
       ...camera.tilesInView(LIKELY_BOTTOM, LIKELY_TOP),
@@ -50,7 +57,13 @@ export class Tiles {
     if (drawn) this.caves.add(drawn);
   }
 
-  // removeAll removes every one of its tiles from the graphics chip, once they're no longer needed
+  // forgetDropped forgets a tile that was dropped before it was built, so it can be asked for again
+  forgetDropped(pos: TilePos) {
+    this.loader.forgetDropped(pos);
+  }
+
+  // removeAll removes every one of its tiles from the graphics chip, and asks to drop those that
+  // are loading, once they're no longer needed
   removeAll() {
     this.loader.removeAll();
   }

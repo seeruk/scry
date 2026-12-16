@@ -1,4 +1,5 @@
 import type { DrawnLooks } from '../looks/looks';
+import type { TilePos } from '../tile/mesh';
 import type { Reply, Request } from '../tile/worker';
 import { type Place, readPlace, type Time, type View, writePlace } from './address';
 import { type Angle, Camera, MAX_ZOOM, MIN_ZOOM, nextCorner } from './camera';
@@ -296,7 +297,9 @@ export class WorldMap {
 
   private tilesOf(map: MapDetails): Tiles {
     const options = { smoothLighting: this.state.settings.smoothLighting, showMissing: SHOW_MISSING };
-    return new Tiles(this.renderer, pos => this.ask({ kind: 'tile', map: map.id, pos, options }));
+    const request = (pos: TilePos) => this.ask({ kind: 'tile', map: map.id, pos, options });
+    const drop = (pos: TilePos) => this.ask({ kind: 'drop', map: map.id, pos });
+    return new Tiles(this.renderer, request, drop, this.workers.tilesAtOnce);
   }
 
   // Builds the shown map's tiles again, with the settings as they are now
@@ -372,6 +375,11 @@ export class WorldMap {
         if (reply.map !== this.shown?.map.id) return;
         this.shown.tiles.add(reply.pos, reply.tile);
         this.changeState({ problem: undefined });
+        this.redraw();
+        break;
+      case 'dropped':
+        if (reply.map !== this.shown?.map.id) return;
+        this.shown.tiles.forgetDropped(reply.pos);
         this.redraw();
         break;
       case 'relief':

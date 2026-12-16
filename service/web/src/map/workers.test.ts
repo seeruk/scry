@@ -43,10 +43,26 @@ test('tiles go to whichever worker has the fewest left to build, and everything 
     .toEqual([['looks', 0, 3], [1, 4], [2, 5]]);
 });
 
+test('a tile is dropped by the worker it was given to, until it replies about it', () => {
+  const { workers, fakes } = poolOf(2);
+  workers.ask(tile(0));
+  workers.ask(tile(1));
+  workers.ask({ kind: 'drop', map: 'overworld', pos: { x: 1, z: 0 } });
+  fakes[1]!.reply({ kind: 'dropped', map: 'overworld', pos: { x: 1, z: 0 } });
+  workers.ask({ kind: 'drop', map: 'overworld', pos: { x: 1, z: 0 } });
+  workers.ask(tile(2));
+
+  expect(fakes.map(fake => fake.asked.map(request => request.kind))).toEqual([['tile'], ['tile', 'drop', 'tile']]);
+});
+
 test("every worker's replies are received", () => {
   const { fakes, received } = poolOf(2);
   fakes[1]!.reply({ kind: 'clocks', times: [] });
   expect(received).toEqual([{ kind: 'clocks', times: [] }]);
+});
+
+test('each worker is given 2 tiles at once', () => {
+  expect(poolOf(3).workers.tilesAtOnce).toBe(6);
 });
 
 test("there's a worker for each core but the page's, but at least one, and no more than 4", () => {

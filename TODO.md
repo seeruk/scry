@@ -18,6 +18,10 @@ of the page's time, and cave culling under 0.2 ms when a tile's added, or the ca
    work them out once, and send them with the tile. Leave meshing in the page, as a tile's faces
    are 10 to 20 times bigger than the tile as it's stored.
 
+## The map
+
+- **Coordinates of the block under the pointer.**
+
 ## Tidying up
 
 - **Remove what's kept only for older connectors,** as nothing has to read what they sent until the
@@ -34,13 +38,5 @@ of the page's time, and cave culling under 0.2 ms when a tile's added, or the ca
 
 ## Not decided
 
-- Dropping stale requests, i.e. skipping a tile that's left the view while it waited. With the pool
-  of workers, at most 6 tiles wait, shared between them, so one that's stale only holds the others
-  up a little. It's only worth it if moving around on phones feels slow.
-- Coordinates of the block under the pointer.
-- Walls along a tile's edges while the tile next to it is still loading. Without them, the bits of
-  cave a tile keeps show through the gap.
-- Merging flat runs of faces into one. It saves memory, but costs something in how maps look.
-- Occlusion queries.
 - A 3D view, e.g. a prototype in `lab/` with reliefs drawn as height maps past the tiles near the
   camera, and fog past that.

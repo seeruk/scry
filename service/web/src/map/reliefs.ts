@@ -6,6 +6,9 @@ import type { DrawnRelief, Renderer, ReliefPart } from './renderer';
 // How many levels down reliefs are looked for, to draw in place of one that's still loading
 const LEVELS_BELOW = 2;
 
+// How many reliefs can be on their way at once
+const MAX_LOADING = 6;
+
 // How much to keep on the graphics chip, in bytes, unless there's more on the screen. A relief's
 // 96 KB.
 const MAX_BYTES = 64 * 1024 * 1024;
@@ -17,7 +20,9 @@ export class Reliefs {
   // `request` asks for a relief, which has to lead to `add` or `retryLater`
   constructor(private readonly renderer: Renderer, request: (pos: ReliefPos) => void) {
     this.loader = new Loader(
-      ({ level, x, z }) => `${level},${x},${z}`, request, relief => renderer.removeRelief(relief), MAX_BYTES);
+      ({ level, x, z }) => `${level},${x},${z}`, request, relief => renderer.removeRelief(relief),
+      MAX_LOADING, MAX_BYTES,
+    );
   }
 
   // loadInView asks for the reliefs at the camera's level that are missing from the screen, from
