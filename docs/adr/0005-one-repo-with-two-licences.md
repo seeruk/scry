@@ -11,12 +11,15 @@ if we need to. Their licences depend on what they run with:
 
 `main` has the newest version of everything. A game version that's older, but still supported, gets
 a branch for its connector, which only gets fixes. The service is only ever released from `main`,
-and it keeps working with older connectors, as servers don't all update at once.
+and from the first release on, it keeps working with older connectors, as servers don't all update
+at once. Until then, what's sent and stored changes as decisions are made, and everything's imported
+again, so nothing's kept for older connectors.
 
 ## Consequences
 
 - Code can't be moved from `service/` to `connector/` without thinking about its licence. That's
   only simple while I've written all of it.
+- Until the first release, changing what's sent means importing every world again.
 
 ## Considered Options
 

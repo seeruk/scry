@@ -212,8 +212,10 @@ get a 304 if it hasn't.
 
 ## Changing it
 
-Older connectors have to keep working (see [ADR 0005](adr/0005-one-repo-with-two-licences.md)), so
-any change needs a new version, and the service has to keep reading the old ones. Tiles are stored
-in the version they were last written in, so pages have to read the old ones too.
+Until the first release, the format changes freely, and everything's imported again (see
+[ADR 0005](adr/0005-one-repo-with-two-licences.md)), so nothing has to read older versions. After
+the first release, older connectors have to keep working, so any change needs a new version, and the
+service has to keep reading the old ones. Tiles are stored in the version they were last written
+in, so pages have to read the old ones too.
 
 Version 2 added [fluids' corners](#fluids-corners).

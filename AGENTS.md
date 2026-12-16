@@ -53,6 +53,7 @@ as the game makes it, in a store of its own, to look around and try the controls
   connector, before anything is sent, not in the service or the page.
 - **The server's main thread only copies what it has to** (ADR 0012). Everything else the connector
   does happens on another thread.
-- **The service works with older connectors** (ADR 0005), so a change to what's sent has to keep
-  reading what they send.
+- **What's sent and stored can change freely until the first release** (ADR 0005). Change the
+  connector, the service, and the page together, and import everything again, with nothing kept for
+  older connectors. After the first release, the service has to keep reading what they send.
 - Commit messages have no attribution lines, e.g. no `Co-Authored-By`.
