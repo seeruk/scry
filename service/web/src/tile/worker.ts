@@ -1,4 +1,4 @@
-import { fetchLooks, type DrawnLooks, type Looks } from '../looks/looks';
+import { type DrawnLooks, fetchDrawnLooks, fetchLooks, type Looks } from '../looks/looks';
 import { type ClockTime, fetchClocks } from '../map/clocks';
 import { fetchMaps, type MapDetails } from '../map/maps';
 import { readRelief, type Relief, type ReliefPos } from '../relief/relief';
@@ -7,7 +7,7 @@ import { readMessage } from './message';
 import { findPassages } from './passages';
 
 // Request asks the worker for the list of maps, the times on the server's clocks, how everything
-// looks, a tile, which it can only build once it has the looks, or a relief
+// looks, a tile, or a relief
 export type Request =
   | { kind: 'maps' }
   | { kind: 'clocks' }
@@ -32,7 +32,10 @@ export interface BuiltTile {
   passages: Uint8Array;
 }
 
+// looks is how everything looks, which tiles are built with. It's fetched for the first tile,
+// unless the worker's already been asked for it.
 let looks: Looks | undefined;
+let fetchingLooks: Promise<Looks | undefined> | undefined;
 
 self.onmessage = async ({ data: request }: MessageEvent<Request>) => {
   try {
@@ -49,7 +52,7 @@ self.onmessage = async ({ data: request }: MessageEvent<Request>) => {
 };
 
 async function sendLooks() {
-  const fetched = await fetchLooks();
+  const fetched = await fetchDrawnLooks();
   looks = fetched?.looks;
   const drawn = fetched?.drawn;
   send({ kind: 'looks', drawn }, drawn ? [drawn.atlas.buffer, drawn.shapes.buffer] : []);
@@ -62,13 +65,26 @@ async function sendTile(map: string, pos: TilePos, options: MeshOptions) {
     return;
   }
   const message = readMessage(bytes);
-  const mesh = buildMesh(message, pos, looks!, options);
+  const mesh = buildMesh(message, pos, await looksForTiles(), options);
   const passages = findPassages(message, pos, mesh.layers);
   const { solid, cutout, translucent } = mesh;
   send(
     { kind: 'tile', map, pos, tile: { mesh, passages } },
     [solid.words.buffer, cutout.words.buffer, translucent.words.buffer, passages.buffer],
   );
+}
+
+// Gives how everything looks, fetching it if the worker doesn't have it yet. Tiles that are asked
+// for while it's being fetched wait for the same fetch.
+async function looksForTiles(): Promise<Looks> {
+  if (!looks) {
+    fetchingLooks ??= fetchLooks().finally(() => {
+      fetchingLooks = undefined;
+    });
+    looks = await fetchingLooks;
+  }
+  if (!looks) throw new Error("the service doesn't have what maps are drawn with yet");
+  return looks;
 }
 
 async function sendRelief(map: string, pos: ReliefPos) {

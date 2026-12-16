@@ -11,6 +11,7 @@ import { Reliefs } from './reliefs';
 import { Renderer } from './renderer';
 import { keepFoundReliefZoom, keepSettings, readFoundReliefZoom, readSettings, type Settings } from './settings';
 import { Tiles } from './tiles';
+import { workerCount, Workers } from './workers';
 
 const ANGLES: Record<View, Angle> = {
   isometric: { yaw: Math.PI / 4, pitch: Math.PI / 6 },
@@ -94,7 +95,11 @@ export class WorldMap {
   private shown: Shown | undefined;
   // wanted is the ID of the map in the page's address, until the list of maps is loaded
   private wanted: string | undefined;
-  private readonly worker = new Worker(new URL('../tile/worker.ts', import.meta.url), { type: 'module' });
+  private readonly workers = new Workers(
+    workerCount(navigator.hardwareConcurrency),
+    () => new Worker(new URL('../tile/worker.ts', import.meta.url), { type: 'module' }),
+    reply => this.receive(reply),
+  );
   private readonly listeners = new Set<() => void>();
   // places has where the camera was in each map it's left, by the map's ID
   private readonly places = new Map<string, { x: number; z: number }>();
@@ -127,7 +132,6 @@ export class WorldMap {
       this.changeState({ screenFrameRate: Math.round(1000 / time) });
     });
     this.renderer = new Renderer(canvas, settings);
-    this.worker.onmessage = ({ data }: MessageEvent<Reply>) => this.receive(data);
     this.ask({ kind: 'maps' });
     this.ask({ kind: 'looks' });
     this.ask({ kind: 'clocks' });
@@ -349,7 +353,7 @@ export class WorldMap {
   }
 
   private ask(request: Request) {
-    this.worker.postMessage(request);
+    this.workers.ask(request);
   }
 
   private receive(reply: Reply) {

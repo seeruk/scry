@@ -134,10 +134,9 @@ class MeshBuilder {
   // surfaces has the Y of the block that each column's height is from, if it has any blocks
   private readonly surfaces: Float64Array;
   private readonly hillshades: Float32Array;
-  // fullBlocks has the place in the tile of each visible full block, as `spaceKey` gives it
-  private readonly fullBlocks = new Set<number>();
+  private readonly fullBlocks: FullBlocks;
   // chunks has the tile's chunks, by their X and Z in it, in chunks
-  private readonly chunks = new Map<number, Chunk>();
+  private readonly chunks: (Chunk | undefined)[] = new Array(TILE_CHUNKS * TILE_CHUNKS);
 
   constructor(
     private readonly message: Message,
@@ -150,9 +149,9 @@ class MeshBuilder {
     const { surfaces, heights } = this.findSurfaces();
     this.surfaces = surfaces;
     this.hillshades = hillshade(heights, TILE_WIDTH);
-    this.findFullBlocks();
+    this.fullBlocks = this.findFullBlocks();
     for (const chunk of message.chunks) {
-      this.chunks.set(chunkKey(chunk.x - pos.x * TILE_CHUNKS, chunk.z - pos.z * TILE_CHUNKS), chunk);
+      this.chunks[chunkKey(chunk.x - pos.x * TILE_CHUNKS, chunk.z - pos.z * TILE_CHUNKS)] = chunk;
     }
   }
 
@@ -208,21 +207,26 @@ class MeshBuilder {
   }
 
   // Finds where the tile's visible full blocks are, which are what's in the way of light
-  private findFullBlocks() {
+  private findFullBlocks(): FullBlocks {
+    let layers = 0;
+    for (const { positions } of this.message.chunks) {
+      if (positions.length > 0) layers = Math.max(layers, (positions.at(-1)! >> 8) + 1);
+    }
+    const found = new FullBlocks(this.message.minY, layers);
     for (const chunk of this.message.chunks) {
       for (let i = 0; i < chunk.positions.length; i++) {
         if (!this.blocks[chunk.states[i]!]!.isFullBlock) continue;
         const position = chunk.positions[i]!, column = this.columnOf(chunk, position);
-        this.fullBlocks.add(spaceKey(column % TILE_WIDTH, this.height(position), Math.floor(column / TILE_WIDTH)));
+        found.add(column % TILE_WIDTH, this.height(position), Math.floor(column / TILE_WIDTH));
       }
     }
+    return found;
   }
 
-  // Finds where a block's column is in the tile, from north to south, then from west to east
   // Gives the light in a space in the tile, from the chunk it's in, or undefined if the chunk
   // doesn't have it
   private lightInTile(x: number, y: number, z: number): number | undefined {
-    const chunk = this.chunks.get(chunkKey(Math.floor(x / 16), Math.floor(z / 16)));
+    const chunk = this.chunks[chunkKey(x >> 4, z >> 4)];
     return chunk?.light.at(x & 15, y - this.message.minY, z & 15);
   }
 
@@ -241,6 +245,7 @@ class MeshBuilder {
     return carriedOn(4) | carriedOn(0);
   }
 
+  // Finds where a block's column is in the tile, from north to south, then from west to east
   private columnOf(chunk: Chunk, position: number): number {
     const x = (chunk.x - this.pos.x * TILE_CHUNKS) * 16 + (position & 15);
     const z = (chunk.z - this.pos.z * TILE_CHUNKS) * 16 + (position >> 4 & 15);
@@ -353,22 +358,22 @@ class MeshBuilder {
 
     const column = this.columnOf(chunk, position), y = this.height(position);
     const x = column % TILE_WIDTH, z = Math.floor(column / TILE_WIDTH);
-    const near = ([stepX, stepY, stepZ]: Step): Space => {
+    const near = (stepX: number, stepY: number, stepZ: number): Space => {
       const nearX = x + frontX + stepX, nearY = y + frontY + stepY, nearZ = z + frontZ + stepZ;
       const inTile = nearX >= 0 && nearX < TILE_WIDTH && nearZ >= 0 && nearZ < TILE_WIDTH;
-      if (inTile && this.fullBlocks.has(spaceKey(nearX, nearY, nearZ))) return IN_BLOCK;
+      if (inTile && this.fullBlocks.has(nearX, nearY, nearZ)) return IN_BLOCK;
       const own = chunk.light.near(position, frontX + stepX, frontY + stepY, frontZ + stepZ);
       if (own !== undefined) return own;
       if (inTile) return this.lightInTile(nearX, nearY, nearZ);
       return this.lightPastTile(nearX, nearY, nearZ);
     };
     let daylight = 0, fromBlocks = 0, blocked = 0;
-    corners.forEach((corner, i) => {
-      const lit = lightAtCorner(front, corner, near);
+    for (let i = 0; i < corners.length; i++) {
+      const lit = lightAtCorner(front, corners[i]!, near);
       daylight |= lit.daylight << i * 8;
       fromBlocks |= withOwnLight(lit.fromBlocks, look) << i * 8;
       blocked |= lit.blocked << i * 2;
-    });
+    }
     return { daylight: daylight >>> 0, fromBlocks: fromBlocks >>> 0, blocked };
   }
 
@@ -409,6 +414,34 @@ function flatLight(light: number, look: FaceLook): CornerLight {
   return { daylight: daylight * 0x01010101 >>> 0, fromBlocks: fromBlocks * 0x01010101 >>> 0, blocked: 0 };
 }
 
+// FullBlocks has where a tile's visible full blocks are, with a bit for each space in the tile from
+// its message's `minY` up to the top of its highest block
+class FullBlocks {
+  private readonly bits: Uint32Array;
+
+  constructor(private readonly minY: number, private readonly layers: number) {
+    this.bits = new Uint32Array(Math.ceil(layers * TILE_WIDTH * TILE_WIDTH / 32));
+  }
+
+  // add marks a space as having a full block, from its X and Z in the tile, and its Y
+  add(x: number, y: number, z: number) {
+    const index = this.indexOf(x, y, z);
+    this.bits[index >> 5]! |= 1 << (index & 31);
+  }
+
+  // has tells if a space has a full block, from its X and Z in the tile, and its Y
+  has(x: number, y: number, z: number): boolean {
+    const layer = y - this.minY;
+    if (layer < 0 || layer >= this.layers) return false;
+    const index = this.indexOf(x, y, z);
+    return (this.bits[index >> 5]! >>> (index & 31) & 1) === 1;
+  }
+
+  private indexOf(x: number, y: number, z: number): number {
+    return ((y - this.minY) * TILE_WIDTH + z) * TILE_WIDTH + x;
+  }
+}
+
 // Step is a way to go from one space to another, as X, Y, and Z
 type Step = readonly [number, number, number];
 
@@ -418,7 +451,7 @@ const IN_BLOCK = 'in block';
 
 // lightAtCorner gives the average light of the space in front of a face and the open spaces next to
 // it at one of its corners, in LIGHT_STEPS, and how many blocks there are in the way
-function lightAtCorner(front: number, [x, y, z]: Step, near: (step: Step) => Space): CornerLight {
+function lightAtCorner(front: number, [x, y, z]: Step, near: Near): CornerLight {
   let daylight = front >> 4, fromBlocks = front & 15, open = 1, blocked = 0;
   const add = (space: Space) => {
     if (space === IN_BLOCK) blocked++;
@@ -429,14 +462,19 @@ function lightAtCorner(front: number, [x, y, z]: Step, near: (step: Step) => Spa
   };
 
   // The spaces along each edge that meets at the corner, then the one in the corner between them
-  const edges = ([[x, 0, 0], [0, y, 0], [0, 0, z]] as const).filter(step => step.some(value => value !== 0));
-  for (const edge of edges) add(near(edge));
+  if (x !== 0) add(near(x, 0, 0));
+  if (y !== 0) add(near(0, y, 0));
+  if (z !== 0) add(near(0, 0, z));
+  const edges = Number(x !== 0) + Number(y !== 0) + Number(z !== 0);
   // As in the game, light doesn't get round a corner when both edges are blocked
-  if (edges.length === 2 && blocked === 2) blocked = 3;
-  else if (edges.length === 2) add(near([x, y, z]));
+  if (edges === 2 && blocked === 2) blocked = 3;
+  else if (edges === 2) add(near(x, y, z));
   const inSteps = (sum: number) => Math.round(sum * LIGHT_STEPS / open);
   return { daylight: inSteps(daylight), fromBlocks: inSteps(fromBlocks), blocked };
 }
+
+// Near gives the light in a space next to the one in front of a face, from the way to it
+type Near = (x: number, y: number, z: number) => Space;
 
 // withOwnLight gives the light from other blocks at a face's corner, in LIGHT_STEPS, at least as
 // strong as what the face gives off itself
@@ -447,11 +485,6 @@ function withOwnLight(fromBlocks: number, look: FaceLook): number {
 // chunkKey gives a chunk's place in a tile, from its X and Z in the tile, in chunks
 function chunkKey(x: number, z: number): number {
   return z * TILE_CHUNKS + x;
-}
-
-// spaceKey gives a space's place in a tile, from its X and Z in the tile, and its Y
-function spaceKey(x: number, y: number, z: number): number {
-  return ((y - LOWEST_Y) * TILE_WIDTH + z) * TILE_WIDTH + x;
 }
 
 // roundAwayFromZero rounds as reliefs' heights are, with halves away from 0

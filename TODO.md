@@ -5,31 +5,26 @@ and everything can be imported again.
 
 ## Loading tiles
 
-1. **Time each step of loading a tile,** on a store imported with the current connector: reading,
-   meshing, finding passages, and uploading, plus cave culling's flood each frame while the camera
-   moves. Profile meshing too, as it's the slowest step (150 to 380 ms a tile on the older, bigger
-   tiles). The rest of this list depends on what it finds.
-2. **A pool of workers,** up to about 4, as phones have few fast cores. Today one worker builds
-   every tile in turn, so the last of the 6 that can be loading at once can wait 1 to 2 seconds.
-   Each worker can build the block looks from `blocks.json` itself, as only the page needs the
-   atlas's pixels.
-3. **Size `MAX_BYTES` by device,** e.g. halve it when `navigator.deviceMemory` is low, so phones
+Timed on the HermitCraft store, on an M3 Max, for the 36 tiles around spawn: a worker takes about
+55 ms to mesh a tile, 20 ms to find its passages, and 4 ms to read it. Uploading a tile takes 0.3 ms
+of the page's time, and cave culling under 0.2 ms when a tile's added, or the camera turns.
+
+1. **Size `MAX_BYTES` by device,** e.g. halve it when `navigator.deviceMemory` is low, so phones
    don't lose the map's graphics. Fix the comment in `tiles.ts` while there: a tile's about 4 MB on
-   the graphics chip now, not 5 to 15.
-4. **Drop stale requests:** skip reading and meshing a tile that's left the view (and its margin)
+   the graphics chip now, not 5 to 15. Each worker's looks take about 45 MB too, so maybe have
+   fewer workers on those devices.
+2. **Drop stale requests:** skip reading and meshing a tile that's left the view (and its margin)
    while it waited.
-5. **Leave out faces that point down** when the page builds a tile. Both views always look down, so
+3. **Leave out faces that point down** when the page builds a tile. Both views always look down, so
    they're never drawn, and they're about a tenth of the faces. Do it in the page, not the
    connector, so they're still there if there's ever a 3D view.
-6. **Maybe skip cave culling on surface maps,** if the timing shows finding passages or the flood
-   costs much. On surface maps it hides nothing now, as the connector already leaves out what no
-   view can see. The page would need each map's kind. It still matters on cave maps.
-7. **Maybe have the service find the passages,** if the timing shows finding them costs much on cave
-   maps. They don't depend on the visitor's settings, and they're a few bits for each section, so
-   the service could work them out once, and send them with the tile. Leave meshing in the page, as
-   a tile's faces are 10 to 20 times bigger than the tile as it's stored.
-8. **Maybe upload a tile at a time,** spread over frames, if the timing shows frames are late when
-   several tiles finish at once.
+4. **Maybe skip finding passages on surface maps.** Cave culling hides nothing there now, as the
+   connector already leaves out what no view can see, and finding them is a quarter of a worker's
+   time on a tile. The page would need each map's kind. It still matters on cave maps.
+5. **Maybe have the service find the passages,** if they're still costly on cave maps. They don't
+   depend on the visitor's settings, and they're a few bits for each section, so the service could
+   work them out once, and send them with the tile. Leave meshing in the page, as a tile's faces
+   are 10 to 20 times bigger than the tile as it's stored.
 
 ## Tidying up
 

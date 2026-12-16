@@ -54,11 +54,15 @@ export class BlockLooks {
   readonly missing: BlockVariant;
   private readonly darkness: BlockLook;
 
+  // blocks has the parts of the asset pack's blocks that states' looks are read from. It leaves out
+  // the rest, as the faces take up a lot of memory, and `faces` has them already.
+  private readonly blocks: Pick<Blocks, 'blocks' | 'looks' | 'models'>;
   private readonly known = new Map<string, BlockLook>();
   private readonly firstFluidFaces = new Map<string, number>();
 
   // Adds every face that blocks are made up of to `faces`
-  constructor(private readonly blocks: Blocks, readonly faces: FaceList) {
+  constructor(blocks: Blocks, readonly faces: FaceList) {
+    this.blocks = { blocks: blocks.blocks, looks: blocks.looks, models: blocks.models };
     for (const face of blocks.faces) faces.add(face);
     for (const [block, fluid] of Object.entries(blocks.fluids)) {
       this.firstFluidFaces.set(block, addFluid(fluid, block === 'minecraft:lava' ? 15 : 0, faces));

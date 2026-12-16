@@ -1,0 +1,54 @@
+import { expect, test } from 'vitest';
+import type { Reply, Request } from '../tile/worker';
+import { workerCount, Workers } from './workers';
+
+// FakeWorker keeps what it's asked for, and replies when it's told to
+class FakeWorker {
+  readonly asked: Request[] = [];
+  onmessage: ((event: { data: Reply }) => void) | undefined;
+
+  postMessage(request: Request) {
+    this.asked.push(request);
+  }
+
+  reply(data: Reply) {
+    this.onmessage!({ data });
+  }
+}
+
+function tile(x: number): Request {
+  return { kind: 'tile', map: 'overworld', pos: { x, z: 0 }, options: { smoothLighting: true, showMissing: false } };
+}
+
+function poolOf(count: number): { workers: Workers; fakes: FakeWorker[]; received: Reply[] } {
+  const fakes: FakeWorker[] = [], received: Reply[] = [];
+  const workers = new Workers(count, () => {
+    const fake = new FakeWorker();
+    fakes.push(fake);
+    return fake as unknown as Worker;
+  }, reply => received.push(reply));
+  return { workers, fakes, received };
+}
+
+test('tiles go to whichever worker has the fewest left to build, and everything else to the first', () => {
+  const { workers, fakes } = poolOf(3);
+  workers.ask({ kind: 'looks' });
+  for (let x = 0; x < 4; x++) workers.ask(tile(x));
+  fakes[1]!.reply({ kind: 'tile', map: 'overworld', pos: { x: 1, z: 0 }, tile: undefined });
+  fakes[2]!.reply({ kind: 'failed', request: tile(2), reason: 'gone' });
+  workers.ask(tile(4));
+  workers.ask(tile(5));
+
+  expect(fakes.map(fake => fake.asked.map(request => request.kind === 'tile' ? request.pos.x : request.kind)))
+    .toEqual([['looks', 0, 3], [1, 4], [2, 5]]);
+});
+
+test("every worker's replies are received", () => {
+  const { fakes, received } = poolOf(2);
+  fakes[1]!.reply({ kind: 'clocks', times: [] });
+  expect(received).toEqual([{ kind: 'clocks', times: [] }]);
+});
+
+test("there's a worker for each core but the page's, but at least one, and no more than 4", () => {
+  expect([1, 2, 4, 16].map(workerCount)).toEqual([1, 1, 3, 4]);
+});

@@ -1,9 +1,11 @@
 import { ASSET_PACK_FORMAT, type Blocks, type PackInfo } from './asset-pack';
-import { drawAtlas, layOutAtlas, MISSING_TEXTURE } from './atlas';
-import { biomeColours, type BiomeColours, type Biomes, BIOMES_FORMAT, readColormaps, UNKNOWN_BIOME } from './biomes';
+import { type Atlas, drawAtlas, layOutAtlas, MISSING_TEXTURE } from './atlas';
+import {
+  type Biome, biomeColours, type BiomeColours, type Biomes, BIOMES_FORMAT, readColormaps, UNKNOWN_BIOME,
+} from './biomes';
 import { BlockLooks } from './block-looks';
 import { FaceList } from './faces';
-import { openZip } from './zip';
+import { openZip, type Zip } from './zip';
 
 // Looks is everything that tiles are built with
 export interface Looks {
@@ -19,9 +21,36 @@ export interface DrawnLooks {
   shapes: Float32Array;
 }
 
-// fetchLooks gets how everything looks from the service. It gives undefined if the service doesn't
-// have an asset pack yet, or the biomes.
-export async function fetchLooks(): Promise<{ looks: Looks; drawn: DrawnLooks } | undefined> {
+// fetchLooks gets how everything looks from the service, which is all that's needed to build tiles.
+// It gives undefined if the service doesn't have an asset pack yet, or the biomes.
+export async function fetchLooks(): Promise<Looks | undefined> {
+  const assets = await fetchAssets();
+  if (!assets) return undefined;
+  return looksOf(assets, new FaceList(atlasOf(assets.blocks).cells));
+}
+
+// fetchDrawnLooks gets how everything looks from the service, and what the graphics chip needs to
+// draw it. It gives undefined if the service doesn't have an asset pack yet, or the biomes.
+export async function fetchDrawnLooks(): Promise<{ looks: Looks; drawn: DrawnLooks } | undefined> {
+  const assets = await fetchAssets();
+  if (!assets) return undefined;
+  const atlas = atlasOf(assets.blocks);
+  const faces = new FaceList(atlas.cells);
+  const [looks, pixels] = await Promise.all([
+    looksOf(assets, faces), drawAtlas(atlas, assets.blocks.textures, assets.pack),
+  ]);
+  return { looks, drawn: { atlas: pixels, shapes: faces.shapes() } };
+}
+
+// Assets is what the service has that everything's drawn with
+interface Assets {
+  pack: Zip;
+  blocks: Blocks;
+  biomes: Record<string, Biome>;
+}
+
+// Gets the asset pack and the biomes, or undefined if the service doesn't have one of them yet
+async function fetchAssets(): Promise<Assets | undefined> {
   const [packReply, biomesReply] = await Promise.all([fetch('/asset-pack'), fetch('/biomes')]);
   if (packReply.status === 404 || biomesReply.status === 404) return undefined;
   if (!packReply.ok || !biomesReply.ok) throw new Error("the service couldn't send what maps are drawn with");
@@ -34,16 +63,19 @@ export async function fetchLooks(): Promise<{ looks: Looks; drawn: DrawnLooks } 
   if (info.format !== ASSET_PACK_FORMAT) throw new Error(`the asset pack is in format ${info.format}`);
 
   const blocks = JSON.parse(await (await pack.read('blocks.json')).text()) as Blocks;
-  // The missing texture's after the asset pack's, as block looks expect
-  const atlas = layOutAtlas([...blocks.textures, MISSING_TEXTURE]);
-  const faces = new FaceList(atlas.cells);
-  const blockLooks = new BlockLooks(blocks, faces);
-  const [pixels, colormaps] = await Promise.all([drawAtlas(atlas, blocks.textures, pack), readColormaps(pack)]);
+  return { pack, blocks, biomes };
+}
 
+// Lays out the atlas, with the missing texture after the asset pack's, as block looks expect
+function atlasOf(blocks: Blocks): Atlas {
+  return layOutAtlas([...blocks.textures, MISSING_TEXTURE]);
+}
+
+// Works out how everything looks, adding every face that blocks are made up of to `faces`
+async function looksOf({ pack, blocks, biomes }: Assets, faces: FaceList): Promise<Looks> {
+  const blockLooks = new BlockLooks(blocks, faces);
+  const colormaps = await readColormaps(pack);
   const unknown = biomeColours(UNKNOWN_BIOME, colormaps);
   const colours = new Map(Object.entries(biomes).map(([id, biome]) => [id, biomeColours(biome, colormaps)]));
-  return {
-    looks: { blocks: blockLooks, biome: id => colours.get(id) ?? unknown },
-    drawn: { atlas: pixels, shapes: faces.shapes() },
-  };
+  return { blocks: blockLooks, biome: id => colours.get(id) ?? unknown };
 }
