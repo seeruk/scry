@@ -1,5 +1,5 @@
 import { type Cell, LAYER_SIZE } from './atlas';
-import { type Corner, type Face, SIDES, type Side, type Uv } from './asset-pack';
+import { type Corner, type Face, type Layer, SIDES, type Side, type Uv } from './asset-pack';
 
 // FACE_TEXELS is how many sets of 4 numbers each face has in a FaceList's shapes: its first 4 have
 // a corner's X, Y, and Z, then its U. The next has the corners' Vs, and the last has where the
@@ -8,6 +8,11 @@ export const FACE_TEXELS = 6;
 
 // INSIDE is the `cull` of a face that isn't against a side of its block
 export const INSIDE = 6;
+
+// ASKEW is the `facing` of a face that doesn't point straight along an axis, and FACINGS is how
+// many `facing`s there are
+export const ASKEW = 6;
+export const FACINGS = 7;
 
 // The game shades each side by a fixed amount, wherever the sun is
 const shades: Record<Side, number> = { down: 0.5, up: 1, north: 0.8, south: 0.8, west: 0.6, east: 0.6 };
@@ -38,6 +43,8 @@ export interface Smoothing {
 export interface FaceLook {
   // cull is the index in SIDES of the side that has to be visible for it to be, or INSIDE
   cull: number;
+  // facing is the index in SIDES of the side that it points the same way as, or ASKEW
+  facing: number;
   // tint is an index in the look's tints, or undefined if it isn't tinted
   tint: number | undefined;
   shade: number;
@@ -54,7 +61,7 @@ export interface FaceLook {
   smoothing: Smoothing | undefined;
   // light is the least that it's lit by, from 0 to 15
   light: number;
-  translucent: boolean;
+  layer: Layer;
 }
 
 // FaceList collects every face that blocks are made up of, so each can be drawn by its index
@@ -76,6 +83,7 @@ export class FaceList {
 
     return this.looks.push({
       cull: face.cull ? SIDES.indexOf(face.cull) : INSIDE,
+      facing: facingOf(corners),
       tint: face.tint,
       shade: face.shade ? shades[face.shade] : shadeFromAngle(corners),
       upward: upwardOf(corners),
@@ -83,7 +91,7 @@ export class FaceList {
       top: Math.max(...corners.map(([, y]) => y)),
       smoothing: face.ambientOcclusion === false ? undefined : smoothingOf(corners),
       light: face.light ?? 0,
-      translucent: face.layer === 'translucent',
+      layer: face.layer,
     }) - 1;
   }
 
@@ -112,6 +120,17 @@ function areaFromAbove([a, b, c, d]: Corner[]): number {
   const first = [c![0] - a![0], c![2] - a![2]] as const;
   const second = [d![0] - b![0], d![2] - b![2]] as const;
   return Math.max(0, (first[1] * second[0] - first[0] * second[1]) / 2);
+}
+
+// facingOf gives the index in SIDES of the side that a face points exactly the same way as, or
+// ASKEW if there isn't one
+function facingOf(corners: Corner[]): number {
+  const [x, y, z, total] = normalOf(corners);
+  const side = SIDE_STEPS.findIndex(([stepX, stepY, stepZ]) => {
+    const along = stepX * x + stepY * y + stepZ * z;
+    return along > 0 && along * along === total;
+  });
+  return side < 0 ? ASKEW : side;
 }
 
 // smoothingOf works out how to smooth a face's light, if it faces the same way as a side

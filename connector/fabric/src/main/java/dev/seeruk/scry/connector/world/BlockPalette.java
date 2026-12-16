@@ -52,8 +52,10 @@ final class BlockPalette {
         states.clear();
         stopsBetween.clear();
         add(Blocks.AIR.defaultBlockState());
-        // `UNEXPLORED` acts as bedrock. No light gets through it, so sides that face it are hidden.
+        // `UNEXPLORED` acts as bedrock, so no light gets through it, but it doesn't cover the sides
+        // that face it, so the edge of the explored world can be seen
         add(Blocks.BEDROCK.defaultBlockState());
+        coveringSides[UNEXPLORED] = 0;
         numbers.clear();
     }
 

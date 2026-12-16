@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { MAX_LEVEL } from '../relief/relief';
-import { Camera, MAX_ZOOM, MIN_ZOOM } from './camera';
+import { Camera, MAX_ZOOM, MIN_ZOOM, nextCorner } from './camera';
 
 function cameraAt(x: number, z: number, yaw: number, pitch: number): Camera {
   const camera = new Camera();
@@ -87,6 +87,26 @@ test('every tile on the screen is listed, with the closest first', () => {
   }
 });
 
+test("tiles past the screen's edges by the margin are listed too", () => {
+  // 450 blocks by 300 with half again past each edge, around the middle of a tile
+  const listed = topDown(64, 64).tilesInView(0, 1, 0.5).map(({ x, z }) => `${x},${z}`);
+  expect(listed).toHaveLength(15);
+  expect(listed).toEqual(expect.arrayContaining(topDown(64, 64).tilesInView(0, 1).map(({ x, z }) => `${x},${z}`)));
+});
+
+test('every tile the screen would show as the camera turns can be seen turned', () => {
+  const camera = isometric(-500, 900);
+  const turned = isometric(-500, 900);
+  for (let yaw = 0; yaw < 2 * Math.PI; yaw += Math.PI / 16) {
+    turned.yaw = yaw;
+    for (const pos of turned.tilesInView(30, 200, 0.2)) {
+      expect(camera.canSeeTurned(pos, 30, 200, 0.2)).toBe(true);
+    }
+  }
+  expect(camera.canSeeTurned({ x: -4, z: 7 }, 30, 200)).toBe(true);
+  expect(camera.canSeeTurned({ x: -4, z: 20 }, 30, 200)).toBe(false);
+});
+
 test("the depths of what's drawn are spread over most of the depths there are", () => {
   for (const camera of [topDown(), isometric(), cameraAt(0, 0, 2.5, 1)]) {
     const tiles = camera.tilesInView(60, 75).map(pos => ({ pos, bottom: 60, top: 75 }));
@@ -122,6 +142,28 @@ test("zoomed out, the camera tips over until it's looking straight down", () => 
   camera.reliefZoom = 4;
   camera.zoom = 6;
   expect(Math.abs(raised(camera))).toBeLessThan(20 * 6 * Math.cos(Math.PI / 6) - 1);
+});
+
+test('only faces that point towards the camera face it', () => {
+  const steps = {
+    up: [0, 1, 0], down: [0, -1, 0], north: [0, 0, -1], south: [0, 0, 1], west: [-1, 0, 0], east: [1, 0, 0],
+  } as const;
+  const facing = (camera: Camera) =>
+    Object.entries(steps).filter(([, step]) => camera.canSeeFacing(step)).map(([side]) => side);
+  // Looking north from the south
+  expect(facing(cameraAt(0, 0, 0, Math.PI / 6))).toEqual(['up', 'south']);
+  expect(facing(isometric())).toEqual(['up', 'south', 'east']);
+  expect(facing(topDown())).toEqual(['up']);
+});
+
+test('the next corner is the nearest one in its direction, even just past one', () => {
+  const corner = Math.PI / 4, quarter = Math.PI / 2;
+  expect(nextCorner(corner, 1)).toBeCloseTo(corner + quarter);
+  expect(nextCorner(corner, -1)).toBeCloseTo(corner - quarter);
+  // Turned a little past a corner, back is that corner, and on is the one after it
+  expect(nextCorner(corner + 0.2, -1)).toBeCloseTo(corner);
+  expect(nextCorner(corner + 0.2, 1)).toBeCloseTo(corner + quarter);
+  expect(nextCorner(corner - 0.2, 1)).toBeCloseTo(corner);
 });
 
 test('reliefs are drawn at the level with pixels about a CSS pixel wide, or wider', () => {

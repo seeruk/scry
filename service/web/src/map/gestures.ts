@@ -6,28 +6,39 @@ export interface GestureTarget {
   turnBy(radians: number): void;
 }
 
-const KEY_STEP = 100;
 const KEY_ZOOM = 1.4;
 const WHEEL_ZOOM = 0.002;
 // Browsers send pinches on a trackpad as a wheel with Ctrl held, in much smaller steps
 const PINCH_ZOOM = 0.01;
 const LINE_HEIGHT = 16;
 const TURN_SPEED = 0.006;
+// How fast held keys pan the map, in CSS pixels a second, and turn it, in radians a second. Shift
+// makes panning `FAST_PAN` times faster.
+const KEY_PAN_SPEED = 600;
+const KEY_TURN_SPEED = 1.5;
+const FAST_PAN = 3;
+// The longest that one frame moves the map for, in seconds, so it doesn't jump after a slow frame
+const LONGEST_STEP = 0.1;
 
-const keys: Record<string, (target: GestureTarget) => void> = {
-  ArrowLeft: target => target.pan(KEY_STEP, 0),
-  ArrowRight: target => target.pan(-KEY_STEP, 0),
-  ArrowUp: target => target.pan(0, KEY_STEP),
-  ArrowDown: target => target.pan(0, -KEY_STEP),
-  '+': target => target.zoomBy(KEY_ZOOM, 0, 0),
-  '=': target => target.zoomBy(KEY_ZOOM, 0, 0),
-  '-': target => target.zoomBy(1 / KEY_ZOOM, 0, 0),
-};
+// Which way each held key pans the map, as a direction on the screen, by the key's code
+const PAN_KEYS = new Map<string, [right: number, down: number]>([
+  ['KeyW', [0, 1]], ['ArrowUp', [0, 1]],
+  ['KeyA', [1, 0]], ['ArrowLeft', [1, 0]],
+  ['KeyS', [0, -1]], ['ArrowDown', [0, -1]],
+  ['KeyD', [-1, 0]], ['ArrowRight', [-1, 0]],
+]);
+// Which way each held key turns the map: clockwise on the screen for 1, or anticlockwise for -1
+const TURN_KEYS = new Map([['KeyQ', -1], ['KeyE', 1]]);
+const FAST_KEYS = new Set(['ShiftLeft', 'ShiftRight']);
+// How much each press of a key zooms in, by the character it types, as that's on different keys in
+// different layouts
+const ZOOM_KEYS = new Map([['+', KEY_ZOOM], ['=', KEY_ZOOM], ['-', 1 / KEY_ZOOM]]);
 
-// listenForGestures moves the target as a visitor drags, scrolls, pinches, or presses keys on the
-// canvas
+// listenForGestures moves the target as a visitor drags, scrolls, or pinches on the canvas, or
+// presses keys anywhere on the page
 export function listenForGestures(canvas: HTMLCanvasElement, target: GestureTarget) {
   listenForPointers(canvas, target);
+  listenForKeys(target);
 
   canvas.addEventListener('wheel', event => {
     event.preventDefault();
@@ -35,13 +46,95 @@ export function listenForGestures(canvas: HTMLCanvasElement, target: GestureTarg
     const speed = event.ctrlKey ? PINCH_ZOOM : WHEEL_ZOOM;
     target.zoomBy(Math.exp(-distance * speed), ...fromMiddle(canvas, event.clientX, event.clientY));
   }, { passive: false });
+}
 
-  canvas.addEventListener('keydown', event => {
-    const press = keys[event.key];
-    if (!press || event.ctrlKey || event.metaKey || event.altKey) return;
-    event.preventDefault();
-    press(target);
+// HeldKeys is which of the keys that move the map are held down, by their codes
+export class HeldKeys {
+  private readonly held = new Set<string>();
+
+  // tracks gives whether a key moves the map while it's held, or speeds it up
+  static tracks(code: string): boolean {
+    return PAN_KEYS.has(code) || TURN_KEYS.has(code) || FAST_KEYS.has(code);
+  }
+
+  press(code: string) {
+    if (HeldKeys.tracks(code)) this.held.add(code);
+  }
+
+  release(code: string) {
+    this.held.delete(code);
+  }
+
+  releaseAll() {
+    this.held.clear();
+  }
+
+  // isMoving gives whether any key that pans or turns the map is held
+  isMoving(): boolean {
+    return [...this.held].some(code => PAN_KEYS.has(code) || TURN_KEYS.has(code));
+  }
+
+  // moveBy pans and turns the target as far as the held keys move it in some seconds. Panning
+  // diagonally is as fast as panning straight.
+  moveBy(target: GestureTarget, seconds: number) {
+    let right = 0, down = 0, turn = 0;
+    for (const code of this.held) {
+      const [keyRight, keyDown] = PAN_KEYS.get(code) ?? [0, 0];
+      right += keyRight;
+      down += keyDown;
+      turn += TURN_KEYS.get(code) ?? 0;
+    }
+    const length = Math.hypot(right, down);
+    if (length > 0) {
+      const fast = [...this.held].some(code => FAST_KEYS.has(code));
+      const distance = KEY_PAN_SPEED * (fast ? FAST_PAN : 1) * seconds;
+      target.pan(right / length * distance, down / length * distance);
+    }
+    if (turn !== 0) target.turnBy(Math.sign(turn) * KEY_TURN_SPEED * seconds);
+  }
+}
+
+// Held keys move the map on each frame until they're let go. A key pressed with Ctrl, Alt, or Cmd
+// is left to the browser, and lets go of every held key, as a Mac doesn't say when keys are let go
+// while Cmd is held.
+function listenForKeys(target: GestureTarget) {
+  const keys = new HeldKeys();
+  let frame: number | undefined;
+  let last = 0;
+  const moveOnFrame = (now: number) => {
+    keys.moveBy(target, Math.min(LONGEST_STEP, Math.max(0, now - last) / 1000));
+    last = now;
+    frame = keys.isMoving() ? requestAnimationFrame(moveOnFrame) : undefined;
+  };
+
+  addEventListener('keydown', event => {
+    if (event.ctrlKey || event.metaKey || event.altKey) {
+      keys.releaseAll();
+      return;
+    }
+    if (isTyping(event.target)) return;
+    const zoom = ZOOM_KEYS.get(event.key);
+    if (zoom) {
+      event.preventDefault();
+      target.zoomBy(zoom, 0, 0);
+      return;
+    }
+    if (!HeldKeys.tracks(event.code)) return;
+    if (!FAST_KEYS.has(event.code)) event.preventDefault();
+    keys.press(event.code);
+    if (frame === undefined && keys.isMoving()) {
+      last = performance.now();
+      frame = requestAnimationFrame(moveOnFrame);
+    }
   });
+  addEventListener('keyup', event => keys.release(event.code));
+  addEventListener('blur', () => keys.releaseAll());
+}
+
+// Whether a key's being pressed in something that it types into, or picks with
+function isTyping(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return target.isContentEditable || ['INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName);
 }
 
 // One pointer pans, or turns with Shift or the right button held, and two also zoom

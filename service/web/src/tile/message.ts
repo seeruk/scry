@@ -68,6 +68,15 @@ export class ChunkLight {
     const space = this.spaces[spaceAt(position, this.lowestLayer) + (y * SPACES_WIDTH + z) * SPACES_WIDTH + x]!;
     return space & FACED ? space & 0xff : undefined;
   }
+
+  // at gives the light in one of the chunk's own spaces, from its X and Z in the chunk and its
+  // layer, which is its Y less the message's `minY`, or undefined if no visible side faces it
+  at(x: number, layer: number, z: number): number | undefined {
+    const row = layer - this.lowestLayer + 1;
+    if (row < 0 || row * SPACES_WIDTH ** 2 >= this.spaces.length) return undefined;
+    const space = this.spaces[(row * SPACES_WIDTH + z + 1) * SPACES_WIDTH + x + 1]!;
+    return space & FACED ? space & 0xff : undefined;
+  }
 }
 
 // readMessage reads a message that's already been unzipped

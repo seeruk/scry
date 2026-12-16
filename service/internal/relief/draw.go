@@ -18,7 +18,8 @@ const (
 	seenThrough = 0.01
 	// A pixel's height is the top of the first thing in it that covers at least this much
 	coversTop = 0.5
-	// darkness is the state that connectors send where daylight runs out, e.g. down a cave
+	// darkness is the state that connectors send behind what can be seen into but not through, e.g.
+	// tinted glass
 	darkness = "minecraft:void_air"
 )
 

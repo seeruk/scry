@@ -1,12 +1,23 @@
+import type { Layer } from '../looks/asset-pack';
 import { LAYER_SIZE } from '../looks/atlas';
 import { FACE_TEXELS, FLUID_INSET } from '../looks/faces';
 import { RELIEF_WIDTH } from '../relief/relief';
 import { CONTRAST, DARKEST, LIGHTEST, SUN } from '../tile/hillshade';
-import { HILLSHADE_STEP, LEVEL_HILLSHADE, LOWEST_Y } from '../tile/mesh';
+import { HILLSHADE_STEP, LEVEL_HILLSHADE, LIGHT_STEPS, LOWEST_Y } from '../tile/mesh';
 
 // SHAPES_WIDTH is how wide the texture of the faces' shapes is. It fits a whole number of faces in
 // each row, and every device has textures of at least 2048.
 export const SHAPES_WIDTH = Math.floor(2048 / FACE_TEXELS) * FACE_TEXELS;
+
+// FACES_WIDTH is how wide the textures of tiles' faces are, in texels. Every device can have
+// textures at least this wide.
+export const FACES_WIDTH = 2048;
+
+// GROWTH is how much bigger faces are drawn, from the middle of their block, so they overlap a
+// little where they meet. Rounding would otherwise leave cracks at T-junctions that what's behind
+// shows through. It must stay well under `FLUID_INSET`, so the faces of blocks in a fluid still go
+// in front of the fluid's.
+const GROWTH = 1 + 1 / 4096;
 
 // BLOCKED_SHADE is how much darker a corner gets for each block that's in the way of its light
 const BLOCKED_SHADE = 0.15;
@@ -29,16 +40,17 @@ float hillshaded(float hillshade, float fromBlocks) {
   return mix(hillshade, 1.0, fromBlocks / 15.0);
 }`;
 
-// VERTEX_SHADER places a face of a Mesh, which is drawn as 2 triangles
+// VERTEX_SHADER places a corner of a face of a Mesh, which is drawn as 2 triangles. Each face has
+// 4 vertices, one for each corner, in order.
 export const VERTEX_SHADER = `#version 300 es
 precision highp float;
 precision highp int;
 precision highp sampler2D;
-
-layout(location = 0) in uvec4 face;
-layout(location = 1) in uint light;
+precision highp usampler2D;
 
 uniform sampler2D shapes;
+// faces has the FACE_WORDS of the faces in one layer of a tile, one after another, 4 to a texel
+uniform usampler2D faces;
 uniform mat4 matrix;
 // tipped is how far the camera's tipped over towards looking straight down, from 0 to 1. As it
 // goes up, faces are hillshaded more and their corners darkened less, until they're shaded as
@@ -54,7 +66,22 @@ flat out vec4 cell;
 out vec3 colour;
 flat out float depth;
 
-const int corners[6] = int[6](0, 1, 2, 0, 2, 3);
+// The first 4 of the face's words, then the light at its corners
+uvec4 face;
+uvec2 light;
+
+uvec4 facesTexel(int at) {
+  return texelFetch(faces, ivec2(at % ${FACES_WIDTH}, at / ${FACES_WIDTH}), 0);
+}
+
+// Reads the face's words, which start halfway through a texel if it's an odd one, as each face has
+// 6 of them
+void readFace(int index) {
+  uvec4 first = facesTexel(index * 3 / 2), second = facesTexel(index * 3 / 2 + 1);
+  bool odd = (index & 1) == 1;
+  face = odd ? uvec4(first.zw, second.xy) : first;
+  light = odd ? second.zw : second.xy;
+}
 
 vec4 shape(int part) {
   int at = int(face.y & 0xFFFFFu) * ${FACE_TEXELS} + part;
@@ -62,7 +89,8 @@ vec4 shape(int part) {
 }
 
 void main() {
-  int corner = corners[gl_VertexID];
+  readFace(gl_VertexID / 4);
+  int corner = gl_VertexID % 4;
   vec4 position = shape(corner);
   uv = vec2(position.w, shape(4)[corner]);
   cell = shape(5);
@@ -79,30 +107,33 @@ void main() {
   }
 
   vec3 block = vec3(face.x & 127u, float(face.x >> 14 & 4095u) + ${LOWEST_Y}.0, face.x >> 7 & 127u);
-  gl_Position = matrix * vec4(block + position.xyz + offset, 1.0);
+  vec3 grown = 0.5 + (position.xyz - 0.5) * ${GROWTH};
+  gl_Position = matrix * vec4(block + grown + offset, 1.0);
   depth = float(face.z >> 24);
 
   vec3 tint = vec3(face.z >> 16 & 255u, face.z >> 8 & 255u, face.z & 255u) / 255.0;
-  uint cornerLight = light >> (uint(corner) * 8u) & 255u;
   float blocked = float(face.y >> (20u + uint(corner) * 2u) & 3u);
   float hillshade = 1.0 + (float(face.x >> 26) - ${glslFloat(LEVEL_HILLSHADE)}) * ${glslFloat(HILLSHADE_STEP)};
-  float fromBlocks = float(cornerLight & 15u), fromSky = mix(15.0, float(cornerLight >> 4), sky);
+  uvec2 cornerLight = light >> (uint(corner) * 8u) & 255u;
+  float fromBlocks = float(cornerLight.y) / ${LIGHT_STEPS}.0;
+  float fromSky = mix(15.0, float(cornerLight.x) / ${LIGHT_STEPS}.0, sky);
   float shade = (1.0 - blocked * ${glslFloat(BLOCKED_SHADE)} * (1.0 - tipped))
     * hillshaded(mix(1.0, hillshade, tipped), fromBlocks);
   colour = tint * brightness(fromBlocks, fromSky) * shade;
 }`;
 
-// FRAGMENT_SHADER colours a face from the atlas, and fades whatever's deep in water. Both the atlas
-// and what it gives have their colours multiplied by their alpha. As the camera tips over, textures
-// fade into their average colour, which is what reliefs have.
-export const FRAGMENT_SHADER = `#version 300 es
+// fragmentShader colours a face in a layer from the atlas, and fades whatever's deep in water. Both
+// the atlas and what it gives have their colours multiplied by their alpha. As the camera tips
+// over, textures fade into their average colour, which is what reliefs have. Only a cut-out's
+// shader discards pixels, as the graphics chip can't skip hidden pixels for one that might.
+export function fragmentShader(layer: Layer): string {
+  return `#version 300 es
 precision highp float;
 precision highp sampler2DArray;
 
 uniform sampler2DArray atlas;
 // tipped is how far the camera's tipped over towards looking straight down, from 0 to 1
 uniform float tipped;
-uniform bool translucent;
 // smoothEdges blends the edges of textures' see-through parts by how much of each pixel they cover
 uniform bool smoothEdges;
 
@@ -116,6 +147,13 @@ out vec4 result;
 const vec3 deepWater = vec3(0.08, 0.22, 0.45);
 const float halfPixel = 0.5 / ${LAYER_SIZE}.0;
 
+// How much of the pixel a cut-out covers, which is 0 or 1 unless its edges are smoothed
+float coverage(float alpha) {
+  // The edge is sharpened to a pixel wide, however small the texture's drawn
+  if (smoothEdges) return clamp((alpha - 0.4) / max(fwidth(alpha), 0.0001) + 0.5, 0.0, 1.0);
+  return alpha < 0.4 ? 0.0 : 1.0;
+}
+
 void main() {
   // At its very edge, it'd otherwise be the next texture's pixel
   vec2 at = clamp(uv, cell.xy + halfPixel, cell.xy + cell.z - halfPixel);
@@ -123,18 +161,25 @@ void main() {
   // Each texture fills a cell whose size is a power of 2, so its average is the one pixel the cell
   // shrinks to in the atlas's mipmaps
   vec4 average = textureLod(atlas, vec3(cell.xy + cell.z / 2.0, cell.w), log2(cell.z * ${LAYER_SIZE}.0));
-  if (translucent) {
-    result = mix(texel, average, tipped) * vec4(colour, 1.0);
-    return;
-  }
-  float alpha = texel.a < 0.4 ? 0.0 : 1.0;
-  // The edge is sharpened to a pixel wide, however small the texture's drawn
-  if (smoothEdges) alpha = clamp((texel.a - 0.4) / max(fwidth(texel.a), 0.0001) + 0.5, 0.0, 1.0);
+${MAIN_ENDS[layer]}
+}`;
+}
+
+// MAIN_ENDS finishes each layer's fragment shader. A solid face's texture has nothing to see
+// through, so it's drawn as if its alpha is 1, as it is in the game.
+const MAIN_ENDS: Record<Layer, string> = {
+  solid: `
+  vec3 rgb = mix(texel.rgb, average.rgb, tipped) * colour;
+  result = vec4(mix(rgb, deepWater, 1.0 - exp(-depth / 11.0)), 1.0);`,
+  cutout: `
+  float alpha = coverage(texel.a);
   // Pixels with nothing in them can't be coloured, as their colour's divided by their alpha
   if (alpha <= 0.0 || texel.a <= 0.0) discard;
   vec3 rgb = mix(texel.rgb / texel.a, average.rgb / max(average.a, 0.0001), tipped) * colour;
-  result = vec4(mix(rgb, deepWater, 1.0 - exp(-depth / 11.0)), alpha);
-}`;
+  result = vec4(mix(rgb, deepWater, 1.0 - exp(-depth / 11.0)), alpha);`,
+  translucent: `
+  result = mix(texel, average, tipped) * vec4(colour, 1.0);`,
+};
 
 // RELIEF_VERTEX_SHADER places a part of a relief, which is drawn flat as 2 triangles
 export const RELIEF_VERTEX_SHADER = `#version 300 es

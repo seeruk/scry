@@ -106,3 +106,8 @@ fill -135 58 72 -115 59 72 air
 fill -128 59 76 -124 62 77 air
 fill -128 63 76 -124 63 77 tinted_glass
 setblock -126 59 76 glowstone
+
+# A platform floating 30 blocks above the ground, which is too wide for daylight to spread under the
+# middle of, so the ground there is drawn dark
+fill -208 63 84 -152 63 140 stone
+fill -200 93 92 -160 93 132 stone

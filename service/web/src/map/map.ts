@@ -1,7 +1,7 @@
 import type { DrawnLooks } from '../looks/looks';
 import type { Reply, Request } from '../tile/worker';
 import { type Place, readPlace, type Time, type View, writePlace } from './address';
-import { type Angle, Camera, MAX_ZOOM, MIN_ZOOM } from './camera';
+import { type Angle, Camera, MAX_ZOOM, MIN_ZOOM, nextCorner } from './camera';
 import { type ClockTime, Clocks } from './clocks';
 import { listenForGestures } from './gestures';
 import { type Light, lightAt, mixLight, pinnedTicks } from './lighting';
@@ -16,6 +16,9 @@ const ANGLES: Record<View, Angle> = {
   isometric: { yaw: Math.PI / 4, pitch: Math.PI / 6 },
   'top-down': { yaw: 0, pitch: Math.PI / 2 },
 };
+
+// A degree, in radians
+const DEGREE = Math.PI / 180;
 
 // How long the camera takes to move to another angle, in milliseconds
 const SWING_TIME = 350;
@@ -152,6 +155,12 @@ export class WorldMap {
     return this.frames.perSecond(performance.now());
   }
 
+  // gpuTime gives how long the graphics chip took to draw each frame in the last second, on
+  // average, in milliseconds. It's undefined if none were timed, e.g. as the browser can't.
+  gpuTime(): number | undefined {
+    return this.renderer.timer.averageTime(performance.now());
+  }
+
   pan(right: number, down: number) {
     this.camera.pan(right, down);
     this.updateAfterMove();
@@ -171,17 +180,16 @@ export class WorldMap {
     this.swing = undefined;
     this.camera.pitch = ANGLES.isometric.pitch;
     this.camera.yaw += radians;
-    this.lastMoved = performance.now();
-    this.redraw();
+    this.updateAfterMove();
   }
 
-  // turnToNextCorner swings the camera round to look from the next corner. The map turns clockwise
-  // on the screen if `direction` is 1, or anticlockwise if it's -1.
+  // turnToNextCorner swings the camera round to the nearest corner in a direction, so going back
+  // from just past a corner goes to that corner. The map turns clockwise on the screen if
+  // `direction` is 1, or anticlockwise if it's -1.
   turnToNextCorner(direction: 1 | -1) {
-    const quarter = Math.PI / 2;
     const from = (this.swing?.to ?? this.camera).yaw;
-    const corner = Math.round((from - Math.PI / 4) / quarter) + direction;
-    this.swingTo({ yaw: corner * quarter + Math.PI / 4, pitch: ANGLES.isometric.pitch });
+    this.swingTo({ yaw: nextCorner(from, direction), pitch: ANGLES.isometric.pitch });
+    this.updateAfterMove();
   }
 
   // setMap shows another map. In a map of the same dimension, the camera's at the same place. In
@@ -232,12 +240,12 @@ export class WorldMap {
     this.updateAfterMove();
   }
 
-  private goTo({ map, x, z, zoom, view, time }: Place) {
+  private goTo({ map, x, z, zoom, view, rotation, time }: Place) {
     this.showFromList(map);
     this.camera.moveTo(x, z);
     this.camera.zoom = zoom;
     this.swing = undefined;
-    this.camera.yaw = ANGLES[view].yaw;
+    this.camera.yaw = view === 'isometric' ? rotation * DEGREE : ANGLES[view].yaw;
     this.camera.pitch = ANGLES[view].pitch;
     this.changeState({ view, time });
     this.updateAfterMove();
@@ -318,7 +326,9 @@ export class WorldMap {
     this.addressTimer = setTimeout(() => {
       const { x, z, zoom } = this.camera;
       const { map, view, time } = this.state;
-      history.replaceState(null, '', writePlace({ map, x, z, zoom, view, time }));
+      // It's where it'll be once it's swung round
+      const rotation = (this.swing?.to ?? this.camera).yaw / DEGREE;
+      history.replaceState(null, '', writePlace({ map, x, z, zoom, view, rotation, time }));
     }, ADDRESS_DELAY);
     this.redraw();
   }
@@ -355,7 +365,7 @@ export class WorldMap {
         break;
       case 'tile':
         if (reply.map !== this.shown?.map.id) return;
-        this.shown.tiles.add(reply.pos, reply.mesh);
+        this.shown.tiles.add(reply.pos, reply.tile);
         this.changeState({ problem: undefined });
         this.redraw();
         break;
@@ -453,10 +463,14 @@ export class WorldMap {
     this.drawnLight = this.lightToDraw(now);
     this.renderer.setLight(this.drawnLight);
     this.redrawAsDayGoesBy();
+    this.renderer.timer.measure(now, () => this.drawShown());
+    if (this.camera.isTipping()) this.findReliefZoom(now, sinceLast);
+  }
+
+  private drawShown() {
     if (!this.shown) this.renderer.clear();
     else if (this.camera.isFlat()) this.drawReliefs(this.shown.reliefs);
     else this.drawTiles(this.shown);
-    if (this.camera.isTipping()) this.findReliefZoom(now, sinceLast);
   }
 
   // Moves the relief zoom to suit the device, if it's set to `auto`, by how late frames of blocks
@@ -474,7 +488,8 @@ export class WorldMap {
 
   // While the camera's tipping, the reliefs it switches to are loaded too
   private drawTiles({ tiles, reliefs }: Shown) {
-    this.renderer.draw(this.camera, tiles.inView(this.camera));
+    tiles.caves.lookFrom(this.camera);
+    this.renderer.draw(this.camera, tiles.inView(this.camera), tiles.caves);
     if (this.camera.isTipping()) reliefs.loadForSwitch(this.camera);
     if (this.state.stage !== 'ready') return;
     tiles.forgetFurthest(this.camera);

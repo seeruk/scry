@@ -1,12 +1,17 @@
+import type { Layer } from '../looks/asset-pack';
 import { LAYER_SIZE, SMALLEST_CELL } from '../looks/atlas';
+import { ASKEW, SIDE_STEPS } from '../looks/faces';
 import type { DrawnLooks } from '../looks/looks';
 import { type Relief, RELIEF_WIDTH, type ReliefPos } from '../relief/relief';
-import { FACE_WORDS, type Mesh, type TilePos } from '../tile/mesh';
+import { FACE_WORDS, type LayerFaces, runsShown, type TilePos } from '../tile/mesh';
+import type { BuiltTile } from '../tile/worker';
 import type { Camera } from './camera';
+import type { CaveCulling } from './cave-culling';
+import { GpuTimer } from './gpu-timer';
 import type { Colour, Light } from './lighting';
 import type { Settings } from './settings';
 import {
-  FRAGMENT_SHADER, RELIEF_FRAGMENT_SHADER, RELIEF_VERTEX_SHADER, SHAPES_WIDTH, VERTEX_SHADER,
+  FACES_WIDTH, fragmentShader, RELIEF_FRAGMENT_SHADER, RELIEF_VERTEX_SHADER, SHAPES_WIDTH, VERTEX_SHADER,
 } from './shaders';
 
 // Drawing at more than this many pixels for each CSS pixel is a lot slower, and looks much the same
@@ -18,14 +23,44 @@ export interface DrawnTile {
   bottom: number;
   top: number;
   bytes: number;
-  solid: Faces;
-  translucent: Faces;
+  faces: Record<Layer, Faces>;
+  layers: number;
+  passages: Uint8Array;
 }
 
+// Faces is a layer of a tile's faces that's ready on the graphics chip
 interface Faces {
-  buffer: WebGLBuffer;
-  count: number;
+  texture: WebGLTexture;
+  ends: Uint32Array;
 }
+
+// Runs is what's drawn of a layer of a tile's faces, as the counts and offsets of indices that draw
+// each run. It's kept until the sections cave culling has seen in the tile change, which `changes`
+// counts.
+interface Runs {
+  faces: Faces;
+  changes: number;
+  counts: Int32Array;
+  offsets: Int32Array;
+}
+
+// The most runs of a layer of a tile's faces that are drawn. In some browsers at least, each run
+// costs much more to draw than the faces between them, so those with the fewest between are joined.
+const MOST_RUNS = 4;
+
+// The texture unit that the faces being drawn are on
+const FACES_UNIT = 5;
+
+// Each face is 2 triangles, split between its first and third corners
+const FACE_TRIANGLES = [0, 1, 2, 0, 2, 3];
+
+// BlockProgram draws the faces in one layer
+interface BlockProgram {
+  program: WebGLProgram;
+  uniforms: Record<'matrix' | 'offset' | 'tipped' | 'smoothEdges', WebGLUniformLocation | null>;
+}
+
+const LAYERS: Layer[] = ['solid', 'cutout', 'translucent'];
 
 // DrawnRelief is a relief that's ready on the graphics chip
 export interface DrawnRelief {
@@ -45,11 +80,15 @@ export interface ReliefPart {
 
 // Renderer draws tiles and reliefs on a canvas, with WebGL
 export class Renderer {
+  // timer times how long the graphics chip takes to draw frames
+  readonly timer: GpuTimer;
   private readonly gl: WebGL2RenderingContext;
-  private readonly blocks: WebGLProgram;
-  private readonly uniforms:
-    Record<'matrix' | 'offset' | 'tipped' | 'translucent' | 'smoothEdges', WebGLUniformLocation | null>;
+  private readonly blocks: Record<Layer, BlockProgram>;
   private readonly reliefs: WebGLProgram;
+  private readonly multiDraw: WEBGL_multi_draw | null;
+  private readonly runs = new WeakMap<Faces, Runs>();
+  // indices has FACE_TRIANGLES for each face, for up to `faces` faces in one draw
+  private readonly indices: { buffer: WebGLBuffer; faces: number };
   private readonly reliefUniforms: Record<'matrix' | 'offset' | 'width' | 'pixels' | 'pixelWidth', WebGLUniformLocation | null>;
   private background: Colour = [0, 0, 0];
   private light: Light = { daylight: [1, 1, 1], blockLight: [1, 1, 1], sky: 0 };
@@ -68,6 +107,7 @@ export class Renderer {
     });
     if (!gl) throw new Error('this browser, or its graphics chip, can\'t use WebGL 2');
     this.gl = gl;
+    this.timer = new GpuTimer(gl);
 
     this.reliefs = link(gl, RELIEF_VERTEX_SHADER, RELIEF_FRAGMENT_SHADER);
     gl.useProgram(this.reliefs);
@@ -82,20 +122,13 @@ export class Renderer {
     gl.uniform1i(gl.getUniformLocation(this.reliefs, 'heights'), 3);
     gl.uniform1i(gl.getUniformLocation(this.reliefs, 'light'), 4);
 
-    this.blocks = link(gl, VERTEX_SHADER, FRAGMENT_SHADER);
-    gl.useProgram(this.blocks);
-    this.uniforms = {
-      matrix: gl.getUniformLocation(this.blocks, 'matrix'),
-      offset: gl.getUniformLocation(this.blocks, 'offset'),
-      tipped: gl.getUniformLocation(this.blocks, 'tipped'),
-      translucent: gl.getUniformLocation(this.blocks, 'translucent'),
-      smoothEdges: gl.getUniformLocation(this.blocks, 'smoothEdges'),
+    this.blocks = {
+      solid: linkBlocks(gl, 'solid'), cutout: linkBlocks(gl, 'cutout'), translucent: linkBlocks(gl, 'translucent'),
     };
-    gl.uniform1i(gl.getUniformLocation(this.blocks, 'shapes'), 0);
-    gl.uniform1i(gl.getUniformLocation(this.blocks, 'atlas'), 1);
 
-    gl.vertexAttribDivisor(0, 1);
-    gl.vertexAttribDivisor(1, 1);
+    this.multiDraw = gl.getExtension('WEBGL_multi_draw');
+    this.indices = { buffer: gl.createBuffer(), faces: 0 };
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.indices.buffer);
     gl.enable(gl.CULL_FACE);
     // Some of a model's faces are in the same place, where the later one goes on top
     gl.depthFunc(gl.LEQUAL);
@@ -153,18 +186,20 @@ export class Renderer {
   }
 
   // add gives the graphics chip a tile, until it's removed
-  add(pos: TilePos, { solid, translucent, bottom, top }: Mesh): DrawnTile {
+  add(pos: TilePos, { mesh, passages }: BuiltTile): DrawnTile {
+    const bytes = LAYERS.reduce((sum, layer) => sum + mesh[layer].words.byteLength + mesh[layer].ends.byteLength, 0);
     return {
-      pos, bottom, top,
-      bytes: solid.byteLength + translucent.byteLength,
-      solid: this.upload(solid),
-      translucent: this.upload(translucent),
+      pos, bottom: mesh.bottom, top: mesh.top, bytes: bytes + passages.byteLength,
+      faces: {
+        solid: this.upload(mesh.solid), cutout: this.upload(mesh.cutout), translucent: this.upload(mesh.translucent),
+      },
+      layers: mesh.layers,
+      passages,
     };
   }
 
   remove(tile: DrawnTile) {
-    this.gl.deleteBuffer(tile.solid.buffer);
-    this.gl.deleteBuffer(tile.translucent.buffer);
+    for (const layer of LAYERS) this.gl.deleteTexture(tile.faces[layer].texture);
   }
 
   // setBackground sets the colour behind the map, where nothing's been explored, as it is in full
@@ -211,8 +246,6 @@ export class Renderer {
     gl.useProgram(this.reliefs);
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
-    gl.disableVertexAttribArray(0);
-    gl.disableVertexAttribArray(1);
     gl.uniformMatrix4fv(this.reliefUniforms.matrix, false, camera.matrix([]));
 
     for (const { relief: { pos, colours, heights, light }, part } of parts) {
@@ -237,42 +270,43 @@ export class Renderer {
     }
   }
 
-  draw(camera: Camera, tiles: DrawnTile[]) {
+  draw(camera: Camera, tiles: DrawnTile[], caves: CaveCulling) {
     const { gl } = this;
-    gl.useProgram(this.blocks);
     gl.enable(gl.DEPTH_TEST);
-    gl.enableVertexAttribArray(0);
-    gl.enableVertexAttribArray(1);
     gl.depthMask(true);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    gl.uniformMatrix4fv(this.uniforms.matrix, false, camera.matrix(tiles));
-    gl.uniform1f(this.uniforms.tipped, camera.tipped());
+    const matrix = camera.matrix(tiles);
+    // Faces that point away from the camera are left out, as their backs aren't drawn. Those that
+    // are askew, i.e. that don't point the same way as a side, are always drawn.
+    const shown = SIDE_STEPS.map(step => camera.canSeeFacing(step));
+    shown[ASKEW] = true;
 
     gl.disable(gl.BLEND);
-    gl.uniform1i(this.uniforms.translucent, 0);
-    gl.uniform1i(this.uniforms.smoothEdges, this.smoothEdges ? 1 : 0);
+    this.drawLayer(camera, matrix, shown, tiles, caves, 'solid');
     if (this.smoothEdges) gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
-    for (const tile of tiles) this.drawFaces(camera, tile, tile.solid);
+    this.drawLayer(camera, matrix, shown, tiles, caves, 'cutout');
     gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
 
     // These are drawn over what's behind them, without hiding each other
     gl.enable(gl.BLEND);
     gl.depthMask(false);
-    gl.uniform1i(this.uniforms.translucent, 1);
-    for (const tile of tiles) this.drawFaces(camera, tile, tile.translucent);
+    this.drawLayer(camera, matrix, shown, tiles, caves, 'translucent');
   }
 
-  // Gives both programs the light, and lights the background with daylight
+  // Gives every program the light, and lights the background with daylight
   private useLight() {
     const { gl, light: { daylight, blockLight, sky } } = this;
-    for (const program of [this.blocks, this.reliefs]) {
+    const blocks = LAYERS.map(layer => this.blocks[layer].program);
+    for (const program of [...blocks, this.reliefs]) {
       gl.useProgram(program);
       gl.uniform3f(gl.getUniformLocation(program, 'daylight'), ...daylight);
       gl.uniform3f(gl.getUniformLocation(program, 'blockLight'), ...blockLight);
     }
     // Reliefs are all under the sky, so only blocks need it
-    gl.useProgram(this.blocks);
-    gl.uniform1f(gl.getUniformLocation(this.blocks, 'sky'), sky);
+    for (const program of blocks) {
+      gl.useProgram(program);
+      gl.uniform1f(gl.getUniformLocation(program, 'sky'), sky);
+    }
     const [red, green, blue] = this.background;
     gl.clearColor(red * daylight[0], green * daylight[1], blue * daylight[2], 1);
   }
@@ -289,24 +323,118 @@ export class Renderer {
     return texture;
   }
 
-  private upload(words: Uint32Array): Faces {
+  // Gives the graphics chip a layer of a tile's faces, leaving out any past the most a texture can
+  // fit, which no tile should come close to
+  private upload({ words, ends }: LayerFaces): Faces {
     const { gl } = this;
-    const buffer = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-    gl.bufferData(gl.ARRAY_BUFFER, words, gl.STATIC_DRAW);
-    return { buffer, count: words.length / FACE_WORDS };
+    const most = Math.floor(FACES_WIDTH * (gl.getParameter(gl.MAX_TEXTURE_SIZE) as number) * 4 / FACE_WORDS);
+    const count = Math.min(words.length / FACE_WORDS, most);
+    if (count < words.length / FACE_WORDS) {
+      console.warn(`A tile has ${words.length / FACE_WORDS} faces in a layer, so only ${most} of them are drawn`);
+    }
+    const kept = words.subarray(0, count * FACE_WORDS);
+    this.fitIndices(count);
+
+    gl.activeTexture(gl.TEXTURE0 + FACES_UNIT);
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    const texels = Math.ceil(kept.length / 4);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32UI, FACES_WIDTH, Math.max(1, Math.ceil(texels / FACES_WIDTH)));
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    // Whole rows, then what's left in a row of its own, which might end partway through a texel
+    const rows = Math.floor(texels / FACES_WIDTH);
+    const inRows = rows * FACES_WIDTH * 4;
+    if (rows > 0) {
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, FACES_WIDTH, rows, gl.RGBA_INTEGER, gl.UNSIGNED_INT,
+        kept.subarray(0, inRows));
+    }
+    if (kept.length > inRows) {
+      const rest = new Uint32Array((texels - rows * FACES_WIDTH) * 4);
+      rest.set(kept.subarray(inRows));
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, rows, rest.length / 4, 1, gl.RGBA_INTEGER, gl.UNSIGNED_INT, rest);
+    }
+    return { texture, ends: ends.map(end => Math.min(end, count)) };
   }
 
-  private drawFaces(camera: Camera, tile: DrawnTile, { buffer, count }: Faces) {
-    if (count === 0) return;
+  // Makes sure there are indices for at least `faces` faces, with room to spare
+  private fitIndices(faces: number) {
+    if (faces <= this.indices.faces) return;
     const { gl } = this;
-    gl.uniform3f(this.uniforms.offset, ...camera.offset(tile.pos));
-    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-    // The first 4 words, then the light at its corners
-    gl.vertexAttribIPointer(0, 4, gl.UNSIGNED_INT, FACE_WORDS * 4, 0);
-    gl.vertexAttribIPointer(1, 1, gl.UNSIGNED_INT, FACE_WORDS * 4, 16);
-    gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, count);
+    const fit = Math.max(faces, this.indices.faces * 2);
+    const indices = new Uint32Array(fit * FACE_TRIANGLES.length);
+    for (let face = 0; face < fit; face++) {
+      FACE_TRIANGLES.forEach((corner, i) => indices[face * FACE_TRIANGLES.length + i] = face * 4 + corner);
+    }
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.indices.buffer);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+    this.indices.faces = fit;
   }
+
+  // Draws every tile's faces in a layer, with the `facing`s that `shown` is true for
+  private drawLayer(
+    camera: Camera, matrix: Float32Array, shown: boolean[], tiles: DrawnTile[], caves: CaveCulling, layer: Layer,
+  ) {
+    const { gl } = this;
+    const { program, uniforms } = this.blocks[layer];
+    gl.useProgram(program);
+    gl.uniformMatrix4fv(uniforms.matrix, false, matrix);
+    gl.uniform1f(uniforms.tipped, camera.tipped());
+    gl.uniform1i(uniforms.smoothEdges, this.smoothEdges ? 1 : 0);
+    for (const tile of tiles) {
+      this.drawFaces(camera, tile, this.runsOf(tile, tile.faces[layer], shown, caves), uniforms.offset);
+    }
+  }
+
+  private drawFaces(camera: Camera, tile: DrawnTile, runs: Runs, offset: WebGLUniformLocation | null) {
+    const { faces, counts, offsets } = runs;
+    if (counts.length === 0) return;
+    const { gl } = this;
+    gl.uniform3f(offset, ...camera.offset(tile.pos));
+    gl.activeTexture(gl.TEXTURE0 + FACES_UNIT);
+    gl.bindTexture(gl.TEXTURE_2D, faces.texture);
+    if (this.multiDraw) {
+      this.multiDraw.multiDrawElementsWEBGL(gl.TRIANGLES, counts, 0, gl.UNSIGNED_INT, offsets, 0, counts.length);
+      return;
+    }
+    counts.forEach((count, i) => gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, offsets[i]!));
+  }
+
+  // Gives the runs of a layer of a tile's faces to draw, with the `facing`s that `shown` is true
+  // for, in the sections cave culling has seen
+  private runsOf(tile: DrawnTile, faces: Faces, shown: boolean[], caves: CaveCulling): Runs {
+    const changes = caves.changesTo(tile);
+    const kept = this.runs.get(faces);
+    if (kept?.changes === changes) return kept;
+    const runs = runsShown(faces.ends, shown, caves.seenIn(tile)!, MOST_RUNS);
+    // Each run's indices start where its first face's do, in bytes
+    const counted = {
+      faces,
+      changes,
+      counts: Int32Array.from(runs, ([start, end]) => (end - start) * FACE_TRIANGLES.length),
+      offsets: Int32Array.from(runs, ([start]) => start * FACE_TRIANGLES.length * 4),
+    };
+    this.runs.set(faces, counted);
+    return counted;
+  }
+}
+
+// Makes the program that draws the faces in a layer
+function linkBlocks(gl: WebGL2RenderingContext, layer: Layer): BlockProgram {
+  const program = link(gl, VERTEX_SHADER, fragmentShader(layer));
+  gl.useProgram(program);
+  gl.uniform1i(gl.getUniformLocation(program, 'shapes'), 0);
+  gl.uniform1i(gl.getUniformLocation(program, 'atlas'), 1);
+  gl.uniform1i(gl.getUniformLocation(program, 'faces'), FACES_UNIT);
+  return {
+    program,
+    uniforms: {
+      matrix: gl.getUniformLocation(program, 'matrix'),
+      offset: gl.getUniformLocation(program, 'offset'),
+      tipped: gl.getUniformLocation(program, 'tipped'),
+      smoothEdges: gl.getUniformLocation(program, 'smoothEdges'),
+    },
+  };
 }
 
 function link(gl: WebGL2RenderingContext, vertexShader: string, fragmentShader: string): WebGLProgram {

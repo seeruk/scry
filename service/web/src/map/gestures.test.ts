@@ -1,0 +1,83 @@
+import { expect, test } from 'vitest';
+import { type GestureTarget, HeldKeys } from './gestures';
+
+interface Moved {
+  right: number;
+  down: number;
+  turned: number;
+}
+
+// recorder gives a target that adds up how far it's panned and turned in `total`
+function recorder(): { total: Moved; target: GestureTarget } {
+  const total = { right: 0, down: 0, turned: 0 };
+  const target: GestureTarget = {
+    pan: (right, down) => Object.assign(total, { right: total.right + right, down: total.down + down }),
+    zoomBy: () => {},
+    turnBy: radians => Object.assign(total, { turned: total.turned + radians }),
+  };
+  return { total, target };
+}
+
+// movedBy gives how far the map's panned and turned while the keys are held for a second, pressed
+// in the order they're given
+function movedBy(...codes: string[]): Moved {
+  const { total, target } = recorder();
+  const keys = new HeldKeys();
+  for (const code of codes) keys.press(code);
+  keys.moveBy(target, 0.5);
+  keys.moveBy(target, 0.5);
+  return total;
+}
+
+test('held keys pan and turn for as long as they are held, and no longer', () => {
+  const { total, target } = recorder();
+  const keys = new HeldKeys();
+  keys.press('KeyD');
+  keys.press('KeyE');
+  keys.moveBy(target, 1);
+  expect(total.right).toBeLessThan(0);
+  expect(total.turned).toBeGreaterThan(0);
+  expect(keys.isMoving()).toBe(true);
+
+  const afterASecond = { ...total };
+  keys.release('KeyD');
+  keys.release('KeyE');
+  keys.moveBy(target, 1);
+  expect(total).toEqual(afterASecond);
+  expect(keys.isMoving()).toBe(false);
+});
+
+test('WASD and the arrow keys pan the same way', () => {
+  const pairs = [['KeyW', 'ArrowUp'], ['KeyA', 'ArrowLeft'], ['KeyS', 'ArrowDown'], ['KeyD', 'ArrowRight']];
+  for (const [letter, arrow] of pairs) {
+    expect(movedBy(letter!)).toEqual(movedBy(arrow!));
+  }
+});
+
+test('Q and E turn opposite ways', () => {
+  expect(movedBy('KeyQ').turned).toBeCloseTo(-movedBy('KeyE').turned);
+});
+
+test("panning diagonally isn't any faster", () => {
+  const diagonal = movedBy('KeyA', 'KeyW');
+  expect(Math.hypot(diagonal.right, diagonal.down)).toBeCloseTo(movedBy('KeyW').down);
+});
+
+test('holding Shift pans faster, but turns at the same speed', () => {
+  expect(movedBy('ShiftLeft', 'KeyW').down).toBeGreaterThan(movedBy('KeyW').down);
+  expect(movedBy('ShiftRight', 'KeyQ').turned).toBeCloseTo(movedBy('KeyQ').turned);
+});
+
+test('releasing every key stops the map', () => {
+  const keys = new HeldKeys();
+  keys.press('KeyW');
+  keys.press('KeyQ');
+  keys.releaseAll();
+  expect(keys.isMoving()).toBe(false);
+});
+
+test('only keys that move the map, or speed it up, are kept track of', () => {
+  expect(HeldKeys.tracks('KeyX')).toBe(false);
+  expect(HeldKeys.tracks('ShiftLeft')).toBe(true);
+  expect(HeldKeys.tracks('KeyQ')).toBe(true);
+});

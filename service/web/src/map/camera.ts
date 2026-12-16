@@ -41,6 +41,17 @@ export interface Angle {
   pitch: number;
 }
 
+// nextCorner gives the yaw that looks from the next corner after `yaw`, going up if `direction` is
+// 1, or down if it's -1. A yaw that's already at a corner goes on to the one after it.
+export function nextCorner(yaw: number, direction: 1 | -1): number {
+  const quarter = Math.PI / 2;
+  // Corners are a quarter apart, starting at an eighth. Being a tiny way off one, e.g. from
+  // rounding, counts as being at it.
+  const corners = (yaw - Math.PI / 4) / quarter;
+  const corner = direction === 1 ? Math.floor(corners + 1e-6) + 1 : Math.ceil(corners - 1e-6) - 1;
+  return corner * quarter + Math.PI / 4;
+}
+
 // Camera looks at a map without any perspective, from wherever it's been moved to
 export class Camera {
   // x and z are the block in the middle of the screen, at sea level
@@ -127,6 +138,14 @@ export class Camera {
     return [furthest, nearest];
   }
 
+  // canSeeFacing is whether faces that point along `normal` face the camera, rather than away from
+  // it. It's the same wherever they are, as the camera has no perspective. Faces that are edge-on
+  // cover nothing, so being a tiny way off it, e.g. from rounding, counts as facing away.
+  canSeeFacing(normal: Axis): boolean {
+    const { back } = this.axes();
+    return normal[0] * back[0] + normal[1] * back[1] + normal[2] * back[2] > 1e-9;
+  }
+
   // offset is how far a tile's corner is from the camera's position, at a Y of 0
   offset(pos: TilePos): [x: number, y: number, z: number] {
     return this.offsetOf(squareOfTile(pos));
@@ -142,21 +161,33 @@ export class Camera {
   }
 
   // canSee is whether any of a tile could be on the screen, if it goes from `bottom` to `top`. It's
-  // sometimes true for one that's just past a corner of the screen.
-  canSee(pos: TilePos, bottom: number, top: number): boolean {
-    return this.canSeeSquare(squareOfTile(pos), bottom, top);
+  // sometimes true for one that's just past a corner of the screen. `margin` is how far past the
+  // screen's edges also counts, as a share of the way from its middle to its edges.
+  canSee(pos: TilePos, bottom: number, top: number, margin = 0): boolean {
+    return this.canSeeSquare(squareOfTile(pos), bottom, top, margin);
+  }
+
+  // canSeeTurned is whether any of a tile could be on the screen, or past its edges by `margin`, if
+  // the camera turned round to any yaw, and the tile goes from `bottom` to `top`
+  canSeeTurned(pos: TilePos, bottom: number, top: number, margin = 0): boolean {
+    const corners = this.cornersOnGround(bottom, top, margin);
+    const reach = Math.max(...corners.map(({ x, z }) => Math.hypot(x - this.x, z - this.z)));
+    const { west, north, width } = squareOfTile(pos);
+    const nearestX = clamp(this.x, west, west + width), nearestZ = clamp(this.z, north, north + width);
+    return Math.hypot(nearestX - this.x, nearestZ - this.z) <= reach;
   }
 
   // canSeeRelief is whether any of a relief could be on the screen, when the camera's looking down
   canSeeRelief(pos: ReliefPos): boolean {
-    return this.canSeeSquare(squareOfRelief(pos), GROUND, GROUND);
+    return this.canSeeSquare(squareOfRelief(pos), GROUND, GROUND, 0);
   }
 
-  private canSeeSquare(square: Square, bottom: number, top: number): boolean {
+  private canSeeSquare(square: Square, bottom: number, top: number, margin: number): boolean {
     const { right, up } = this.axes();
     const overlaps = (axis: Axis, screen: number) => {
       const [lowest, highest] = this.span(axis, square, bottom, top);
-      return lowest < screen / 2 / this.zoom && highest > -screen / 2 / this.zoom;
+      const reach = screen * (1 + margin) / 2 / this.zoom;
+      return lowest < reach && highest > -reach;
     };
     return overlaps(right, this.width) && overlaps(up, this.height);
   }
@@ -171,28 +202,27 @@ export class Camera {
     return [middle - reach, middle + reach];
   }
 
-  // tilesInView lists every tile that's on the screen, if they go from `bottom` to `top`, with the
-  // closest to the middle first
-  tilesInView(bottom: number, top: number): TilePos[] {
-    return this.squaresInView(TILE_WIDTH, bottom, top)
-      .filter(pos => this.canSee(pos, bottom, top))
+  // tilesInView lists every tile that's on the screen, or past its edges by `margin` as `canSee`
+  // has it, if they go from `bottom` to `top`, with the closest to the middle first
+  tilesInView(bottom: number, top: number, margin = 0): TilePos[] {
+    return this.squaresInView(TILE_WIDTH, bottom, top, margin)
+      .filter(pos => this.canSee(pos, bottom, top, margin))
       .sort((a, b) => this.distance(a) - this.distance(b));
   }
 
   // reliefsInView lists every relief at a level that's on the screen when the camera's looking
   // down, with the closest to the middle first
   reliefsInView(level: number): ReliefPos[] {
-    return this.squaresInView(RELIEF_WIDTH * 2 ** level, GROUND, GROUND)
+    return this.squaresInView(RELIEF_WIDTH * 2 ** level, GROUND, GROUND, 0)
       .map(({ x, z }) => ({ level, x, z }))
       .filter(pos => this.canSeeRelief(pos))
       .sort((a, b) => this.reliefDistance(a) - this.reliefDistance(b));
   }
 
-  // Lists the squares of a width that the screen's corners are in, and every one between them
-  private squaresInView(width: number, bottom: number, top: number): { x: number; z: number }[] {
-    const corners = [bottom, top].flatMap(y => [
-      this.groundAt(-1, -1, y), this.groundAt(1, -1, y), this.groundAt(-1, 1, y), this.groundAt(1, 1, y),
-    ]);
+  // Lists the squares of a width that the screen's corners are in, past its edges by `margin`, and
+  // every one between them
+  private squaresInView(width: number, bottom: number, top: number, margin: number): { x: number; z: number }[] {
+    const corners = this.cornersOnGround(bottom, top, margin);
     const squares = [];
     const xs = corners.map(corner => Math.floor(corner.x / width));
     const zs = corners.map(corner => Math.floor(corner.z / width));
@@ -215,6 +245,12 @@ export class Camera {
   private distanceTo(square: Square): number {
     const [x, , z] = this.offsetOf(square);
     return Math.hypot(x + square.width / 2, z + square.width / 2);
+  }
+
+  // Finds where the screen's corners, past its edges by `margin`, are at `bottom` and `top`
+  private cornersOnGround(bottom: number, top: number, margin: number): { x: number; z: number }[] {
+    const out = 1 + margin;
+    return [bottom, top].flatMap(y => [-out, out].flatMap(right => [-out, out].map(up => this.groundAt(right, up, y))));
   }
 
   // Finds what's at a height at a point on the screen, which goes from -1 to 1 each way

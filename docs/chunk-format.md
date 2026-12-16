@@ -86,17 +86,19 @@ there's one more if the block can be seen into or around from one of those sides
 glass, or water), for the parts of it that aren't against a side. A slab at the top of its space
 doesn't have it if only its top can be seen, for example.
 
-A side isn't there if daylight doesn't reach the space it faces, or if the block in that space
-covers it, as a slab or carpet does to the top of the block below. It's also left out between two
-blocks with the same state if the game doesn't draw it there (e.g. between two blocks of glass), and
-between water or lava and any block with the same fluid in it.
+A side isn't there if daylight doesn't reach the space it faces, it can't be seen from the sky,
+and it isn't in an unexplored chunk (see [ADR 0011](adr/0011-surface-maps-and-cave-maps.md)). It
+isn't there either if the block in that space covers it, as a slab or carpet does to the top of the
+block below. It's also left out between two blocks with the same state if the game doesn't draw it
+there (e.g. between two blocks of glass), and between water or lava and any block with the same
+fluid in it.
 
 ### Darkness
 
-On a surface map, a space that daylight doesn't reach, next to one that can be seen into, is sent as
-a block of darkness, with the state `minecraft:void_air`. A space can be seen into if daylight
-reaches it, or it has a visible block that doesn't fill it, e.g. tall grass, or tinted glass. Its
-visible sides are the ones that face those spaces, unless what's there covers them. Darkness is
+On a surface map, a hidden block or space that faces one that can be seen into is sent as a block
+of darkness, with the state `minecraft:void_air`. That's a space that daylight reaches, that can be
+seen from the sky, or that has a visible block in it that doesn't fill it, e.g. tinted glass.
+Darkness's visible sides are the ones that face those spaces, unless their blocks cover them. It's
 drawn black, so what's behind it can't be seen through, whatever's really there.
 
 Connectors before darkness was added never send it, so their caves can be seen through.

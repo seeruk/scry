@@ -22,6 +22,7 @@ public final class TileReader {
     private final ChunkReader reader;
     private final BlockGrid grid = new BlockGrid();
     private final Light light = new Light();
+    private final Sight sight = new Sight();
 
     /**
      * @param level The dimension that the map is of.
@@ -62,6 +63,9 @@ public final class TileReader {
             Roofs.remove(grid, highestY);
         }
         light.fill(grid);
+        if (kind == MapKind.SURFACE) {
+            sight.fill(grid);
+        }
 
         final var biomes = new Biomes(chunks, level, level.getSeed());
         return explored.stream().map(chunk -> visible(chunk, biomes)).toList();

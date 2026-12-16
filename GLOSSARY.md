@@ -34,7 +34,8 @@ One of the **Server**'s dimensions, as shown to **Visitors**. A dimension can ha
 _Avoid_: World, dimension (for a map)
 
 **Surface map**:
-A **Map** of what daylight reaches, so caves and sealed rooms aren't on it.
+A **Map** of what daylight reaches or can be seen from the sky, so caves and sealed rooms aren't
+on it.
 _Avoid_: Overworld map
 
 **Cave map**:
@@ -63,8 +64,8 @@ A block that's left out of a **Map** to keep it secret, e.g. a buried ore.
 _Avoid_: Cave block, underground block
 
 **Darkness**:
-A space on a **Surface map** that daylight doesn't reach, next to one that can be seen into, e.g.
-down a cave. It's drawn black, whatever's really there.
+A hidden space on a **Surface map** that faces one that can be seen into, e.g. where what can be
+seen of a cave ends, or behind tinted glass. It's drawn black, whatever's really there.
 _Avoid_: Void, shadow
 
 ### What's on a map

@@ -13,8 +13,9 @@ import java.util.Arrays;
 import java.util.Map;
 
 /**
- * The blocks of a {@link Tile} and the chunks around it, with the light on them, in arrays that are
- * quick to go through. They're big, so a grid is meant to be filled again for each tile.
+ * The blocks of a {@link Tile} and the chunks around it, with the light on them, and what can be
+ * seen of them, in arrays that are quick to go through. They're big, so a grid is meant to be
+ * filled again for each tile.
  */
 final class BlockGrid {
     // With a chunk on each side of the tile. That's as far as light spreads, so the light in the
@@ -31,6 +32,7 @@ final class BlockGrid {
     private final IntArrayList lights = new IntArrayList();
     private char[] blocks = new char[0];
     private byte[] light = new byte[0];
+    private boolean[] seen = new boolean[0];
     private ChunkPos firstChunk = ChunkPos.ZERO;
     private int minY;
     private int height;
@@ -55,6 +57,7 @@ final class BlockGrid {
         if (size > blocks.length) {
             blocks = new char[size];
             light = new byte[size];
+            seen = new boolean[size];
         }
         Arrays.fill(blocks, 0, size, BlockPalette.AIR);
         Arrays.fill(light, 0, size, (byte) 0);
@@ -170,6 +173,14 @@ final class BlockGrid {
      */
     byte[] light() {
         return light;
+    }
+
+    /**
+     * Whether each space can be seen from the sky, for surface maps. Only the first {@link #size()}
+     * are used.
+     */
+    boolean[] seen() {
+        return seen;
     }
 
     /**

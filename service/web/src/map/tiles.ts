@@ -1,11 +1,17 @@
-import type { Mesh, TilePos } from '../tile/mesh';
+import type { TilePos } from '../tile/mesh';
+import type { BuiltTile } from '../tile/worker';
 import type { Camera } from './camera';
+import { CaveCulling } from './cave-culling';
 import { Loader } from './loader';
 import type { DrawnTile, Renderer } from './renderer';
 
-// How much to keep on the graphics chip, in bytes, unless there's more on the screen. A tile's
-// about 2 MB.
+// How much to keep on the graphics chip, in bytes, unless there's more that's near enough to the
+// screen to keep anyway. A tile's often 5 to 15 MB.
 const MAX_BYTES = 256 * 1024 * 1024;
+
+// How far past the screen's edges tiles are loaded, as a share of the way from its middle to its
+// edges, so a little more's ready as the camera moves
+const MARGIN = 0.2;
 
 // Before a tile's loaded, it's taken to go between these. The whole height of the world would load
 // a lot more that's off the screen, for the few mountains that are higher.
@@ -14,21 +20,32 @@ const LIKELY_TOP = 200;
 
 // Tiles has the tiles that are near the camera, and loads more as it moves
 export class Tiles {
+  readonly caves = new CaveCulling();
   private readonly loader: Loader<TilePos, DrawnTile>;
 
   // `request` asks for a tile, which has to lead to `add` or `retryLater`
   constructor(private readonly renderer: Renderer, request: (pos: TilePos) => void) {
-    this.loader = new Loader(({ x, z }) => `${x},${z}`, request, tile => renderer.remove(tile), MAX_BYTES);
+    const remove = (tile: DrawnTile) => {
+      this.caves.remove(tile);
+      renderer.remove(tile);
+    };
+    this.loader = new Loader(({ x, z }) => `${x},${z}`, request, remove, MAX_BYTES);
   }
 
-  // loadInView asks for the tiles that are missing from the screen, from its middle out
+  // loadInView asks for the tiles that are missing from the screen, from its middle out, then those
+  // just past its edges
   loadInView(camera: Camera) {
-    this.loader.load(camera.tilesInView(LIKELY_BOTTOM, LIKELY_TOP));
+    this.loader.load([
+      ...camera.tilesInView(LIKELY_BOTTOM, LIKELY_TOP),
+      ...camera.tilesInView(LIKELY_BOTTOM, LIKELY_TOP, MARGIN),
+    ]);
   }
 
-  // add keeps a tile that was asked for, which has no mesh if none of it has been explored
-  add(pos: TilePos, mesh: Mesh | undefined) {
-    this.loader.add(pos, mesh && this.renderer.add(pos, mesh));
+  // add keeps a tile that was asked for, which is undefined if none of it has been explored
+  add(pos: TilePos, tile: BuiltTile | undefined) {
+    const drawn = tile && this.renderer.add(pos, tile);
+    this.loader.add(pos, drawn);
+    if (drawn) this.caves.add(drawn);
   }
 
   // removeAll removes every one of its tiles from the graphics chip, once they're no longer needed
@@ -46,10 +63,13 @@ export class Tiles {
     return this.loader.drawn().filter(tile => camera.canSee(tile.pos, tile.bottom, tile.top));
   }
 
-  // forgetFurthest removes tiles that are off the screen until there's room for more
+  // forgetFurthest removes tiles until there's room for more, leaving those that would be on the
+  // screen or just past its edges if the camera turned, so turning doesn't load them again
   forgetFurthest(camera: Camera) {
+    const isNear = (tile: DrawnTile) =>
+      camera.canSeeTurned(tile.pos, Math.min(tile.bottom, LIKELY_BOTTOM), Math.max(tile.top, LIKELY_TOP), MARGIN);
     this.loader.forget(this.loader.drawn()
-      .filter(tile => !camera.canSee(tile.pos, Math.min(tile.bottom, LIKELY_BOTTOM), Math.max(tile.top, LIKELY_TOP)))
+      .filter(tile => !isNear(tile))
       .sort((a, b) => camera.distance(b.pos) - camera.distance(a.pos)));
   }
 }

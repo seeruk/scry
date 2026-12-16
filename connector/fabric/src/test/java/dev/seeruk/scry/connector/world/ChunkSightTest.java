@@ -109,7 +109,7 @@ public class ChunkSightTest {
             "a mix of slabs", room(topSlab).fill(4, 10, 4, 5, 10, 8, Blocks.OAK_SLAB)
         );
         roofs.forEach((name, room) -> {
-            final var grid = room.set(6, 8, 6, Blocks.GLOWSTONE).lit();
+            final var grid = room.set(6, 8, 6, Blocks.GLOWSTONE).litAndSeen();
             final var visible = ChunkSight.blocks(grid, Grids.CHUNK, MapKind.SURFACE);
             for (final var light : ChunkSight.light(grid, Grids.CHUNK, visible)) {
                 assertEquals(0, light & 15, () -> "Lit through " + name);
@@ -148,11 +148,10 @@ public class ChunkSightTest {
     }
 
     @Test
-    void sendsDarknessWhereDaylightRunsOut() {
+    void sendsDarknessWhereWhatCanBeSeenEnds() {
         // A tunnel going east from a shaft, with daylight fading by one for each block along it
-        final var grids = tunnel();
+        final var darkness = of(tunnel().visible(), Blocks.VOID_AIR);
 
-        final var darkness = of(grids.visible(), Blocks.VOID_AIR);
         assertEquals(List.of(15, 15), darkness.stream().map(VisibleBlock::x).toList());
         for (final var block : darkness) {
             assertEquals(sides(Direction.WEST), block.sides());
@@ -160,8 +159,9 @@ public class ChunkSightTest {
     }
 
     @Test
-    void sendsDarknessBehindWhatCanBeSeenThroughWithoutLight() {
-        // Tinted glass stops daylight, so the tunnel past it is dark, though it can be seen into
+    void sendsDarknessBehindWhatCanBeSeenIntoButNotThrough() {
+        // Tinted glass stops daylight and sight, so the tunnel past it is hidden, though the glass
+        // can be seen into
         final var grids = tunnel().fill(10, 2, 0, 10, 3, 0, Blocks.TINTED_GLASS);
 
         final var past = of(grids.visible(), Blocks.VOID_AIR).stream().filter(block -> block.x() > 10).toList();
@@ -170,6 +170,28 @@ public class ChunkSightTest {
             assertEquals(11, block.x());
             assertEquals(sides(Direction.WEST), block.sides());
         }
+    }
+
+    @Test
+    void seesTheGroundUnderFloatingBuilds() {
+        // Daylight only spreads 15 blocks in from the edges, so it doesn't reach the ground under
+        // the middle, but that can be seen from the sky at an angle
+        final var visible = ground().fill(-12, 40, -12, 27, 40, 27, Blocks.STONE).visible();
+
+        assertEquals(16 * 16, of(visible, Blocks.STONE).stream().filter(block -> block.y() == 10).count());
+        assertEquals(List.of(), of(visible, Blocks.VOID_AIR));
+    }
+
+    @Test
+    void leavesOutCavernsThatGoPastTheChunksAroundTheTile() {
+        // It's sealed, apart from where it goes past the chunks that are read, at the grid's west
+        // edge, so lines of sight can only leave it there
+        final var grids = new Grids()
+            .fill(-16, 0, -16, 31, 50, 31, Blocks.STONE)
+            .fill(-16, 2, 0, 8, 40, 15, Blocks.AIR)
+            .set(4, 2, 8, Blocks.DIAMOND_BLOCK);
+
+        assertEquals(List.of(), of(grids.visible(), Blocks.DIAMOND_BLOCK));
     }
 
     @Test
@@ -281,10 +303,10 @@ public class ChunkSightTest {
     }
 
     @Test
-    void hidesSidesNextToUnexploredChunks() {
+    void seesSidesNextToUnexploredChunks() {
         final var visible = new Grids().unexplored(new ChunkPos(1, 0)).set(15, 10, 8, Blocks.STONE).visible();
 
-        assertEquals(EVERY_SIDE & ~sides(Direction.EAST), visible.getFirst().sides());
+        assertEquals(EVERY_SIDE, visible.getFirst().sides());
     }
 
     @Test
@@ -298,7 +320,7 @@ public class ChunkSightTest {
     @Test
     void listsEachFacedSpaceOnce() {
         // The space between the two blocks is faced by both
-        final var grid = new Grids().set(4, 10, 4, Blocks.STONE).set(6, 10, 4, Blocks.STONE).lit();
+        final var grid = new Grids().set(4, 10, 4, Blocks.STONE).set(6, 10, 4, Blocks.STONE).litAndSeen();
 
         final var light = ChunkSight.light(grid, Grids.CHUNK, ChunkSight.blocks(grid, Grids.CHUNK, MapKind.SURFACE));
         assertEquals(11, light.length);
@@ -306,7 +328,7 @@ public class ChunkSightTest {
 
     @Test
     void listsLightFromTheBottomUpThenNorthToSouthThenWestToEast() {
-        final var grid = new Grids().set(0, 10, 4, Blocks.STONE).set(2, 10, 4, Blocks.GLOWSTONE).lit();
+        final var grid = new Grids().set(0, 10, 4, Blocks.STONE).set(2, 10, 4, Blocks.GLOWSTONE).litAndSeen();
 
         final var stone = List.of(new VisibleBlock(0, 10, 4, Blocks.STONE.defaultBlockState(), EVERY_SIDE, 0, 0));
         final var daylight = 15 << 4;

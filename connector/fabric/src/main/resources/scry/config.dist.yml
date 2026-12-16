@@ -16,7 +16,8 @@ service:
 # The maps to show, each of one of the server's dimensions. Its `kind` is which of the dimension's
 # blocks are on it:
 #
-# - `surface` is what daylight reaches, so caves and sealed rooms are left out.
+# - `surface` is what daylight reaches or can be seen from the sky, so caves and sealed rooms are
+#   left out.
 # - `cave` is everything that touches air or a fluid, however deep it is.
 #
 # Everything above `cut_above` is left out, if it's set. A cave map also leaves out the roof over

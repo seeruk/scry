@@ -201,7 +201,7 @@ make_scenes() {
   start_server scenes minecraft:flat \
     '{"layers":[{"block":"minecraft:air","height":1}],"biome":"minecraft:plains"}'
   # The scenes are all in these chunks, and the Nether's and the End's are made around 0, 0
-  console "forceload add -208 0 -113 79" \
+  console "forceload add -208 0 -113 143" \
     "execute in minecraft:the_nether run forceload add -128 -128 127 127" \
     "execute in minecraft:the_end run forceload add -128 -128 127 127"
   sleep 20

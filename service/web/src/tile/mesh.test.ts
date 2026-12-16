@@ -3,8 +3,11 @@ import type { Blocks, Face, Side } from '../looks/asset-pack';
 import { SIDES } from '../looks/asset-pack';
 import type { BiomeColours } from '../looks/biomes';
 import { BlockLooks, DARKNESS } from '../looks/block-looks';
-import { FaceList } from '../looks/faces';
-import { buildMesh, FACE_WORDS, LEVEL_HILLSHADE, LOWEST_Y, type Mesh, type MeshOptions } from './mesh';
+import { FACINGS, FaceList } from '../looks/faces';
+import {
+  buildMesh, FACE_WORDS, type LayerFaces, LEVEL_HILLSHADE, LIGHT_STEPS, LOWEST_Y, type Mesh, type MeshOptions,
+  runsShown, sectionOf,
+} from './mesh';
 import { type Chunk, ChunkLight, FACED } from './message';
 
 const DOWN = 1 << 0, UP = 1 << 1, EAST = 1 << 5, INSIDE = 1 << 6;
@@ -103,14 +106,16 @@ function meshAround(options: MeshOptions, unfaced: [number, number, number][], .
   return buildMesh(message, { x: -1, z: 0 }, looks, options);
 }
 
-function facesOf(words: Uint32Array) {
+function facesOf({ words }: LayerFaces) {
   return Array.from({ length: words.length / FACE_WORDS }, (_, i) => {
-    const [place, picked, coloured, corners, light] =
+    const [place, picked, coloured, corners, daylights, fromBlocks] =
       words.subarray(i * FACE_WORDS, (i + 1) * FACE_WORDS) as unknown as number[];
-    // Light from blocks and daylight are the first corner's
+    // daylights has the daylight at every corner, in LIGHT_STEPS. The light from blocks and
+    // daylight are the first corner's.
     return {
       x: place! & 127, z: place! >> 7 & 127, y: (place! >>> 14 & 4095) + LOWEST_Y, hillshade: place! >>> 26,
-      face: picked! & 0xfffff, blocked: picked! >>> 20, light, fromBlocks: light! & 15, daylight: light! >> 4 & 15,
+      face: picked! & 0xfffff, blocked: picked! >>> 20, daylights,
+      fromBlocks: (fromBlocks! & 255) / LIGHT_STEPS, daylight: (daylights! & 255) / LIGHT_STEPS,
       colour: coloured! & 0xffffff, depth: coloured! >>> 24, corners,
     };
   });
@@ -121,14 +126,62 @@ test('only the sides that can be seen are drawn, in the right place', () => {
   const faces = facesOf(mesh.solid);
   expect(faces.map(({ face }) => face)).toEqual([SIDES.indexOf('up'), SIDES.indexOf('east')]);
   expect(faces[0]).toMatchObject({ x: 3, y: 6, z: 5, daylight: 15, depth: 0, corners: 0 });
-  expect(mesh.translucent).toHaveLength(0);
+  expect(mesh.cutout.words).toHaveLength(0);
+  expect(mesh.translucent.words).toHaveLength(0);
   expect([mesh.bottom, mesh.top]).toEqual([6, 7]);
 });
 
+test('faces are grouped by the way they point, then by section, in the order they were added within each', () => {
+  const mesh = meshOf(
+    { x: 0, y: 70, state: 'minecraft:sugar_cane', sides: INSIDE },
+    { x: 1, y: 70, state: 'minecraft:stone', sides: UP },
+    { x: 2, y: 20, state: 'minecraft:stone', sides: UP },
+    { x: 3, y: 70, state: 'minecraft:stone', sides: UP },
+  );
+  expect(facesOf(mesh.solid).map(({ x }) => x)).toEqual([2, 1, 3, 0]);
+  const { ends } = mesh.solid, sections = ends.length / FACINGS;
+  expect(sections).toBe(sectionOf(0, 5, 0));
+  const groups = [...ends].flatMap((end, i) => {
+    const count = end - (i === 0 ? 0 : ends[i - 1]!);
+    return count === 0 ? [] : [[Math.floor(i / sections), i % sections, count]];
+  });
+  expect(groups).toEqual([
+    [SIDES.indexOf('up'), sectionOf(0, 1, 0), 1],
+    [SIDES.indexOf('up'), sectionOf(0, 4, 0), 2],
+    [SIDES.indexOf('south'), sectionOf(0, 4, 0), 1],
+  ]);
+});
+
+test('a tile with nothing that can be seen in it has no faces', () => {
+  const mesh = meshOf();
+  expect(mesh.layers).toBe(0);
+  expect(mesh.solid.words).toHaveLength(0);
+  expect(mesh.solid.ends).toHaveLength(0);
+});
+
+test('runs of faces have the ways that are shown, in sections that were seen, joining those side by side', () => {
+  // 2 sections for each way
+  const ends = Uint32Array.of(0, 1, 2, 3, 3, 3, 4, 6, 7, 7, 7, 7, 8, 9);
+  const both = Uint8Array.of(1, 1);
+  expect(runsShown(ends, [false, true, true, true, false, false, true], both, 10)).toEqual([[1, 6], [7, 9]]);
+  expect(runsShown(ends, [true, false, false, false, true, true, false], both, 10)).toEqual([[0, 1], [6, 7]]);
+  expect(runsShown(ends, [false, false, true, false, false, true, false], both, 10)).toEqual([]);
+  expect(runsShown(ends, [false, true, true, true, false, false, true], Uint8Array.of(0, 1), 10)).toEqual([[2, 3], [4, 6], [8, 9]]);
+});
+
+test('runs with the fewest faces between them are joined, so there are no more than the most', () => {
+  // 2 sections for each way
+  const ends = Uint32Array.of(0, 1, 2, 3, 3, 3, 4, 6, 7, 7, 7, 7, 8, 9);
+  const shown = [false, true, true, true, false, false, true], second = Uint8Array.of(0, 1);
+  expect(runsShown(ends, shown, second, 2)).toEqual([[2, 6], [8, 9]]);
+  expect(runsShown(ends, shown, second, 1)).toEqual([[2, 9]]);
+});
+
 test("what's inside a block is only drawn if it can be seen into, in its biome's colour", () => {
-  const seen = facesOf(meshOf({ y: 70, state: 'minecraft:short_grass', sides: UP | INSIDE }).solid);
-  expect(seen.map(({ colour }) => colour)).toEqual([plains.grass]);
-  expect(facesOf(meshOf({ y: 70, state: 'minecraft:short_grass', sides: UP }).solid)).toEqual([]);
+  const seen = meshOf({ y: 70, state: 'minecraft:short_grass', sides: UP | INSIDE });
+  expect(facesOf(seen.cutout).map(({ colour }) => colour)).toEqual([plains.grass]);
+  expect(seen.solid.words).toHaveLength(0);
+  expect(facesOf(meshOf({ y: 70, state: 'minecraft:short_grass', sides: UP }).cutout)).toEqual([]);
 });
 
 test('a face that glows is never darker than that', () => {
@@ -141,7 +194,7 @@ test('a block in water has water on the sides that show it, and not on the rest'
   const lantern = 'minecraft:lantern[hanging=false,waterlogged=true]';
   const atSurface = meshOf({ y: 70, state: lantern, sides: UP | EAST | INSIDE, water: UP });
   expect(facesOf(atSurface.translucent)).toMatchObject([{ face: blockLooks.water.faces[1], colour: plains.water }]);
-  expect(meshOf({ y: 70, state: lantern, sides: UP | EAST | INSIDE }).translucent).toHaveLength(0);
+  expect(meshOf({ y: 70, state: lantern, sides: UP | EAST | INSIDE }).translucent.words).toHaveLength(0);
 });
 
 test("a fluid's corners are as high as its chunk says", () => {
@@ -195,7 +248,7 @@ test('blocks with several looks vary by position, as often as their weights say'
 
 test("a block that the asset pack doesn't have is left out, unless missing blocks are shown", () => {
   const unheardOf = { y: 70, state: 'minecraft:unheard_of', sides: UP | EAST };
-  expect(meshOf(unheardOf).solid).toHaveLength(0);
+  expect(meshOf(unheardOf).solid.words).toHaveLength(0);
   const shown = facesOf(meshWith({ smoothLighting: true, showMissing: true }, unheardOf).solid);
   expect(shown.map(({ face }) => face)).toEqual([blockLooks.missing.faces[1], blockLooks.missing.faces[5]]);
 });
@@ -220,7 +273,7 @@ test("with smooth lighting, a face's corners are darker where blocks meet, and n
   expect(corners.filter(({ x }) => x === 0).map(({ blocked }) => blocked)).toEqual([0, 0]);
 
   const flat = facesOf(meshWith({ smoothLighting: false, showMissing: false }, ground, step).solid)[0]!;
-  expect([flat.blocked, flat.light]).toEqual([0, DAYLIGHT * 0x01010101]);
+  expect([flat.blocked, flat.daylights]).toEqual([0, 15 * LIGHT_STEPS * 0x01010101]);
 });
 
 test("with smooth lighting, a face's corners aren't darker at an edge with nothing past it", () => {
@@ -251,3 +304,56 @@ test("fluids are level for hillshading, however far they've flowed", () => {
   const hillshades = facesOf(meshOf(...lava).solid).map(({ hillshade }) => hillshade);
   expect(hillshades).toEqual([LEVEL_HILLSHADE, LEVEL_HILLSHADE, LEVEL_HILLSHADE]);
 });
+
+test("with smooth lighting, a face's corners have the light in the next chunk too", () => {
+  // The tops of two blocks either side of the edge between the tile's first two chunks, with less
+  // daylight over the east one
+  const [top] = facesOf(meshOfChunks(chunkWithTops(-8, [15, 1, 15]), chunkWithTops(-7, [0, 1, 13])).solid);
+  expect(daylightOnTop(top!, 1)).toEqual([14, 14]);
+  expect(daylightOnTop(top!, 0)).toEqual([15, 15]);
+});
+
+test("with smooth lighting, a face's corners carry on the light past the tile's edge", () => {
+  // The tops of the last two blocks before the tile's east edge, with less daylight further east
+  const [, top] = facesOf(meshOfChunks(chunkWithTops(-1, [14, 1, 14], [15, 1, 12])).solid);
+  expect(daylightOnTop(top!, 1)).toEqual([11, 11]);
+  expect(daylightOnTop(top!, 0)).toEqual([13, 13]);
+});
+
+test("with smooth lighting, a face's corners keep the fractions of the light they average", () => {
+  // The top of a block with less daylight over the blocks to its east, south, and south-east
+  const [top] = facesOf(meshOfChunks(chunkWithTops(-8, [1, 1, 14], [2, 1, 13], [1, 2, 13], [2, 2, 13])).solid);
+  expect(daylightOnTop(top!, 1)).toEqual([13.5, 13.25]);
+});
+
+// meshOfChunks builds the tile at -1, 0 from chunks of stone, with smooth lighting
+function meshOfChunks(...chunks: Chunk[]): Mesh {
+  const message = { minY: -64, states: ['minecraft:stone'], biomes: ['minecraft:plains'], chunks };
+  return buildMesh(message, { x: -1, z: 0 }, looks, SMOOTH);
+}
+
+// chunkWithTops makes a chunk with blocks of stone at a Y of 70, from the lowest place, with only
+// their tops visible. Each is given as its X, its Z, and the daylight in the space above it.
+function chunkWithTops(chunkX: number, ...tops: [number, number, number][]): Chunk {
+  const spaces = new Uint16Array(400 * 18 * 18);
+  for (const [x, z, daylight] of tops) spaces[(72 * 18 + z + 1) * 18 + x + 1] = FACED | daylight << 4;
+  return {
+    x: chunkX, z: 0,
+    biomes: new Uint32Array(256),
+    positions: Uint32Array.from(tops, ([x, z]) => (70 * 16 + z) * 16 + x),
+    states: new Uint32Array(tops.length),
+    sides: new Uint8Array(tops.length).fill(UP),
+    waterSides: new Uint8Array(tops.length),
+    light: new ChunkLight(spaces, 0),
+    fluidCorners: new Uint32Array(tops.length),
+  };
+}
+
+// daylightOnTop gives the daylight at the corners of a top that are at its west, if `x` is 0, or
+// east, if it's 1, from north to south
+function daylightOnTop(top: ReturnType<typeof facesOf>[number], x: number): number[] {
+  const { corners } = blocks.faces[SIDES.indexOf('up')]!;
+  const onSide = [0, 1, 2, 3].filter(corner => corners[corner]![0] === x);
+  onSide.sort((a, b) => corners[a]![2] - corners[b]![2]);
+  return onSide.map(corner => (top.daylights! >> corner * 8 & 255) / LIGHT_STEPS);
+}

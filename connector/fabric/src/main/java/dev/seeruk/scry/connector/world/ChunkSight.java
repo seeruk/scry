@@ -13,7 +13,8 @@ import java.util.BitSet;
 import java.util.List;
 
 /**
- * Finds what can be seen of a chunk on a map, in a {@link BlockGrid}, which must be lit.
+ * Finds what can be seen of a chunk on a map, in a {@link BlockGrid}, which must be lit. On a
+ * surface map, what can be seen from the sky must have been worked out too.
  */
 final class ChunkSight {
     private static final int CHUNK_WIDTH = 16;
@@ -26,7 +27,7 @@ final class ChunkSight {
 
     /**
      * Finds the chunk's visible blocks, in the order of a {@link VisibleChunk}. On a surface map,
-     * they include {@link VisibleBlock#DARKNESS} where daylight runs out.
+     * they include {@link VisibleBlock#DARKNESS} where what can be seen into ends.
      *
      * @param grid The chunk's blocks, and those around it.
      * @param pos The chunk's position.
@@ -74,11 +75,11 @@ final class ChunkSight {
         return sides;
     }
 
-    // Which sides of a space face somewhere that can be seen into, if daylight doesn't reach the
-    // space, leaving out any that what's there covers. Darkness goes there, so that what's behind
-    // it can't be seen through, as it'd be dark in the game.
+    // Which sides of a space that can't be seen into face one that can, leaving out any that the
+    // block there covers. Darkness goes there, so what's behind it can't be seen through, e.g. past
+    // where a cave stops being seen, or behind tinted glass.
     private static int darkSides(BlockGrid grid, int i) {
-        if ((grid.light()[i] & DAYLIGHT) != 0) {
+        if (isOpen(grid, i, MapKind.SURFACE)) {
             return 0;
         }
         final var size = grid.height() * BlockGrid.LAYER;
@@ -95,10 +96,10 @@ final class ChunkSight {
         return sides;
     }
 
-    // Whether a space on a surface map can be seen into: if daylight reaches it, or it has a
-    // visible block that doesn't fill it, e.g. tall grass or tinted glass
+    // Whether a space on a surface map can be seen into: if it's open, or it has a visible block that
+    // doesn't fill it, e.g. tall grass or tinted glass
     private static boolean isSeenInto(BlockGrid grid, int i) {
-        if ((grid.light()[i] & DAYLIGHT) != 0) {
+        if (isOpen(grid, i, MapKind.SURFACE)) {
             return true;
         }
         return !grid.palette().state(grid.blocks()[i]).isSolidRender() && visibleSides(grid, i, MapKind.SURFACE) != 0;
@@ -156,14 +157,17 @@ final class ChunkSight {
         return false;
     }
 
-    // Whether a space can be seen into. On a surface map, that's if daylight reaches it. Anything on
-    // a cave map can be, as long as it's in the grid, since sides against solid blocks are covered.
+    // Whether a space can be seen into. On a surface map, that's if daylight reaches it, it can be
+    // seen from the sky, or it's in an unexplored chunk, so the edge of the explored world is cut
+    // open. Anything on a cave map can be, as long as it's in the grid, since sides against solid
+    // blocks are covered.
     private static boolean isOpen(BlockGrid grid, int i, MapKind kind) {
-        if (i < 0) {
+        if (i < 0 || i >= grid.size()) {
             return false;
         }
         return switch (kind) {
-            case SURFACE -> (grid.light()[i] & DAYLIGHT) != 0;
+            case SURFACE -> (grid.light()[i] & DAYLIGHT) != 0 || grid.seen()[i]
+                || grid.blocks()[i] == BlockPalette.UNEXPLORED;
             case CAVE -> true;
         };
     }
@@ -218,7 +222,11 @@ final class ChunkSight {
             final var z = i / SPACES_WIDTH % SPACES_WIDTH - 1;
             final var y = i / (SPACES_WIDTH * SPACES_WIDTH);
             if (facedByOthers.get(i)) {
-                light[count] = grid.light()[BlockGrid.index(grid.startX(pos) + x, y, grid.startZ(pos) + z)];
+                final var index = BlockGrid.index(grid.startX(pos) + x, y, grid.startZ(pos) + z);
+                // Unexplored chunks have no light of their own, so the edge of the explored world
+                // is lit as if it's cut open
+                final var isUnexplored = grid.blocks()[index] == BlockPalette.UNEXPLORED;
+                light[count] = isUnexplored ? (byte) DAYLIGHT : grid.light()[index];
             }
             count++;
         }

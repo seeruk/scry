@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { type Corner, SIDES } from './asset-pack';
-import { cubeFaces, FaceList, FLUID_INSET, fluidFaces } from './faces';
+import { ASKEW, cubeFaces, FaceList, FLUID_INSET, fluidFaces } from './faces';
 
 const outwards: Corner[] = [[0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]];
 
@@ -48,6 +48,14 @@ test('a face without a side is shaded by its angle, and knows how much it faces 
   expect(faces.looks.map(look => look.upward)).toEqual([0, 1, 0, 0, 0, 0, 0.5]);
   expect(faces.looks.map(look => look.smoothing?.side)).toEqual([0, 1, 2, 3, 4, 5, undefined]);
   expect(faces.looks.slice(0, SIDES.length).every(look => look.cull === 6)).toBe(true);
+});
+
+test('a face knows which side it points the same way as, if any', () => {
+  const faces = new FaceList([{ layer: 0, x: 0, y: 0, size: 16 }]);
+  for (const face of cubeFaces(0)) faces.add(face);
+  const slope: Corner[] = [[0, 1, 0], [0, 0, 1], [1, 0, 1], [1, 1, 0]];
+  faces.add({ corners: slope, uvs: [[0, 0], [0, 1], [1, 1], [1, 0]], texture: 0, layer: 'solid' });
+  expect(faces.looks.map(look => look.facing)).toEqual([0, 1, 2, 3, 4, 5, ASKEW]);
 });
 
 test('only faces with ambient occlusion have their light smoothed, as in the game', () => {

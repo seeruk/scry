@@ -15,17 +15,20 @@ export interface Place {
   z: number;
   zoom: number;
   view: View;
+  // rotation is how far the isometric view's turned, in degrees anticlockwise from looking north.
+  // It's read and written in whole degrees, from 0 to 359. The top-down view doesn't turn.
+  rotation: number;
   time: Time;
 }
 
-const START: Place = { map: undefined, x: 0, z: 0, zoom: 6, view: 'isometric', time: 'live' };
+const START: Place = { map: undefined, x: 0, z: 0, zoom: 6, view: 'isometric', rotation: 45, time: 'live' };
 const TIMES: readonly Time[] = ['live', 'day', 'night'];
 
 // readPlace reads a place from the part of an address after its #. Anything that's missing or
 // wrong is as it'd be at the start.
 export function readPlace(hash: string): Place {
   const values = new URLSearchParams(hash.replace(/^#/, ''));
-  const number = (name: 'x' | 'z' | 'zoom') => {
+  const number = (name: 'x' | 'z' | 'zoom' | 'rotation') => {
     const value = Number.parseFloat(values.get(name) ?? '');
     return Number.isFinite(value) ? value : START[name];
   };
@@ -35,15 +38,25 @@ export function readPlace(hash: string): Place {
     z: number('z'),
     zoom: clamp(number('zoom'), MIN_ZOOM, MAX_ZOOM),
     view: values.get('view') === 'top-down' ? 'top-down' : START.view,
+    rotation: wholeDegrees(number('rotation')),
     time: TIMES.find(time => time === values.get('time')) ?? START.time,
   };
 }
 
-// writePlace gives a place as it's written in an address, starting with the #. The time's left out
-// if it's live, as it's what's shown at the start.
-export function writePlace({ map, x, z, zoom, view, time }: Place): string {
+// writePlace gives a place as it's written in an address, starting with the #. The rotation and
+// the time are left out if they're as they are at the start, and so is the rotation in the top-down
+// view.
+export function writePlace({ map, x, z, zoom, view, rotation, time }: Place): string {
   let place = `x=${Math.round(x)}&z=${Math.round(z)}&zoom=${Number(zoom.toPrecision(3))}&view=${view}`;
   if (map !== undefined) place = `map=${encodeURIComponent(map)}&${place}`;
+  const degrees = wholeDegrees(rotation);
+  if (view === 'isometric' && degrees !== START.rotation) place += `&rotation=${degrees}`;
   if (time !== 'live') place += `&time=${time}`;
   return `#${place}`;
+}
+
+// wholeDegrees rounds an angle to whole degrees, from 0 to 359
+function wholeDegrees(degrees: number): number {
+  const turn = 360;
+  return (Math.round(degrees) % turn + turn) % turn;
 }

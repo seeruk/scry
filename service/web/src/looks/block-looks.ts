@@ -5,8 +5,8 @@ import { cubeFaces, type FaceList, type FaceLook, fluidFaces } from './faces';
 // Tint is a colour as 0xRRGGBB, or the name of one that depends on the biome
 export type Tint = number | BiomeTint;
 
-// DARKNESS is the state that connectors send where daylight runs out, e.g. down a cave, which is
-// drawn as a black cube
+// DARKNESS is the state that connectors send for a hidden space that faces one that can be seen
+// into, e.g. behind tinted glass, which is drawn black
 export const DARKNESS = 'minecraft:void_air';
 const BLACK = 0x000000;
 

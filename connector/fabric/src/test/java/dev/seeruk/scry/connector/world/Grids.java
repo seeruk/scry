@@ -89,6 +89,19 @@ final class Grids {
         return grid;
     }
 
+    BlockGrid litAndSeen() {
+        return litAndSeen(HEIGHT.getMaxY());
+    }
+
+    /**
+     * Fills a grid, lights it, and works out what can be seen from the sky in it.
+     */
+    BlockGrid litAndSeen(int highestY) {
+        final var grid = lit(highestY);
+        new Sight().fill(grid);
+        return grid;
+    }
+
     /**
      * Fills a grid, and lights it, with the roof taken off above {@code topY}.
      */
@@ -112,7 +125,7 @@ final class Grids {
      * {@code highestY} is left out of.
      */
     List<VisibleBlock> visible(MapKind kind, int highestY) {
-        return ChunkSight.blocks(lit(highestY), CHUNK, kind);
+        return ChunkSight.blocks(litAndSeen(highestY), CHUNK, kind);
     }
 
     static int daylight(BlockGrid grid, int x, int y, int z) {
@@ -123,7 +136,15 @@ final class Grids {
         return light(grid, x, y, z) & 15;
     }
 
+    static boolean seen(BlockGrid grid, int x, int y, int z) {
+        return grid.seen()[indexOf(grid, x, y, z)];
+    }
+
     private static int light(BlockGrid grid, int x, int y, int z) {
-        return grid.light()[BlockGrid.index(grid.startX(CHUNK) + x, y - grid.minY(), grid.startZ(CHUNK) + z)];
+        return grid.light()[indexOf(grid, x, y, z)];
+    }
+
+    private static int indexOf(BlockGrid grid, int x, int y, int z) {
+        return BlockGrid.index(grid.startX(CHUNK) + x, y - grid.minY(), grid.startZ(CHUNK) + z);
     }
 }

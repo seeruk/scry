@@ -1,6 +1,7 @@
+import type { Layer } from '../looks/asset-pack';
 import type { BiomeColours } from '../looks/biomes';
 import type { BlockLook, FluidLook, Tint } from '../looks/block-looks';
-import { type FaceLook, SIDE_STEPS } from '../looks/faces';
+import { FACINGS, type FaceLook, SIDE_STEPS } from '../looks/faces';
 import type { Looks } from '../looks/looks';
 import { DARKEST, hillshade, NOTHING } from './hillshade';
 import { type Chunk, DOWN, type Message, UP } from './message';
@@ -18,9 +19,13 @@ export const TILE_WIDTH = TILE_CHUNKS * 16;
 // - 24 bits for the colour to multiply it by, then how many blocks of water it's under.
 // - For a fluid's face, the height of each corner of the fluid's top, as in a Chunk's
 //   `fluidCorners`. It's 0 for every other face.
-// - The light at each of its corners, a byte each, from the lowest. Each has daylight in its
-//   higher 4 bits, and light from other blocks in its lower 4.
-export const FACE_WORDS = 5;
+// - The daylight at each of its corners, a byte each, from the lowest, in LIGHT_STEPS of a level.
+// - The light from other blocks at each of its corners, in the same way.
+export const FACE_WORDS = 6;
+
+// LIGHT_STEPS is how many steps each level of light at a face's corners is split into, so the
+// averages that smooth lighting makes keep their fractions, as in the game
+export const LIGHT_STEPS = 16;
 
 // LOWEST_Y is the lowest that the game lets any world go
 export const LOWEST_Y = -2048;
@@ -42,12 +47,27 @@ export interface TilePos {
 
 // Mesh is every face of a tile that can be seen, ready to draw
 export interface Mesh {
-  solid: Uint32Array;
-  // translucent has those that can be seen through, which are drawn after the solid ones
-  translucent: Uint32Array;
+  // solid has the faces whose textures can't be seen through, cutout those with holes in them, and
+  // translucent those that can be partly seen through, which are drawn after the others
+  solid: LayerFaces;
+  cutout: LayerFaces;
+  translucent: LayerFaces;
   // bottom and top are how low and high its blocks go
   bottom: number;
   top: number;
+  // layers is how many sections high it is, from the message's `minY` up to its highest block
+  layers: number;
+}
+
+// LayerFaces is the faces of a tile in one layer, grouped by their `facing`, then by the section
+// their block's in. A tile's sections are numbered from the message's `minY` up, 16 blocks at a
+// time, and then by chunk, along X and then Z, as `sectionOf` gives.
+export interface LayerFaces {
+  // words has each face's FACE_WORDS, in the order of their groups
+  words: Uint32Array;
+  // ends has where each group of faces ends in `words`, in faces, with a group for every `facing`
+  // and section, up to the tile's highest section with blocks in it
+  ends: Uint32Array;
 }
 
 // MeshOptions is how a tile's drawn, from the visitor's settings and the page's address
@@ -63,9 +83,52 @@ export function buildMesh(message: Message, pos: TilePos, looks: Looks, options:
   return new MeshBuilder(message, pos, looks, options).build();
 }
 
+// sectionOf gives the number of a section in its tile, from its chunk's X and Z in the tile, and
+// how many sections up from the message's `minY` it is
+export function sectionOf(x: number, layer: number, z: number): number {
+  return (layer * TILE_CHUNKS + z) * TILE_CHUNKS + x;
+}
+
+// runsShown gives the runs of a layer's faces with the `facing`s that `shown` is true for, in the
+// sections that `seen` is nonzero for, from its `ends`. It gives where each run starts and ends, in
+// faces, joining groups next to each other. There are at most `most` runs, so if there'd be more,
+// those with the fewest faces between them are joined, along with the faces between.
+export function runsShown(
+  ends: Uint32Array, shown: readonly boolean[], seen: Uint8Array, most: number,
+): [start: number, end: number][] {
+  const runs: [start: number, end: number][] = [];
+  const sections = ends.length / FACINGS;
+  for (let facing = 0; facing < FACINGS; facing++) {
+    if (!shown[facing]) continue;
+    for (let section = 0; section < sections; section++) {
+      const group = facing * sections + section;
+      const start = group === 0 ? 0 : ends[group - 1]!, end = ends[group]!;
+      if (!seen[section] || start === end) continue;
+      const last = runs.at(-1);
+      if (last?.[1] === start) last[1] = end;
+      else runs.push([start, end]);
+    }
+  }
+  return joinedUpTo(runs, most);
+}
+
+// Joins the runs with the fewest faces between them, until there are at most `most`
+function joinedUpTo(runs: [start: number, end: number][], most: number): [start: number, end: number][] {
+  if (runs.length <= most) return runs;
+  const gaps = runs.slice(1).map(([start], i) => start - runs[i]![1]);
+  // Every gap as narrow as the widest one that has to be closed is, which closes a few more than
+  // needed if some are just as wide
+  const widest = [...gaps].sort((a, b) => a - b)[runs.length - most - 1]!;
+  const joined = [runs[0]!];
+  gaps.forEach((gap, i) => {
+    if (gap <= widest) joined.at(-1)![1] = runs[i + 1]![1];
+    else joined.push(runs[i + 1]!);
+  });
+  return joined;
+}
+
 class MeshBuilder {
-  private readonly solid = new Words();
-  private readonly translucent = new Words();
+  private readonly layers: Record<Layer, Words> = { solid: new Words(), cutout: new Words(), translucent: new Words() };
   private readonly blocks: BlockLook[];
   private readonly biomes: BiomeColours[];
   // surfaces has the Y of the block that each column's height is from, if it has any blocks
@@ -73,6 +136,8 @@ class MeshBuilder {
   private readonly hillshades: Float32Array;
   // fullBlocks has the place in the tile of each visible full block, as `spaceKey` gives it
   private readonly fullBlocks = new Set<number>();
+  // chunks has the tile's chunks, by their X and Z in it, in chunks
+  private readonly chunks = new Map<number, Chunk>();
 
   constructor(
     private readonly message: Message,
@@ -86,6 +151,9 @@ class MeshBuilder {
     this.surfaces = surfaces;
     this.hillshades = hillshade(heights, TILE_WIDTH);
     this.findFullBlocks();
+    for (const chunk of message.chunks) {
+      this.chunks.set(chunkKey(chunk.x - pos.x * TILE_CHUNKS, chunk.z - pos.z * TILE_CHUNKS), chunk);
+    }
   }
 
   // Finds a state's look, which is the missing cube if it's shown for states without one
@@ -103,7 +171,15 @@ class MeshBuilder {
       bottom = Math.min(bottom, this.height(chunk.positions[0]!));
       top = Math.max(top, this.height(chunk.positions.at(-1)!) + 1);
     }
-    return { solid: this.solid.finish(), translucent: this.translucent.finish(), bottom, top };
+    const layers = top === -Infinity ? 0 : (top - 1 - this.message.minY >> 4) + 1;
+    const sections = layers * TILE_CHUNKS * TILE_CHUNKS;
+    const { solid, cutout, translucent } = this.layers;
+    return {
+      solid: solid.finish(sections), cutout: cutout.finish(sections), translucent: translucent.finish(sections),
+      bottom,
+      top,
+      layers,
+    };
   }
 
   private height(position: number): number {
@@ -143,6 +219,28 @@ class MeshBuilder {
   }
 
   // Finds where a block's column is in the tile, from north to south, then from west to east
+  // Gives the light in a space in the tile, from the chunk it's in, or undefined if the chunk
+  // doesn't have it
+  private lightInTile(x: number, y: number, z: number): number | undefined {
+    const chunk = this.chunks.get(chunkKey(Math.floor(x / 16), Math.floor(z / 16)));
+    return chunk?.light.at(x & 15, y - this.message.minY, z & 15);
+  }
+
+  // Guesses the light in a space just past the tile's edge, carrying on from the two spaces before
+  // it in the tile, as the next tile isn't there to look in. It's undefined if the light in either
+  // of them can't be told.
+  private lightPastTile(x: number, y: number, z: number): number | undefined {
+    const edgeX = Math.min(Math.max(x, 0), TILE_WIDTH - 1), edgeZ = Math.min(Math.max(z, 0), TILE_WIDTH - 1);
+    const atEdge = this.lightInTile(edgeX, y, edgeZ);
+    const before = this.lightInTile(2 * edgeX - x, y, 2 * edgeZ - z);
+    if (atEdge === undefined || before === undefined) return undefined;
+    const carriedOn = (shift: number) => {
+      const level = 2 * (atEdge >> shift & 15) - (before >> shift & 15);
+      return Math.min(Math.max(level, 0), 15) << shift;
+    };
+    return carriedOn(4) | carriedOn(0);
+  }
+
   private columnOf(chunk: Chunk, position: number): number {
     const x = (chunk.x - this.pos.x * TILE_CHUNKS) * 16 + (position & 15);
     const z = (chunk.z - this.pos.z * TILE_CHUNKS) * 16 + (position >> 4 & 15);
@@ -158,6 +256,8 @@ class MeshBuilder {
         chunk,
         index: i,
         place: this.place(chunk, position),
+        // A position has the block's Y less `minY` from its 8th bit, so its section's from its 12th
+        section: sectionOf(chunk.x - this.pos.x * TILE_CHUNKS, position >> 12, chunk.z - this.pos.z * TILE_CHUNKS),
         biome: this.biomes[chunk.biomes[column]!]!,
         depth: depths[i]!,
         // Only the top of the column is hillshaded, as its relief is
@@ -217,7 +317,7 @@ class MeshBuilder {
   }
 
   private addFace(
-    { chunk, index, place, depth, hillshade }: PlacedBlock, face: number, side: number, colour: number,
+    { chunk, index, place, section, depth, hillshade }: PlacedBlock, face: number, side: number, colour: number,
     corners: number,
   ) {
     const look = this.looks.blocks.faces.looks[face]!;
@@ -227,20 +327,24 @@ class MeshBuilder {
     const lit = this.options.smoothLighting && look.smoothing
       ? this.smoothLight(chunk, position, look)
       : flatLight(chunk.light.faced(position, side), look);
-    const words = look.translucent ? this.translucent : this.solid;
-    words.add(
+    this.layers[look.layer].add(
+      look.facing,
+      section,
       (place | steps << 26) >>> 0,
       (face | lit.blocked << 20) >>> 0,
       // Water's own faces are its surface, so only what's behind them is tinted by its depth
-      (shaded(colour, look.shade) | (look.translucent ? 0 : depth) << 24) >>> 0,
+      (shaded(colour, look.shade) | (look.layer === 'translucent' ? 0 : depth) << 24) >>> 0,
       corners,
-      lit.light,
+      lit.daylight,
+      lit.fromBlocks,
     );
   }
 
   // Gives each corner of a face the average light of the open spaces that meet there, in front of
   // it, as the game's smooth lighting does. Spaces with full blocks in them are in the way of the
-  // light. Any others that no visible side faces can't be told, so they're left out.
+  // light. A chunk only has the light in spaces that its own visible sides face, so spaces in the
+  // next chunk are looked up there. Spaces past the tile's edge are guessed from the two before
+  // them. Any others can't be told, so they're left out.
   private smoothLight(chunk: Chunk, position: number, look: FaceLook): CornerLight {
     const { side, onSide, corners } = look.smoothing!;
     const [frontX, frontY, frontZ] = onSide ? SIDE_STEPS[side]! : [0, 0, 0];
@@ -253,15 +357,19 @@ class MeshBuilder {
       const nearX = x + frontX + stepX, nearY = y + frontY + stepY, nearZ = z + frontZ + stepZ;
       const inTile = nearX >= 0 && nearX < TILE_WIDTH && nearZ >= 0 && nearZ < TILE_WIDTH;
       if (inTile && this.fullBlocks.has(spaceKey(nearX, nearY, nearZ))) return IN_BLOCK;
-      return chunk.light.near(position, frontX + stepX, frontY + stepY, frontZ + stepZ);
+      const own = chunk.light.near(position, frontX + stepX, frontY + stepY, frontZ + stepZ);
+      if (own !== undefined) return own;
+      if (inTile) return this.lightInTile(nearX, nearY, nearZ);
+      return this.lightPastTile(nearX, nearY, nearZ);
     };
-    let light = 0, blocked = 0;
+    let daylight = 0, fromBlocks = 0, blocked = 0;
     corners.forEach((corner, i) => {
       const lit = lightAtCorner(front, corner, near);
-      light |= withOwnLight(lit.light, look) << i * 8;
+      daylight |= lit.daylight << i * 8;
+      fromBlocks |= withOwnLight(lit.fromBlocks, look) << i * 8;
       blocked |= lit.blocked << i * 2;
     });
-    return { light: light >>> 0, blocked };
+    return { daylight: daylight >>> 0, fromBlocks: fromBlocks >>> 0, blocked };
   }
 
   // Picks at random, but from the block's position, so it's the same every time
@@ -279,22 +387,26 @@ interface PlacedBlock {
   chunk: Chunk;
   index: number;
   place: number;
+  // section is the number of the section it's in, as `sectionOf` gives it
+  section: number;
   biome: BiomeColours;
   depth: number;
   // hillshade is how much lighter or darker its faces that point up are
   hillshade: number;
 }
 
-// CornerLight is the light at a face's corners, and how many blocks are in the way of it at each,
-// as they're written in a Mesh's face
+// CornerLight is the daylight and light from other blocks at a face's corners, and how many blocks
+// are in the way of it at each, as they're written in a Mesh's face
 interface CornerLight {
-  light: number;
+  daylight: number;
+  fromBlocks: number;
   blocked: number;
 }
 
 // flatLight gives each corner of a face the same light, from the space it faces
 function flatLight(light: number, look: FaceLook): CornerLight {
-  return { light: withOwnLight(light, look) * 0x01010101 >>> 0, blocked: 0 };
+  const daylight = (light >> 4) * LIGHT_STEPS, fromBlocks = withOwnLight((light & 15) * LIGHT_STEPS, look);
+  return { daylight: daylight * 0x01010101 >>> 0, fromBlocks: fromBlocks * 0x01010101 >>> 0, blocked: 0 };
 }
 
 // Step is a way to go from one space to another, as X, Y, and Z
@@ -305,7 +417,7 @@ type Space = number | typeof IN_BLOCK | undefined;
 const IN_BLOCK = 'in block';
 
 // lightAtCorner gives the average light of the space in front of a face and the open spaces next to
-// it at one of its corners, and how many blocks there are in the way
+// it at one of its corners, in LIGHT_STEPS, and how many blocks there are in the way
 function lightAtCorner(front: number, [x, y, z]: Step, near: (step: Step) => Space): CornerLight {
   let daylight = front >> 4, fromBlocks = front & 15, open = 1, blocked = 0;
   const add = (space: Space) => {
@@ -322,13 +434,19 @@ function lightAtCorner(front: number, [x, y, z]: Step, near: (step: Step) => Spa
   // As in the game, light doesn't get round a corner when both edges are blocked
   if (edges.length === 2 && blocked === 2) blocked = 3;
   else if (edges.length === 2) add(near([x, y, z]));
-  return { light: Math.round(daylight / open) << 4 | Math.round(fromBlocks / open), blocked };
+  const inSteps = (sum: number) => Math.round(sum * LIGHT_STEPS / open);
+  return { daylight: inSteps(daylight), fromBlocks: inSteps(fromBlocks), blocked };
 }
 
-// withOwnLight gives the light on a face, with light from other blocks at least as strong as what
-// the face gives off itself
-function withOwnLight(light: number, look: FaceLook): number {
-  return light & 0xf0 | Math.max(light & 15, look.light);
+// withOwnLight gives the light from other blocks at a face's corner, in LIGHT_STEPS, at least as
+// strong as what the face gives off itself
+function withOwnLight(fromBlocks: number, look: FaceLook): number {
+  return Math.max(fromBlocks, look.light * LIGHT_STEPS);
+}
+
+// chunkKey gives a chunk's place in a tile, from its X and Z in the tile, in chunks
+function chunkKey(x: number, z: number): number {
+  return z * TILE_CHUNKS + x;
 }
 
 // spaceKey gives a space's place in a tile, from its X and Z in the tile, and its Y
@@ -364,25 +482,56 @@ function scramble(x: number, y: number, z: number): number {
   return (hash ^ hash >>> 15) >>> 0;
 }
 
-// Words is a list of faces that grows as they're added
+// Words collects faces' FACE_WORDS, and groups them by their `facing`, then by section
 class Words {
   private words = new Uint32Array(FACE_WORDS * 16384);
-  private length = 0;
+  private facings = new Uint8Array(16384);
+  private sections = new Uint16Array(16384);
+  private count = 0;
 
-  add(first: number, second: number, third: number, fourth: number, fifth: number) {
-    if (this.length === this.words.length) {
-      const larger = new Uint32Array(this.words.length * 2);
-      larger.set(this.words);
-      this.words = larger;
-    }
-    this.words[this.length++] = first;
-    this.words[this.length++] = second;
-    this.words[this.length++] = third;
-    this.words[this.length++] = fourth;
-    this.words[this.length++] = fifth;
+  add(
+    facing: number, section: number,
+    first: number, second: number, third: number, fourth: number, fifth: number, sixth: number,
+  ) {
+    if (this.count === this.facings.length) this.grow();
+    const at = this.count * FACE_WORDS;
+    this.words[at] = first;
+    this.words[at + 1] = second;
+    this.words[at + 2] = third;
+    this.words[at + 3] = fourth;
+    this.words[at + 4] = fifth;
+    this.words[at + 5] = sixth;
+    this.facings[this.count] = facing;
+    this.sections[this.count++] = section;
   }
 
-  finish(): Uint32Array {
-    return this.words.slice(0, this.length);
+  private grow() {
+    const words = new Uint32Array(this.words.length * 2);
+    words.set(this.words);
+    this.words = words;
+    const facings = new Uint8Array(this.facings.length * 2);
+    facings.set(this.facings);
+    this.facings = facings;
+    const sections = new Uint16Array(this.sections.length * 2);
+    sections.set(this.sections);
+    this.sections = sections;
+  }
+
+  // finish gives the faces grouped by their `facing`, then by section, out of how many sections the
+  // tile has, keeping the order they were added in within each group
+  finish(sections: number): LayerFaces {
+    const group = (i: number) => this.facings[i]! * sections + this.sections[i]!;
+    const ends = new Uint32Array(FACINGS * sections);
+    for (let i = 0; i < this.count; i++) ends[group(i)]!++;
+    for (let i = 1; i < ends.length; i++) ends[i]! += ends[i - 1]!;
+    // Each group's next face goes where the group before it ends
+    const next = new Uint32Array(ends.length);
+    for (let i = 1; i < ends.length; i++) next[i] = ends[i - 1]!;
+    const words = new Uint32Array(this.count * FACE_WORDS);
+    for (let i = 0; i < this.count; i++) {
+      const face = this.words.subarray(i * FACE_WORDS, (i + 1) * FACE_WORDS);
+      words.set(face, next[group(i)]!++ * FACE_WORDS);
+    }
+    return { words, ends };
   }
 }

@@ -73,12 +73,18 @@ function messageFor(stage: MapState['stage'], problem: string | undefined): stri
   }
 }
 
-// FrameRate shows how many frames the map drew in the last second
+// FrameRate shows how many frames the map drew in the last second, and how long the graphics chip
+// took to draw each one, if the browser can time it
 function FrameRate({ map }: { map: WorldMap }) {
   const [framesPerSecond, setFramesPerSecond] = useState(() => map.framesPerSecond());
+  const [gpuTime, setGpuTime] = useState(() => map.gpuTime());
   useEffect(() => {
-    const timer = setInterval(() => setFramesPerSecond(map.framesPerSecond()), FRAME_RATE_DELAY);
+    const timer = setInterval(() => {
+      setFramesPerSecond(map.framesPerSecond());
+      setGpuTime(map.gpuTime());
+    }, FRAME_RATE_DELAY);
     return () => clearInterval(timer);
   }, [map]);
-  return <div className="frame-rate" aria-hidden="true">{framesPerSecond} fps</div>;
+  const gpu = gpuTime === undefined ? '' : `, ${gpuTime.toFixed(1)} ms on the GPU`;
+  return <div className="frame-rate" aria-hidden="true">{framesPerSecond} fps{gpu}</div>;
 }
