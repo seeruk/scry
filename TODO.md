@@ -24,6 +24,12 @@ and everything can be imported again.
 6. **Maybe skip cave culling on surface maps,** if the timing shows finding passages or the flood
    costs much. On surface maps it hides nothing now, as the connector already leaves out what no
    view can see. The page would need each map's kind. It still matters on cave maps.
+7. **Maybe have the service find the passages,** if the timing shows finding them costs much on cave
+   maps. They don't depend on the visitor's settings, and they're a few bits for each section, so
+   the service could work them out once, and send them with the tile. Leave meshing in the page, as
+   a tile's faces are 10 to 20 times bigger than the tile as it's stored.
+8. **Maybe upload a tile at a time,** spread over frames, if the timing shows frames are late when
+   several tiles finish at once.
 
 ## Tidying up
 
