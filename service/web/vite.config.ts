@@ -3,7 +3,7 @@ import { defineConfig } from 'vitest/config';
 
 // The service, and the paths it serves that the page asks for
 const service = process.env.SCRY_SERVICE ?? 'http://127.0.0.1:8080';
-const servicePaths = ['/maps', '/clocks', '/asset-pack', '/biomes'];
+const servicePaths = ['/worlds'];
 
 export default defineConfig({
   plugins: [react()],

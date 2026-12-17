@@ -6,19 +6,20 @@ service stores its [tiles](#tiles) in the same format.
 This is how version 2 is sent:
 
 ```
-POST /connector/maps/<map>/chunks
+POST /connector/worlds/<world>/maps/<map>/chunks
 Authorization: Bearer <key>
 Content-Type: application/octet-stream
 Content-Encoding: gzip
 ```
 
-The `<map>` is the map's ID, from the connector's config, which only has a to z, 0 to 9, - and _ in
-it. The `<key>` is the secret in both the connector's and the service's config. Each chunk replaces
-all of what the service already had for it.
+The `<world>` is the world's ID, and the `<map>` is the map's, both from the connector's config,
+and both only have a to z, 0 to 9, - and _ in them. The `<key>` is the world's secret, in both the
+connector's and the service's config. Each chunk replaces everything the service had for it.
 
 The connector sends the same message again, waiting longer each time (up to a minute), until it gets
 a status from 200 to 299. It doesn't read the rest of the reply. A service should reply with 401 if
-the key's wrong, and 415 if it doesn't know the format's version.
+the world isn't in its config, is archived, or has another key, and 415 if it doesn't know the
+format's version.
 
 A message can have up to 1,024 chunks, and be up to 4 MB, or 16 MB once it's unzipped. That's far
 more than a tile needs.
@@ -143,7 +144,7 @@ of a block.
 Before any chunks, the connector sends the list of maps in its config, each time the server starts:
 
 ```
-PUT /connector/maps
+PUT /connector/worlds/<world>/maps
 Authorization: Bearer <key>
 Content-Type: application/json
 
@@ -169,8 +170,15 @@ shown here). They're sampled from the dimension's timelines, so they change as t
 with any data packs. Dimensions with no day or night, e.g. the Nether, have no `day`, and are in
 full daylight.
 
-Visitors' browsers get it from `GET /maps`, and can only get the tiles of maps in it, so there are
-none until the connector has sent it.
+Visitors' browsers get every world's list from `GET /worlds`, with the worlds in the service's
+config, in its order:
+
+```json
+{"worlds": [{"id": "cubic-oasis-2", "name": "Cubic Oasis: Season 2", "archived": false, "maps": []}]}
+```
+
+Each world's `maps` are as its connector sent them, so there are none until it has. Browsers can
+only get the tiles of maps in it.
 
 ## The time
 
@@ -179,7 +187,7 @@ minute, and whenever a clock isn't where it'd be if it had kept going at its pac
 time's been set:
 
 ```
-PUT /connector/clocks
+PUT /connector/worlds/<world>/clocks
 Authorization: Bearer <key>
 Content-Type: application/json
 
@@ -188,8 +196,8 @@ Content-Type: application/json
 
 The `ticks` is the time since the clock started, and `ticks_per_second` is how fast it's going,
 which is 0 if it's stopped, e.g. by a game rule. The service keeps them in memory, and visitors'
-browsers get them from `GET /clocks`, each moved on by how long it's been since they were sent.
-There are none until the connector has sent them.
+browsers get them from `GET /worlds/<world>/clocks`, each moved on by how long it's been since they
+were sent. There are none until the connector has sent them.
 
 ## Tiles
 
@@ -197,7 +205,7 @@ The service stores and serves each tile as [a message](#the-message) with all of
 chunks, from north to south, then from west to east:
 
 ```
-GET /maps/<map>/tiles/<x>/<z>
+GET /worlds/<world>/maps/<map>/tiles/<x>/<z>
 ```
 
 The `<x>` and `<z>` are the tile's position, which is its chunks' positions divided by 8, rounded
@@ -209,6 +217,6 @@ get a 304 if it hasn't.
 
 Until the first release, the format changes freely, and everything's imported again (see
 [ADR 0005](adr/0005-one-repo-with-two-licences.md)), so nothing has to read older versions. After
-the first release, older connectors have to keep working, so any change needs a new version, and the
-service has to keep reading the old ones. Tiles are stored in the version they were last written
-in, so pages have to read the old ones too.
+the first release, older connectors have to keep working, so any change needs a new version. The
+service converts what they send to the newest version as it arrives, and upgrades the tiles it's
+stored when it starts, so pages only ever read the newest.

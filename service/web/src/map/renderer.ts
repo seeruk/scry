@@ -104,6 +104,8 @@ export class Renderer {
   >;
   // mostFaces is how many faces fit in a texture
   private readonly mostFaces: number;
+  // looks has the textures of what tiles are drawn with, once they've been given
+  private looks: { shapes: WebGLTexture; atlas: WebGLTexture } | undefined;
   private background: Colour = [0, 0, 0];
   private light: Light = { daylight: [1, 1, 1], blockLight: [1, 1, 1], sky: 0 };
   private resolution: Resolution;
@@ -180,11 +182,13 @@ export class Renderer {
     this.smoothEdges = smoothEdges && this.gl.getContextAttributes()?.antialias === true;
   }
 
-  // setLooks gives the graphics chip everything that tiles are drawn with
+  // setLooks gives the graphics chip everything that tiles are drawn with, in place of what it had
   setLooks({ atlas, shapes }: DrawnLooks) {
     const { gl } = this;
+    this.removeLooks();
+    this.looks = { shapes: gl.createTexture(), atlas: gl.createTexture() };
     gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    gl.bindTexture(gl.TEXTURE_2D, this.looks.shapes);
     const rows = Math.ceil(shapes.length / 4 / SHAPES_WIDTH);
     const padded = new Float32Array(rows * SHAPES_WIDTH * 4);
     padded.set(shapes);
@@ -194,7 +198,7 @@ export class Renderer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
 
     gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, gl.createTexture());
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.looks.atlas);
     const layers = atlas.length / 4 / LAYER_SIZE ** 2;
     // Down to where the smallest cells are a single pixel
     const sizes = Math.log2(SMALLEST_CELL) + 1;
@@ -204,6 +208,14 @@ export class Renderer {
     gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
     gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.NEAREST_MIPMAP_LINEAR);
     gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  }
+
+  // removeLooks takes what tiles are drawn with off the graphics chip, if it has them
+  removeLooks() {
+    if (!this.looks) return;
+    this.gl.deleteTexture(this.looks.shapes);
+    this.gl.deleteTexture(this.looks.atlas);
+    this.looks = undefined;
   }
 
   // add gives the graphics chip a tile, until it's removed

@@ -22,13 +22,14 @@ public class ClockWatchGameTest {
         final var server = helper.getLevel().getServer();
         final List<String> sent = new CopyOnWriteArrayList<>();
         final var service = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
-        service.createContext("/connector/clocks", exchange -> {
+        service.createContext("/connector/worlds/one/clocks", exchange -> {
             sent.add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
             exchange.sendResponseHeaders(204, -1);
             exchange.close();
         });
         service.start();
-        final var client = new ServiceClient(URI.create("http://127.0.0.1:" + service.getAddress().getPort()), "key");
+        final var address = URI.create("http://127.0.0.1:" + service.getAddress().getPort());
+        final var client = new ServiceClient(address, "one", "key");
         final var watch = new ClockWatch(client);
         final var overworld = server.registryAccess().lookupOrThrow(Registries.WORLD_CLOCK)
             .getOrThrow(ResourceKey.create(Registries.WORLD_CLOCK, Identifier.withDefaultNamespace("overworld")));

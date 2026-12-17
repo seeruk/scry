@@ -7,19 +7,17 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path"
 	"time"
 
 	"github.com/lmittmann/tint"
+	"github.com/seeruk/go-daemon"
 	"github.com/seeruk/go-daemon/httpdaemon"
 	"github.com/seeruk/go-errslog"
-	"github.com/seeruk/scry/service/internal/clock"
 	"github.com/seeruk/scry/service/internal/connector"
-	"github.com/seeruk/scry/service/internal/looks"
-	"github.com/seeruk/scry/service/internal/maplist"
-	"github.com/seeruk/scry/service/internal/relief"
 	"github.com/seeruk/scry/service/internal/storage"
-	"github.com/seeruk/scry/service/internal/tile"
 	"github.com/seeruk/scry/service/internal/visitor"
+	"github.com/seeruk/scry/service/internal/world"
 	"github.com/seeruk/scry/service/web"
 	"golang.org/x/term"
 )
@@ -29,28 +27,15 @@ import (
 type Container struct {
 	config Config
 
-	clockStore        *clock.Store
 	httpServerRoutine *httpdaemon.Routine
 	logger            *slog.Logger
-	looksStore        *looks.Store
-	mapList           *maplist.Store
-	reliefBuilder     *relief.Builder
-	reliefStore       *relief.Store
 	storageFolder     *storage.Folder
-	tileStore         *tile.Store
+	worlds            *world.List
 }
 
 // NewContainer returns a container that makes dependencies from config.
 func NewContainer(config Config) *Container {
 	return &Container{config: config}
-}
-
-// ClockStore returns the singleton store of the times on the server's clocks.
-func (c *Container) ClockStore() *clock.Store {
-	if c.clockStore == nil {
-		c.clockStore = clock.NewStore()
-	}
-	return c.clockStore
 }
 
 // HTTPServerRoutine returns the singleton routine that runs the HTTP server.
@@ -85,12 +70,8 @@ func (c *Container) HTTPServerRoutine() *httpdaemon.Routine {
 // Handler returns the handler for every HTTP request.
 func (c *Container) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.Handle("/connector/", connector.NewHandler(
-		c.config.Connector.Key, c.ClockStore(), c.MapList(), c.TileStore(), c.LooksStore(), c.ReliefBuilder(),
-	))
-	mux.Handle("/", visitor.NewHandler(
-		c.ClockStore(), c.MapList(), c.TileStore(), c.ReliefStore(), c.LooksStore(), web.Page(),
-	))
+	mux.Handle("/connector/", connector.NewHandler(c.Worlds()))
+	mux.Handle("/", visitor.NewHandler(c.Worlds(), web.Page()))
 	return mux
 }
 
@@ -102,56 +83,50 @@ func (c *Container) Logger() *slog.Logger {
 	return c.logger
 }
 
-// LooksStore returns the singleton store of what maps are drawn with.
-func (c *Container) LooksStore() *looks.Store {
-	if c.looksStore == nil {
-		c.looksStore = looks.NewStore(c.StorageFolder())
+// Routines returns every routine that runs while the service does: its HTTP server, and each
+// world's relief builder.
+func (c *Container) Routines() []daemon.Routine {
+	routines := []daemon.Routine{c.HTTPServerRoutine()}
+	for _, each := range c.Worlds().All() {
+		routines = append(routines, each.ReliefBuilder)
 	}
-	return c.looksStore
+	return routines
 }
 
-// MapList returns the singleton list of maps that visitors can see.
-func (c *Container) MapList() *maplist.Store {
-	if c.mapList == nil {
-		c.mapList = maplist.NewStore(c.StorageFolder())
-	}
-	return c.mapList
-}
-
-// ReliefBuilder returns the singleton routine that builds reliefs.
-func (c *Container) ReliefBuilder() *relief.Builder {
-	if c.reliefBuilder == nil {
-		c.reliefBuilder = relief.NewBuilder(c.TileStore(), c.LooksStore(), c.ReliefStore(), c.StorageFolder())
-	}
-	return c.reliefBuilder
-}
-
-// ReliefStore returns the singleton store of reliefs.
-func (c *Container) ReliefStore() *relief.Store {
-	if c.reliefStore == nil {
-		c.reliefStore = relief.NewStore(c.StorageFolder())
-	}
-	return c.reliefStore
-}
-
-// StorageFolder returns the singleton folder that everything's stored in.
+// StorageFolder returns the singleton folder that everything's stored in, laid out as this version
+// of the service lays it out.
 func (c *Container) StorageFolder() *storage.Folder {
 	if c.storageFolder == nil {
 		folder, err := storage.OpenFolder(c.config.Storage.Path)
 		if err != nil {
 			c.fatal("couldn't open the storage folder", err)
 		}
+		if err := storage.PrepareLayout(folder); err != nil {
+			c.fatal("couldn't use the storage folder", err)
+		}
 		c.storageFolder = folder
 	}
 	return c.storageFolder
 }
 
-// TileStore returns the singleton store of tiles.
-func (c *Container) TileStore() *tile.Store {
-	if c.tileStore == nil {
-		c.tileStore = tile.NewStore(c.StorageFolder())
+// Worlds returns the singleton list of worlds in the config, each with its own folder in the
+// storage folder.
+func (c *Container) Worlds() *world.List {
+	if c.worlds == nil {
+		worlds := make([]*world.World, 0, len(c.config.Worlds))
+		for _, config := range c.config.Worlds {
+			folder, err := c.StorageFolder().OpenFolder(path.Join("worlds", config.ID))
+			if err != nil {
+				c.fatal("couldn't open a world's folder", errslog.Wrap(err, "open folder", "world", config.ID))
+			}
+			worlds = append(worlds, world.New(config.ID, config.Name, config.Key, config.Archived, folder))
+		}
+		if len(worlds) == 0 {
+			c.Logger().Warn("there are no worlds in the config, so nothing can be sent or seen")
+		}
+		c.worlds = world.NewList(worlds...)
 	}
-	return c.tileStore
+	return c.worlds
 }
 
 // logHandler returns a handler that's easy to read in a terminal, or JSON anywhere else.

@@ -4,6 +4,7 @@ package internal
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -22,21 +23,18 @@ import (
 var (
 	// The connector only allows keys like this too, as they're sent in a header
 	connectorKey = regexp.MustCompile(`^[!-~]+$`)
-	yamlLine     = regexp.MustCompile(`line \d+`)
+	// The same as for map IDs, as both name folders
+	worldID  = regexp.MustCompile(`^[a-z0-9_-]+$`)
+	yamlLine = regexp.MustCompile(`line \d+`)
 )
 
 // Config holds all of the service's configuration.
 type Config struct {
-	Connector ConnectorConfig `koanf:"connector"`
-	HTTP      HTTPConfig      `koanf:"http"`
-	Logger    LoggerConfig    `koanf:"logger"`
-	Storage   StorageConfig   `koanf:"storage"`
-}
-
-// ConnectorConfig holds configuration for receiving what the connector sends.
-type ConnectorConfig struct {
-	// Key is the secret that the connector is known by.
-	Key string `koanf:"key"`
+	HTTP    HTTPConfig    `koanf:"http"`
+	Logger  LoggerConfig  `koanf:"logger"`
+	Storage StorageConfig `koanf:"storage"`
+	// Worlds is the worlds that the service shows, in the order that visitors see them.
+	Worlds []WorldConfig `koanf:"worlds"`
 }
 
 // HTTPConfig holds configuration for the HTTP server.
@@ -55,18 +53,32 @@ type StorageConfig struct {
 	Path string `koanf:"path"`
 }
 
-// DefaultConfig returns the default configuration, which has no key for the connector.
+// WorldConfig holds the configuration of one of the worlds that the service shows.
+type WorldConfig struct {
+	// ID identifies the world, so it must be unique. It's also the name of its folder.
+	ID string `koanf:"id"`
+	// Name is the world's name, as visitors see it.
+	Name string `koanf:"name"`
+	// Key is the secret that the world's connector is known by, so it must be unique. Archived
+	// worlds don't need one.
+	Key string `koanf:"key"`
+	// Archived is whether the world is no longer played, so its connector is refused.
+	Archived bool `koanf:"archived"`
+}
+
+// DefaultConfig returns the default configuration, which has no worlds.
 func DefaultConfig() Config {
 	return Config{
 		HTTP:    HTTPConfig{Address: ":8080"},
 		Logger:  LoggerConfig{Level: slog.LevelInfo},
 		Storage: StorageConfig{Path: "data"},
+		Worlds:  []WorldConfig{},
 	}
 }
 
 // LoadConfig reads the config file at path over the defaults, then any environment variables over
 // that, and fetches the secrets they refer to. There's no file if path is empty. Errors never
-// include the connector's key.
+// include a world's key.
 func LoadConfig(path string) (Config, error) {
 	loaded := koanf.New(".")
 
@@ -77,10 +89,9 @@ func LoadConfig(path string) (Config, error) {
 	}
 
 	err := loaded.Load(koanfenv.Provider(loaded.Delim(), koanfenv.Map{
-		"SCRY_CONNECTOR_KEY": koanfenv.String("connector.key"),
-		"SCRY_HTTP_ADDRESS":  koanfenv.String("http.address"),
-		"SCRY_LOGGER_LEVEL":  koanfenv.String("logger.level"),
-		"SCRY_STORAGE_PATH":  koanfenv.String("storage.path"),
+		"SCRY_HTTP_ADDRESS": koanfenv.String("http.address"),
+		"SCRY_LOGGER_LEVEL": koanfenv.String("logger.level"),
+		"SCRY_STORAGE_PATH": koanfenv.String("storage.path"),
 	}), nil)
 	if err != nil {
 		return Config{}, errslog.Wrap(err, "read environment variables")
@@ -98,13 +109,45 @@ func LoadConfig(path string) (Config, error) {
 	if err := unmarshalStrictly(loaded, &config); err != nil {
 		return Config{}, err
 	}
-	if config.Connector.Key == "" {
-		return Config{}, errors.New("connector.key must be set, to the same key as in the connector's config")
-	}
-	if !connectorKey.MatchString(config.Connector.Key) {
-		return Config{}, errors.New("connector.key can't have spaces in it, or anything that isn't ASCII")
+	if err := checkWorlds(config.Worlds); err != nil {
+		return Config{}, err
 	}
 	return config, nil
+}
+
+// checkWorlds returns an error for the first world that can't be used. Errors never include a key.
+func checkWorlds(worlds []WorldConfig) error {
+	ids := map[string]bool{}
+	keys := map[string]bool{}
+	for i, world := range worlds {
+		if err := checkWorld(i, world); err != nil {
+			return err
+		}
+		if ids[world.ID] {
+			return fmt.Errorf("two worlds have the id %q", world.ID)
+		}
+		if world.Key != "" && keys[world.Key] {
+			return fmt.Errorf("world %q has the same key as another world", world.ID)
+		}
+		ids[world.ID] = true
+		keys[world.Key] = true
+	}
+	return nil
+}
+
+// checkWorld returns an error if a world's settings can't be used. Errors never include its key.
+func checkWorld(i int, world WorldConfig) error {
+	switch {
+	case !worldID.MatchString(world.ID):
+		return fmt.Errorf("worlds[%d] needs an id, with only a to z, 0 to 9, - and _ in it", i)
+	case world.Name == "":
+		return fmt.Errorf("world %q needs a name", world.ID)
+	case world.Key == "" && !world.Archived:
+		return fmt.Errorf("world %q needs a key, the same as in its connector's config", world.ID)
+	case world.Key != "" && !connectorKey.MatchString(world.Key):
+		return fmt.Errorf("world %q's key can't have spaces in it, or anything that isn't ASCII", world.ID)
+	}
+	return nil
 }
 
 // unmarshalStrictly rejects settings that don't exist, and any of the wrong type. Koanf would

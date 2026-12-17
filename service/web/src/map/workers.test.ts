@@ -18,7 +18,7 @@ class FakeWorker {
 
 function tile(x: number): Request {
   const options = { smoothLighting: true, showMissing: false };
-  return { kind: 'tile', map: 'overworld', pos: { x, z: 0 }, options, passages: false };
+  return { kind: 'tile', world: 'one', map: 'overworld', pos: { x, z: 0 }, options, passages: false };
 }
 
 function poolOf(count: number): { workers: Workers; fakes: FakeWorker[]; received: Reply[] } {
@@ -33,9 +33,9 @@ function poolOf(count: number): { workers: Workers; fakes: FakeWorker[]; receive
 
 test('tiles go to whichever worker has the fewest left to build, and everything else to the first', () => {
   const { workers, fakes } = poolOf(3);
-  workers.ask({ kind: 'looks' });
+  workers.ask({ kind: 'looks', world: 'one' });
   for (let x = 0; x < 4; x++) workers.ask(tile(x));
-  fakes[1]!.reply({ kind: 'tile', map: 'overworld', pos: { x: 1, z: 0 }, tile: undefined });
+  fakes[1]!.reply({ kind: 'tile', world: 'one', map: 'overworld', pos: { x: 1, z: 0 }, tile: undefined });
   fakes[2]!.reply({ kind: 'failed', request: tile(2), reason: 'gone' });
   workers.ask(tile(4));
   workers.ask(tile(5));
@@ -48,18 +48,26 @@ test('a tile is dropped by the worker it was given to, until it replies about it
   const { workers, fakes } = poolOf(2);
   workers.ask(tile(0));
   workers.ask(tile(1));
-  workers.ask({ kind: 'drop', map: 'overworld', pos: { x: 1, z: 0 } });
-  fakes[1]!.reply({ kind: 'dropped', map: 'overworld', pos: { x: 1, z: 0 } });
-  workers.ask({ kind: 'drop', map: 'overworld', pos: { x: 1, z: 0 } });
+  workers.ask({ kind: 'drop', world: 'one', map: 'overworld', pos: { x: 1, z: 0 } });
+  fakes[1]!.reply({ kind: 'dropped', world: 'one', map: 'overworld', pos: { x: 1, z: 0 } });
+  workers.ask({ kind: 'drop', world: 'one', map: 'overworld', pos: { x: 1, z: 0 } });
   workers.ask(tile(2));
 
   expect(fakes.map(fake => fake.asked.map(request => request.kind))).toEqual([['tile'], ['tile', 'drop', 'tile']]);
 });
 
+test("a tile is only dropped by the world it's in", () => {
+  const { workers, fakes } = poolOf(2);
+  workers.ask(tile(0));
+  workers.ask({ kind: 'drop', world: 'two', map: 'overworld', pos: { x: 0, z: 0 } });
+
+  expect(fakes.map(fake => fake.asked.map(request => request.kind))).toEqual([['tile'], []]);
+});
+
 test("every worker's replies are received", () => {
   const { fakes, received } = poolOf(2);
-  fakes[1]!.reply({ kind: 'clocks', times: [] });
-  expect(received).toEqual([{ kind: 'clocks', times: [] }]);
+  fakes[1]!.reply({ kind: 'clocks', world: 'one', times: [] });
+  expect(received).toEqual([{ kind: 'clocks', world: 'one', times: [] }]);
 });
 
 test('each worker is given 2 tiles at once', () => {

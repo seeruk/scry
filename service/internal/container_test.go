@@ -11,7 +11,7 @@ import (
 func TestContainer_Handler(t *testing.T) {
 	t.Run("should have the connector's routes, with the key from the config", func(t *testing.T) {
 		config := DefaultConfig()
-		config.Connector.Key = "test-key"
+		config.Worlds = []WorldConfig{{ID: "one", Name: "One", Key: "test-key"}}
 		config.Storage.Path = t.TempDir()
 		handler := NewContainer(config).Handler()
 
@@ -20,7 +20,7 @@ func TestContainer_Handler(t *testing.T) {
 			"test-key": http.StatusUnsupportedMediaType,
 			"wrong":    http.StatusUnauthorized,
 		} {
-			request := httptest.NewRequest(http.MethodPost, "/connector/maps/overworld/chunks", nil)
+			request := httptest.NewRequest(http.MethodPost, "/connector/worlds/one/maps/overworld/chunks", nil)
 			request.Header.Set("Authorization", "Bearer "+key)
 			reply := httptest.NewRecorder()
 			handler.ServeHTTP(reply, request)
@@ -33,7 +33,7 @@ func TestContainer_Handler(t *testing.T) {
 		config.Storage.Path = t.TempDir()
 
 		reply := httptest.NewRecorder()
-		request := httptest.NewRequest(http.MethodGet, "/maps", nil)
+		request := httptest.NewRequest(http.MethodGet, "/worlds", nil)
 		NewContainer(config).Handler().ServeHTTP(reply, request)
 		must.Eq(t, http.StatusOK, reply.Code)
 	})

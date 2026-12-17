@@ -24,14 +24,17 @@ public final class ServiceClient implements AutoCloseable {
 
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(TIMEOUT).build();
     private final URI address;
+    private final String world;
     private final String key;
 
     /**
      * @param address The service's address.
-     * @param key The secret that the service knows the connector by.
+     * @param world The ID of the world that everything's sent for.
+     * @param key The secret that the service knows the world's connector by.
      */
-    public ServiceClient(URI address, String key) {
+    public ServiceClient(URI address, String world, String key) {
         this.address = address;
+        this.world = world;
         this.key = key;
     }
 
@@ -43,7 +46,7 @@ public final class ServiceClient implements AutoCloseable {
      * @throws IOException if the service can't be reached, or doesn't accept them
      */
     public void sendChunks(String map, byte[] message) throws IOException, InterruptedException {
-        checkAccepted(send(request("/connector/maps/" + map + "/chunks")
+        checkAccepted(send(request("/maps/" + map + "/chunks")
             .header("Content-Type", "application/octet-stream")
             .header("Content-Encoding", "gzip")
             .POST(HttpRequest.BodyPublishers.ofByteArray(message))));
@@ -56,7 +59,7 @@ public final class ServiceClient implements AutoCloseable {
      * @throws IOException if the service can't be reached, or doesn't accept them
      */
     public void sendMaps(String maps) throws IOException, InterruptedException {
-        checkAccepted(send(request("/connector/maps")
+        checkAccepted(send(request("/maps")
             .header("Content-Type", "application/json")
             .PUT(HttpRequest.BodyPublishers.ofString(maps))));
     }
@@ -68,7 +71,7 @@ public final class ServiceClient implements AutoCloseable {
      * @throws IOException if the service can't be reached, or doesn't accept them
      */
     public void sendClocks(String clocks) throws IOException, InterruptedException {
-        checkAccepted(send(request("/connector/clocks")
+        checkAccepted(send(request("/clocks")
             .header("Content-Type", "application/json")
             .PUT(HttpRequest.BodyPublishers.ofString(clocks))));
     }
@@ -80,7 +83,7 @@ public final class ServiceClient implements AutoCloseable {
      * @throws IOException if the service can't be reached, or doesn't accept them
      */
     public void sendBiomes(String biomes) throws IOException, InterruptedException {
-        checkAccepted(send(request("/connector/biomes")
+        checkAccepted(send(request("/biomes")
             .header("Content-Type", "application/json")
             .PUT(HttpRequest.BodyPublishers.ofString(biomes))));
     }
@@ -96,7 +99,7 @@ public final class ServiceClient implements AutoCloseable {
             return false;
         }
 
-        checkAccepted(send(request("/connector/asset-pack")
+        checkAccepted(send(request("/asset-pack")
             .timeout(ASSET_PACK_TIMEOUT)
             .header("Content-Type", "application/zip")
             .PUT(HttpRequest.BodyPublishers.ofFile(pack))));
@@ -104,7 +107,7 @@ public final class ServiceClient implements AutoCloseable {
     }
 
     private boolean hasAssetPack(String hash) throws IOException, InterruptedException {
-        final var response = send(request("/connector/asset-pack").HEAD());
+        final var response = send(request("/asset-pack").HEAD());
         if (response.statusCode() == 404) {
             return false;
         }
@@ -125,8 +128,11 @@ public final class ServiceClient implements AutoCloseable {
         }
     }
 
+    // Requests a path under the world's address
     private HttpRequest.Builder request(String path) {
-        return HttpRequest.newBuilder(resolve(path)).timeout(TIMEOUT).header("Authorization", "Bearer " + key);
+        return HttpRequest.newBuilder(resolve("/connector/worlds/" + world + path))
+            .timeout(TIMEOUT)
+            .header("Authorization", "Bearer " + key);
     }
 
     // Closes the reply without reading it, as the timeout doesn't cover one that never ends
@@ -149,7 +155,7 @@ public final class ServiceClient implements AutoCloseable {
 
     private static String reason(int status) {
         return switch (status) {
-            case 401, 403 -> "it didn't accept the key in the connector's config";
+            case 401, 403 -> "it didn't accept the world and key in the connector's config, or the world is archived";
             case 404 -> "it's too old for this version of the connector, or its address is wrong";
             case 415 -> "it's too old for this version of the connector";
             default -> "it replied with status " + status;

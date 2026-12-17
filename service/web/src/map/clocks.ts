@@ -7,9 +7,9 @@ export interface ClockTime {
   ticks_per_second: number;
 }
 
-// fetchClocks gets the times on the server's clocks from the service
-export async function fetchClocks(): Promise<ClockTime[]> {
-  const reply = await fetch('/clocks');
+// fetchClocks gets the times on the clocks of a world's server from the service
+export async function fetchClocks(world: string): Promise<ClockTime[]> {
+  const reply = await fetch(`/worlds/${world}/clocks`);
   if (!reply.ok) throw new Error(`the service replied with ${reply.status}`);
   return (await reply.json() as { clocks: ClockTime[] }).clocks;
 }

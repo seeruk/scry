@@ -13,26 +13,20 @@ import (
 
 func TestLoadConfig(t *testing.T) {
 	t.Run("should have the same defaults in the shipped file", func(t *testing.T) {
-		t.Setenv("SCRY_CONNECTOR_KEY", "test-key")
-		want := DefaultConfig()
-		want.Connector.Key = "test-key"
-
 		config, err := LoadConfig("../config.dist.yml")
 		must.NoError(t, err)
-		must.Eq(t, want, config)
+		must.Eq(t, DefaultConfig(), config)
 	})
 
 	t.Run("should only use environment variables without a path", func(t *testing.T) {
-		t.Setenv("SCRY_CONNECTOR_KEY", "test-key")
+		t.Setenv("SCRY_HTTP_ADDRESS", "127.0.0.1:1234")
 
 		config, err := LoadConfig("")
 		must.NoError(t, err)
-		must.Eq(t, "test-key", config.Connector.Key)
+		must.Eq(t, "127.0.0.1:1234", config.HTTP.Address)
 	})
 
 	t.Run("should return an error if the file is missing", func(t *testing.T) {
-		t.Setenv("SCRY_CONNECTOR_KEY", "test-key")
-
 		_, err := LoadConfig(filepath.Join(t.TempDir(), "config.yml"))
 		must.ErrorIs(t, err, os.ErrNotExist)
 	})
@@ -41,41 +35,68 @@ func TestLoadConfig(t *testing.T) {
 		t.Setenv("SCRY_HTTP_ADDRESS", "127.0.0.1:1234")
 		t.Setenv("SCRY_LOGGER_LEVEL", "debug")
 
-		config, err := LoadConfig(writeConfig(t, "{connector: {key: test-key}, http: {address: ':1'}}"))
+		config, err := LoadConfig(writeConfig(t, "{http: {address: ':1'}}"))
 		must.NoError(t, err)
 		must.Eq(t, "127.0.0.1:1234", config.HTTP.Address)
 		must.Eq(t, slog.LevelDebug, config.Logger.Level)
 	})
 
-	t.Run("should read a key from its own file", func(t *testing.T) {
+	t.Run("should read worlds in order, with archived ones that have no key", func(t *testing.T) {
+		config, err := LoadConfig(writeConfig(t,
+			"worlds: [{id: two, name: Two, key: two-key}, {id: one, name: One, archived: true}]"))
+		must.NoError(t, err)
+		must.Eq(t, []WorldConfig{
+			{ID: "two", Name: "Two", Key: "two-key"},
+			{ID: "one", Name: "One", Archived: true},
+		}, config.Worlds)
+	})
+
+	t.Run("should read a world's key from its own file", func(t *testing.T) {
 		keyFile := filepath.Join(t.TempDir(), "key")
 		must.NoError(t, os.WriteFile(keyFile, []byte("test-key\n"), 0o600))
 
-		config, err := LoadConfig(writeConfig(t, "connector: {key: 'secret://file/"+keyFile+"'}"))
+		config, err := LoadConfig(writeConfig(t, "worlds: [{id: one, name: One, key: 'secret://file/"+keyFile+"'}]"))
 		must.NoError(t, err)
-		must.Eq(t, "test-key", config.Connector.Key)
+		must.Eq(t, "test-key", config.Worlds[0].Key)
+	})
+
+	t.Run("should refuse worlds that can't be used", func(t *testing.T) {
+		tests := map[string]string{
+			"no ID":            "worlds: [{name: One, key: test-key}]",
+			"unsafe ID":        "worlds: [{id: ../one, name: One, key: test-key}]",
+			"no name":          "worlds: [{id: one, key: test-key}]",
+			"no key":           "worlds: [{id: one, name: One}]",
+			"the same ID":      "worlds: [{id: one, name: One, key: test-key}, {id: one, name: Two, key: two-key}]",
+			"unknown setting":  "worlds: [{id: one, name: One, key: test-key, colour: red}]",
+			"archived is text": "worlds: [{id: one, name: One, archived: 'yes'}]",
+		}
+
+		for name, contents := range tests {
+			t.Run(name, func(t *testing.T) {
+				_, err := LoadConfig(writeConfig(t, contents))
+				must.Error(t, err)
+			})
+		}
 	})
 
 	t.Run("should refuse mistakes without logging the key", func(t *testing.T) {
 		tests := map[string]string{
-			"key is an alias":      "connector: {key: *K5551234}",
-			"key has a tag":        "connector: {key: !!int K5551234}",
-			"key as a setting":     "connector:\n  K5551234:",
+			"key is an alias":      "worlds: [{id: one, name: One, key: *K5551234}]",
+			"key has a tag":        "worlds: [{id: one, name: One, key: !!int K5551234}]",
+			"key as a setting":     "worlds: [{id: one, name: One, K5551234: 1}]",
 			"key as a section":     "K5551234: {key: 1}",
-			"dots in a setting":    "connector: {K5551234.a: 1}",
+			"dots in a setting":    "worlds: [{id: one, name: One, K5551234.a: 1}]",
 			"only the key":         "K5551234",
-			"spaces in the key":    "connector: {key: 'K 5551234'}",
-			"no key":               "http: {address: ':1'}",
-			"key is a number":      "connector: {key: 5551234}",
-			"key is a list":        "connector: {key: [5551234]}",
-			"no space":             "connector:\n  key:5551234",
-			"broken YAML":          "connector: {key: 5551234: 5551234}",
-			"unknown setting":      "{connector: {key: '5551234'}, htpp: {address: ':1'}}",
-			"wrong level":          "{connector: {key: '5551234'}, logger: {level: loud}}",
-			"missing key file":     "connector: {key: 'secret://file//5551234'}",
-			"unknown secret":       "connector: {key: 'secret://5551234'}",
-			"setting as a section": "connector: {key: {5551234: 1}}",
-			"tab in front of it":   "connector:\n\tkey: 5551234",
+			"spaces in the key":    "worlds: [{id: one, name: One, key: 'K 5551234'}]",
+			"key is a number":      "worlds: [{id: one, name: One, key: 5551234}]",
+			"key is a list":        "worlds: [{id: one, name: One, key: [5551234]}]",
+			"no space":             "worlds:\n  - id: one\n    name: One\n    key:5551234",
+			"broken YAML":          "worlds: [{id: one, name: One, key: 5551234: 5551234}]",
+			"the same key":         "worlds: [{id: one, name: One, key: K5551234}, {id: two, name: Two, key: K5551234}]",
+			"missing key file":     "worlds: [{id: one, name: One, key: 'secret://file//5551234'}]",
+			"unknown secret":       "worlds: [{id: one, name: One, key: 'secret://5551234'}]",
+			"setting as a section": "worlds: [{id: one, name: One, key: {5551234: 1}}]",
+			"tab in front of it":   "worlds:\n\t- {id: one, name: One, key: 5551234}",
 		}
 
 		for name, contents := range tests {

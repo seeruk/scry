@@ -65,9 +65,9 @@ export interface TilePos {
   z: number;
 }
 
-// tileKey identifies a tile, so it's unique among every map's
-export function tileKey(map: string, pos: TilePos): string {
-  return `${map}/${pos.x},${pos.z}`;
+// tileKey identifies a tile, so it's unique among every world's maps'
+export function tileKey(world: string, map: string, pos: TilePos): string {
+  return `${world}/${map}/${pos.x},${pos.z}`;
 }
 
 // Mesh is every face of a tile that can be seen, ready to draw. Every view looks down, so it leaves

@@ -12,23 +12,22 @@ npm ci
 npm run build
 ```
 
-Copy `config.dist.yml` to `config.yml`, set the connector's key in it, then run this, and open
-`http://localhost:8080`:
+Copy `config.dist.yml` to `config.yml`, add a world to it with a key for its connector, then run
+this, and open `http://localhost:8080`:
 
 ```sh
 go run ./cmd/scryd
 ```
 
-Set the same key in the connector's config, and the service's address, e.g. `http://localhost:8080`.
-The connector then sends the maps in its config when the Minecraft server starts, which are the
-Overworld, the Nether, and the End to begin with.
+Set the world's ID and key in the connector's config, and the service's address, e.g.
+`http://localhost:8080`. The connector then sends the maps in its config when the Minecraft server
+starts, which are the Overworld, the Nether, and the End to begin with.
 
 Use `-config` for a config file that's somewhere else. These environment variables are used over
 what's in the file, or instead of one with `-config=`:
 
 | Variable | Setting |
 | --- | --- |
-| `SCRY_CONNECTOR_KEY` | `connector.key` |
 | `SCRY_HTTP_ADDRESS` | `http.address` |
 | `SCRY_LOGGER_LEVEL` | `logger.level` |
 | `SCRY_STORAGE_PATH` | `storage.path` |
@@ -43,6 +42,10 @@ To see every block, and scenes for fluids, biomes, and light, run `connector/tes
 from the top of the repo. It makes test worlds, then says how to serve them.
 
 ## Storage
+
+The storage folder has `store.json`, with the version of how the folder is laid out, so a newer
+service can tell what to move. Each world is in a folder of its own, e.g. `worlds/cubic-oasis-2`,
+and the paths below are in it.
 
 Each [tile](../GLOSSARY.md#maps) is a file, e.g. `maps/overworld/r.-1.0/t.-4.3.gz` is the one at -4
 and 3, in the same region as `r.-1.0.mca`. They're in the same
@@ -59,13 +62,18 @@ config. You can also put one there that you've
 
 Which maps visitors can see is in `maps.json`, which the connector sends when the Minecraft server
 starts. A map that's been taken out of its config keeps its folder, in case it's put back, so the
-service warns about it then. Delete its folder if it isn't needed.
+service warns about it then. Delete its folder if it isn't needed. A world that's been taken out of
+the service's config keeps its folder too.
 
 The time on the Minecraft server's clocks is only kept in memory, as the connector sends it at least
 once a minute.
 
 To start a map again, delete its folder, then run `/scry import <map>` on the Minecraft server, e.g.
 `/scry import nether`. `/scry import` on its own imports every map again.
+
+A world's save can always rebuild its maps, but an archived world's has to be run on a server again
+to do it. Back up the storage folder too, as it's the only copy of an archived world's maps that
+can be seen without one.
 
 ## Licence
 

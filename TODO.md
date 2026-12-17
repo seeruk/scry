@@ -20,22 +20,19 @@ and making textures ahead of time made no difference.
    work them out once, and send them with the tile. Leave meshing in the page, as a tile's faces
    are 10 to 20 times bigger than the tile as it's stored.
 
-## Servers
+## Worlds
 
-- **Show several servers in one service,** before the page is made to feel more like Minecraft
-  (step 7 of the plan), as what's stored is cheaper to change before the first release (ADR 0005).
-  Then a world can carry on in a new server, e.g. for a new season, with the old one still shown.
-  Rewrite ADR 0006 when it's done.
-  - Each server has its own maps, clocks, and asset pack, kept apart in the store, and in the
-    service's and the page's addresses.
-  - Each server's connector has a key of its own, set in the service's config, which says which
-    server it's sending for.
-  - The page lists maps grouped by server, newest first, and loads the server's asset pack when it
-    switches to one. Places only carry over between maps of the same server.
-  - A finished server is still shown, as its connector left it. Its maps need a fixed time of day,
-    as its clocks stop.
-  - Past worlds are imported by running them on a server with the connector, as the test worlds
-    are now.
+- **Support several game versions,** before the first release. Talk through how first. An
+  up-to-date connector is released for each version that's supported, for Fabric to begin with,
+  and later other platforms, e.g. NeoForge, Quilt, and Paper, as broadly as we can.
+- **Upgrade stores,** from the first change after the first release to what's sent or stored
+  (ADR 0005). `store.json` has the layout's version, and each step is tested against older data.
+- **Label archived worlds, and list worlds properly,** when the page is made to feel more like
+  Minecraft (step 7 of the plan). For now, they're a plain row of buttons.
+- **Say whether a world's server is online,** with players (step 9). They need a message that's
+  sent far more often than the clocks are now, which could carry the clocks too, maybe over SSE.
+- **Choose what the service uses from each world** in its config (ADR 0010), e.g. `players: false`,
+  as each of those comes, and hide maps by their IDs.
 
 ## The map
 

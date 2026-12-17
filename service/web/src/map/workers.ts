@@ -27,7 +27,7 @@ export class Workers {
         const tile = tileOf(data);
         if (tile) {
           this.building[i]!--;
-          this.workerOf.delete(tileKey(tile.map, tile.pos));
+          this.workerOf.delete(tileKey(tile.world, tile.map, tile.pos));
         }
         receive(data);
       };
@@ -48,12 +48,12 @@ export class Workers {
     if (request.kind === 'tile') {
       const least = this.building.indexOf(Math.min(...this.building));
       this.building[least]!++;
-      this.workerOf.set(tileKey(request.map, request.pos), least);
+      this.workerOf.set(tileKey(request.world, request.map, request.pos), least);
       this.workers[least]!.postMessage(request);
       return;
     }
     if (request.kind === 'drop') {
-      const worker = this.workerOf.get(tileKey(request.map, request.pos));
+      const worker = this.workerOf.get(tileKey(request.world, request.map, request.pos));
       if (worker !== undefined) this.workers[worker]!.postMessage(request);
       return;
     }
@@ -68,7 +68,7 @@ export function workerCount(cores: number, isLowOnMemory: boolean): number {
 }
 
 // tileOf gives the tile that a reply is the last about, if it's about one
-function tileOf(reply: Reply): { map: string; pos: TilePos } | undefined {
+function tileOf(reply: Reply): { world: string; map: string; pos: TilePos } | undefined {
   if (reply.kind === 'tile' || reply.kind === 'dropped') return reply;
   if (reply.kind === 'failed' && reply.request.kind === 'tile') return reply.request;
   return undefined;

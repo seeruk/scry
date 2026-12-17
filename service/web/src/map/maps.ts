@@ -28,13 +28,6 @@ const BACKGROUNDS: Record<string, Colour> = {
 // out of it to the same places
 const UNLINKED = 'minecraft:the_end';
 
-// fetchMaps gets the list of maps from the service
-export async function fetchMaps(): Promise<MapDetails[]> {
-  const reply = await fetch('/maps');
-  if (!reply.ok) throw new Error(`the service replied with ${reply.status}`);
-  return (await reply.json() as { maps: MapDetails[] }).maps;
-}
-
 // samePlace gives where a place in one map is in another, scaled between their dimensions as the
 // game links them. It's undefined if their dimensions aren't linked, i.e. the End and any other.
 export function samePlace(

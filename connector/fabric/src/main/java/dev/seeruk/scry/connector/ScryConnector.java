@@ -54,7 +54,9 @@ public final class ScryConnector implements ModInitializer {
             return;
         }
 
-        final var client = new ServiceClient(config.service().address().get(), config.service().key());
+        final var client = new ServiceClient(
+            config.service().address().get(), config.service().world(), config.service().key()
+        );
         service = Optional.of(client);
         importer = Optional.of(new Importer(server, client, config.maps(), config.imports()));
         importer.get().start();

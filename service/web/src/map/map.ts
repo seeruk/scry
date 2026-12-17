@@ -19,6 +19,7 @@ import {
 } from './settings';
 import { Tiles } from './tiles';
 import { workerCount, Workers } from './workers';
+import type { WorldDetails } from './worlds';
 
 const ANGLES: Record<View, Angle> = {
   isometric: { yaw: Math.PI / 4, pitch: Math.PI / 6 },
@@ -35,7 +36,7 @@ const SWING_TIME = 350;
 // Safari stops pages from changing theirs too often.
 const ADDRESS_DELAY = 250;
 
-// How long to wait before asking again for the list of maps, or what they're drawn with, in ms
+// How long to wait before asking again for the list of worlds, or what maps are drawn with, in ms
 const RETRY_DELAY = 10_000;
 
 // How often to ask for the times on the server's clocks, in milliseconds
@@ -56,7 +57,7 @@ const DAY_REDRAW_DELAY = 1000;
 // How much earlier than the frame rate a frame can come, in milliseconds
 const EARLY_FRAME = 4;
 
-// Where the camera goes in a map it hasn't been to, which is its middle
+// Where the camera goes in a map it hasn't been to, or in another world, which is its middle
 const MIDDLE = { x: 0, z: 0 };
 
 // SHOW_MISSING is whether blocks that the asset pack doesn't have are drawn, which is only for
@@ -65,9 +66,10 @@ const SHOW_MISSING = new URLSearchParams(location.search).get('debug') === 'miss
 
 // MapState is what the controls around a map need to know about it. It's replaced when it changes.
 export interface MapState {
-  // maps is the maps that can be shown, which is undefined until the list's loaded
-  maps: MapDetails[] | undefined;
-  // map is the ID of the one that's shown
+  // worlds is the worlds that can be shown, which is undefined until the list's loaded
+  worlds: WorldDetails[] | undefined;
+  // world is the one that's shown, and map is the ID of its map that's shown, if it has any
+  world: WorldDetails | undefined;
   map: string | undefined;
   view: View;
   time: Time;
@@ -81,7 +83,7 @@ export interface MapState {
   resolution: Resolution;
   // screenFrameRate is how many frames a second the screen shows, once it's been measured
   screenFrameRate: number | undefined;
-  // stage is `waiting` while the service doesn't have what maps are drawn with yet
+  // stage is `waiting` while the service doesn't have what the world's maps are drawn with yet
   stage: 'loading' | 'waiting' | 'ready';
   // problem is why something couldn't be loaded, if it's still missing
   problem: string | undefined;
@@ -94,27 +96,28 @@ interface Shown {
   reliefs: Reliefs;
 }
 
-// WorldMap draws a map on a canvas, and moves it as the visitor does. It starts at the place in the
-// page's address, and keeps the address up to date.
+// WorldMap draws a world's map on a canvas, and moves it as the visitor does. It starts at the
+// place in the page's address, and keeps the address up to date.
 export class WorldMap {
   state: MapState;
 
   private readonly camera = new Camera();
   private readonly renderer: Renderer;
-  // shown is undefined until the list of maps is loaded, or if it has none
+  // shown is undefined until the list of worlds is loaded, or if the shown world has no maps
   private shown: Shown | undefined;
-  // wanted is the ID of the map in the page's address, until the list of maps is loaded
-  private wanted: string | undefined;
+  // wanted is the IDs of the world and map in the page's address, until the list of worlds loads
+  private wanted: Pick<Place, 'world' | 'map'> = { world: undefined, map: undefined };
   private readonly workers = new Workers(
     workerCount(navigator.hardwareConcurrency, isLowOnMemory()),
     () => new Worker(new URL('../tile/worker.ts', import.meta.url), { type: 'module' }),
     reply => this.receive(reply),
   );
   private readonly listeners = new Set<() => void>();
-  // places has where the camera was in each map it's left, by the map's ID
+  // places has where the camera was in each of the shown world's maps it's left, by the map's ID
   private readonly places = new Map<string, { x: number; z: number }>();
   private swing: { from: Angle; to: Angle; start: number } | undefined;
-  private readonly clocks = new Clocks();
+  // clocks has the times on the clocks of the shown world's server
+  private clocks = new Clocks();
   private readonly reliefZoomFinder = new ReliefZoomFinder(readFoundReliefZoom());
   private readonly resolutionFinder = new ResolutionFinder(readFoundResolution());
   // screenFrame is how long the screen shows each frame for, in milliseconds
@@ -137,7 +140,8 @@ export class WorldMap {
   constructor(canvas: HTMLCanvasElement) {
     const settings = readSettings();
     this.state = {
-      maps: undefined, map: undefined, view: 'isometric', time: 'live', canZoomIn: true, canZoomOut: true,
+      worlds: undefined, world: undefined, map: undefined, view: 'isometric', time: 'live',
+      canZoomIn: true, canZoomOut: true,
       settings, reliefZoom: this.reliefZoomFor(settings), resolution: this.resolutionFor(settings),
       screenFrameRate: undefined, stage: 'loading', problem: undefined,
     };
@@ -148,10 +152,8 @@ export class WorldMap {
       this.changeState({ screenFrameRate: Math.round(1000 / time) });
     });
     this.renderer = new Renderer(canvas, settings, this.state.resolution);
-    this.ask({ kind: 'maps' });
-    this.ask({ kind: 'looks' });
-    this.ask({ kind: 'clocks' });
-    setInterval(() => this.ask({ kind: 'clocks' }), CLOCKS_DELAY);
+    this.ask({ kind: 'worlds' });
+    setInterval(() => this.askForClocks(), CLOCKS_DELAY);
 
     this.goTo(readPlace(location.hash));
     addEventListener('hashchange', () => this.goTo(readPlace(location.hash)));
@@ -212,19 +214,28 @@ export class WorldMap {
     this.updateAfterMove();
   }
 
-  // setMap shows another map. In a map of the same dimension, the camera's at the same place. In
-  // another dimension, it's back where it was last in that map, or at its middle, unless the
-  // settings say to go to the same place.
+  // setWorld shows another world, at the middle of its first map
+  setWorld(id: string) {
+    if (id === this.state.world?.id) return;
+    this.showFromList({ world: id, map: undefined });
+    this.camera.moveTo(MIDDLE.x, MIDDLE.z);
+    this.updateAfterMove();
+  }
+
+  // setMap shows another of the world's maps. In a map of the same dimension, the camera's at the
+  // same place. In another dimension, it's back where it was last in that map, or at its middle,
+  // unless the settings say to go to the same place.
   setMap(id: string) {
-    const map = this.state.maps?.find(map => map.id === id);
-    if (!map || map === this.shown?.map) return;
+    const { world } = this.state;
+    const map = world?.maps.find(map => map.id === id);
+    if (!world || !map || map === this.shown?.map) return;
     if (this.shown) {
       const from = this.shown.map;
       this.places.set(from.id, { x: this.camera.x, z: this.camera.z });
       const { x, z } = this.placeIn(map, from);
       this.camera.moveTo(x, z);
     }
-    this.show(map);
+    this.show(world, map);
     this.updateAfterMove();
   }
 
@@ -252,23 +263,30 @@ export class WorldMap {
     this.updateAfterMove();
   }
 
-  // setTime shows the map at another time of day, fading to it
+  // setTime shows the map at another time of day, fading to it. An archived world can't be shown at
+  // the time on its server.
   setTime(time: Time) {
-    if (time === this.state.time) return;
+    if (time === this.state.time || time !== this.timeIn(this.state.world, time)) return;
     this.fadeLight(PICKED_FADE_TIME);
     this.changeState({ time });
     this.updateAfterMove();
   }
 
-  private goTo({ map, x, z, zoom, view, rotation, time }: Place) {
-    this.showFromList(map);
+  private goTo({ world, map, x, z, zoom, view, rotation, time }: Place) {
+    this.showFromList({ world, map });
     this.camera.moveTo(x, z);
     this.camera.zoom = zoom;
     this.swing = undefined;
     this.camera.yaw = view === 'isometric' ? rotation * DEGREE : ANGLES[view].yaw;
     this.camera.pitch = ANGLES[view].pitch;
-    this.changeState({ view, time });
+    this.changeState({ view, time: this.timeIn(this.state.world, time) });
     this.updateAfterMove();
+  }
+
+  // The time a world can be shown at, which is the day instead of the time on the server for an
+  // archived world
+  private timeIn(world: WorldDetails | undefined, time: Time): Time {
+    return world?.archived && time === 'live' ? 'day' : time;
   }
 
   // Where the camera goes in a map that's switched to from another. The same place is the middle if
@@ -280,26 +298,41 @@ export class WorldMap {
     return this.places.get(map.id) ?? MIDDLE;
   }
 
-  // Shows the map with an ID, or the first if it's not in the list. If the list hasn't loaded yet,
-  // that's done once it has.
-  private showFromList(id: string | undefined) {
-    const { maps } = this.state;
-    if (!maps) {
-      this.wanted = id;
+  // Shows the world with an ID, or the first if it's not in the list, and its map with an ID, or
+  // its first. If the list hasn't loaded yet, that's done once it has.
+  private showFromList(wanted: Pick<Place, 'world' | 'map'>) {
+    const { worlds } = this.state;
+    if (!worlds) {
+      this.wanted = wanted;
       return;
     }
-    const map = maps.find(map => map.id === id) ?? maps[0];
-    if (map && map !== this.shown?.map) this.show(map);
+    const world = worlds.find(world => world.id === wanted.world) ?? worlds[0];
+    if (!world) return;
+    if (world !== this.state.world) this.enter(world);
+    const map = world.maps.find(map => map.id === wanted.map) ?? world.maps[0];
+    if (map && map !== this.shown?.map) this.show(world, map);
   }
 
-  // Shows a map, forgetting the one that was shown
-  private show(map: MapDetails) {
-    this.shown?.tiles.removeAll();
-    this.shown?.reliefs.removeAll();
+  // Switches to another world, forgetting the one that was shown, and asks for what its maps are
+  // drawn with. None of its maps are shown yet.
+  private enter(world: WorldDetails) {
+    this.hide();
+    this.places.clear();
+    this.clocks = new Clocks();
+    this.renderer.removeLooks();
+    const time = this.timeIn(world, this.state.time);
+    this.changeState({ world, map: undefined, time, stage: 'loading', problem: undefined });
+    this.ask({ kind: 'looks', world: world.id });
+    this.askForClocks();
+  }
+
+  // Shows a map of a world, forgetting the one that was shown
+  private show(world: WorldDetails, map: MapDetails) {
+    this.hide();
     this.shown = {
       map,
-      tiles: this.tilesOf(map),
-      reliefs: new Reliefs(this.renderer, pos => this.ask({ kind: 'relief', map: map.id, pos })),
+      tiles: this.tilesOf(world, map),
+      reliefs: new Reliefs(this.renderer, pos => this.ask({ kind: 'relief', world: world.id, map: map.id, pos })),
     };
     this.renderer.setBackground(backgroundOf(map.dimension));
     // It's lit as it is now straight away, rather than fading from how the last map was
@@ -309,21 +342,29 @@ export class WorldMap {
     this.redraw();
   }
 
-  private tilesOf(map: MapDetails): Tiles {
+  // Forgets the map that's shown, if there is one
+  private hide() {
+    this.shown?.tiles.removeAll();
+    this.shown?.reliefs.removeAll();
+    this.shown = undefined;
+  }
+
+  private tilesOf(world: WorldDetails, map: MapDetails): Tiles {
     const options = { smoothLighting: this.state.settings.smoothLighting, showMissing: SHOW_MISSING };
     // The connector leaves most of what cave culling would hide out of surface maps, so only cave
     // maps are culled
     const culled = map.kind === 'cave';
-    const request = (pos: TilePos) => this.ask({ kind: 'tile', map: map.id, pos, options, passages: culled });
-    const drop = (pos: TilePos) => this.ask({ kind: 'drop', map: map.id, pos });
+    const request = (pos: TilePos) =>
+      this.ask({ kind: 'tile', world: world.id, map: map.id, pos, options, passages: culled });
+    const drop = (pos: TilePos) => this.ask({ kind: 'drop', world: world.id, map: map.id, pos });
     return new Tiles(this.renderer, request, drop, this.workers.tilesAtOnce, culled);
   }
 
   // Builds the shown map's tiles again, with the settings as they are now
   private rebuildTiles() {
-    if (!this.shown) return;
+    if (!this.shown || !this.state.world) return;
     this.shown.tiles.removeAll();
-    this.shown.tiles = this.tilesOf(this.shown.map);
+    this.shown.tiles = this.tilesOf(this.state.world, this.shown.map);
   }
 
   // The relief zoom that the settings say, or that's been found for the device
@@ -360,10 +401,10 @@ export class WorldMap {
     clearTimeout(this.addressTimer);
     this.addressTimer = setTimeout(() => {
       const { x, z, zoom } = this.camera;
-      const { map, view, time } = this.state;
+      const { world, map, view, time } = this.state;
       // It's where it'll be once it's swung round
       const rotation = (this.swing?.to ?? this.camera).yaw / DEGREE;
-      history.replaceState(null, '', writePlace({ map, x, z, zoom, view, rotation, time }));
+      history.replaceState(null, '', writePlace({ world: world?.id, map, x, z, zoom, view, rotation, time }));
     }, ADDRESS_DELAY);
     this.redraw();
   }
@@ -389,30 +430,32 @@ export class WorldMap {
 
   private receive(reply: Reply) {
     switch (reply.kind) {
-      case 'maps':
-        this.receiveMaps(reply.maps);
+      case 'worlds':
+        this.receiveWorlds(reply.worlds);
         break;
       case 'clocks':
+        if (reply.world !== this.state.world?.id) return;
         this.receiveClocks(reply.times);
         break;
       case 'looks':
-        this.receiveLooks(reply.drawn);
+        if (reply.world !== this.state.world?.id) return;
+        this.receiveLooks(reply.world, reply.drawn);
         this.addedSinceDrawn = true;
         break;
       case 'tile':
-        if (reply.map !== this.shown?.map.id) return;
+        if (!this.shown || !this.isShown(reply)) return;
         this.shown.tiles.add(reply.pos, reply.tile);
         this.addedSinceDrawn = true;
         this.changeState({ problem: undefined });
         this.redraw();
         break;
       case 'dropped':
-        if (reply.map !== this.shown?.map.id) return;
+        if (!this.shown || !this.isShown(reply)) return;
         this.shown.tiles.forgetDropped(reply.pos);
         this.redraw();
         break;
       case 'relief':
-        if (reply.map !== this.shown?.map.id) return;
+        if (!this.shown || !this.isShown(reply)) return;
         this.shown.reliefs.add(reply.pos, reply.relief);
         this.addedSinceDrawn = true;
         this.changeState({ problem: undefined });
@@ -425,25 +468,36 @@ export class WorldMap {
     }
   }
 
-  // Asks again for what failed. A tile or relief of a map that's no longer shown is left out.
+  // isShown is whether a world's map is the one that's shown
+  private isShown({ world, map }: { world: string; map: string }): boolean {
+    return world === this.state.world?.id && map === this.shown?.map.id;
+  }
+
+  // Asks again for what failed. What's for a world or map that's no longer shown is left out.
   private retryLater(request: Request) {
     const { shown } = this;
     switch (request.kind) {
-      case 'maps': setTimeout(() => this.ask({ kind: 'maps' }), RETRY_DELAY); break;
+      case 'worlds': setTimeout(() => this.ask({ kind: 'worlds' }), RETRY_DELAY); break;
       // They're asked for again soon anyway
       case 'clocks': break;
-      case 'looks': this.askForLooksLater(); break;
+      case 'looks': this.askForLooksLater(request.world); break;
       case 'tile':
-        if (request.map === shown?.map.id) shown.tiles.retryLater(request.pos, () => this.retrySquares());
+        if (shown && this.isShown(request)) shown.tiles.retryLater(request.pos, () => this.retrySquares());
         break;
       case 'relief':
-        if (request.map === shown?.map.id) shown.reliefs.retryLater(request.pos, () => this.retrySquares());
+        if (shown && this.isShown(request)) shown.reliefs.retryLater(request.pos, () => this.retrySquares());
     }
   }
 
-  private receiveMaps(maps: MapDetails[]) {
-    this.changeState({ maps, problem: undefined });
+  private receiveWorlds(worlds: WorldDetails[]) {
+    this.changeState({ worlds, problem: undefined });
     this.showFromList(this.wanted);
+  }
+
+  // Asks for the times on the clocks of the shown world's server, unless it's archived
+  private askForClocks() {
+    const { world } = this.state;
+    if (world && !world.archived) this.ask({ kind: 'clocks', world: world.id });
   }
 
   // Keeps the times on the clocks, fading the light if the shown map's clock isn't where it was
@@ -465,10 +519,10 @@ export class WorldMap {
     return day && this.clocks.ticks(day.clock, now);
   }
 
-  private receiveLooks(drawn: DrawnLooks | undefined) {
+  private receiveLooks(world: string, drawn: DrawnLooks | undefined) {
     if (!drawn) {
       this.changeState({ stage: 'waiting', problem: undefined });
-      this.askForLooksLater();
+      this.askForLooksLater(world);
       return;
     }
     this.renderer.setLooks(drawn);
@@ -483,8 +537,11 @@ export class WorldMap {
     this.redraw();
   }
 
-  private askForLooksLater() {
-    setTimeout(() => this.ask({ kind: 'looks' }), RETRY_DELAY);
+  // Asks again for what a world's maps are drawn with, in a while, if it's still shown then
+  private askForLooksLater(world: string) {
+    setTimeout(() => {
+      if (world === this.state.world?.id) this.ask({ kind: 'looks', world });
+    }, RETRY_DELAY);
   }
 
   // Draws the map on the next frame, but no more often than the frame rate that's set

@@ -22,15 +22,22 @@ const times: { time: Time; name: string }[] = [
 // Controls is everything that's drawn over a map
 export function Controls({ map }: { map: WorldMap }) {
   const state = useSyncExternalStore(map.subscribe, () => map.state);
-  const hasDay = state.maps?.find(({ id }) => id === state.map)?.lighting?.day !== undefined;
+  const { worlds, world } = state;
+  const hasDay = world?.maps.find(({ id }) => id === state.map)?.lighting.day !== undefined;
+  // An archived world's server isn't running, so it has no time to follow
+  const shownTimes = world?.archived ? times.filter(({ time }) => time !== 'live') : times;
   const [showSettings, setShowSettings] = useState(false);
   return <>
     <Message state={state} />
     {state.settings.showFrameRate && <FrameRate map={map} />}
     {showSettings && <SettingsPanel map={map} state={state} />}
     <div className="controls">
-      {state.maps && state.maps.length > 1 && <div className="group" role="group" aria-label="Map">
-        {state.maps.map(({ id, name }) =>
+      {worlds && worlds.length > 1 && <div className="group" role="group" aria-label="World">
+        {worlds.map(({ id, name }) =>
+          <button key={id} aria-pressed={world?.id === id} onClick={() => map.setWorld(id)}>{name}</button>)}
+      </div>}
+      {world && world.maps.length > 1 && <div className="group" role="group" aria-label="Map">
+        {world.maps.map(({ id, name }) =>
           <button key={id} aria-pressed={state.map === id} onClick={() => map.setMap(id)}>{name}</button>)}
       </div>}
       <div className="group" role="group" aria-label="View">
@@ -38,7 +45,7 @@ export function Controls({ map }: { map: WorldMap }) {
           <button key={view} aria-pressed={state.view === view} onClick={() => map.setView(view)}>{name}</button>)}
       </div>
       {hasDay && <div className="group" role="group" aria-label="Time">
-        {times.map(({ time, name }) =>
+        {shownTimes.map(({ time, name }) =>
           <button key={time} aria-pressed={state.time === time} onClick={() => map.setTime(time)}>{name}</button>)}
       </div>}
       {state.view === 'isometric' && <div className="group" role="group" aria-label="Turn">
@@ -59,12 +66,14 @@ export function Controls({ map }: { map: WorldMap }) {
   </>;
 }
 
-function Message({ state: { maps, stage, problem } }: { state: MapState }) {
-  const message = maps?.length === 0 ? 'There are no maps to show.' : messageFor(stage, problem);
+function Message({ state }: { state: MapState }) {
+  const message = messageFor(state);
   return <div className="message" role="status" hidden={!message}>{message}</div>;
 }
 
-function messageFor(stage: MapState['stage'], problem: string | undefined): string | undefined {
+function messageFor({ worlds, world, stage, problem }: MapState): string | undefined {
+  if (worlds?.length === 0) return 'There are no worlds to show.';
+  if (world?.maps.length === 0) return 'There are no maps to show.';
   if (problem) return `Some of the map couldn't be loaded, so it'll try again soon: ${problem}`;
   switch (stage) {
     case 'loading': return 'Loading the map…';

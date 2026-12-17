@@ -7,8 +7,19 @@ Live web maps of a Minecraft server, drawn to look like the game.
 ### Who and what
 
 **Server**:
-The Minecraft server whose worlds are shown on the **Maps**. It never means the **Service**.
+A Minecraft server, which runs a **World** and sends it to the **Service** with a **Connector**. It
+never means the **Service**.
 _Avoid_: Game server, backend (for the server)
+
+**World**:
+One of the game's saves, e.g. a season of a server, shown as a group of **Maps**, with the asset
+pack it's drawn with. It's still shown once no **Server** runs it.
+_Avoid_: Save, season, server (for a world)
+
+**Archived world**:
+A **World** that its **Owner** has set as no longer played, so nothing that needs a **Server** to be
+running is shown for it, e.g. the time on the server.
+_Avoid_: Offline world, historic world, finished world
 
 **Connector**:
 The mod or plugin that runs on the **Server**, and sends the **Service** what's on the **Maps**.
@@ -19,7 +30,7 @@ The program that keeps what the **Connector** sends it, and serves the **Maps** 
 _Avoid_: Server, backend, map server
 
 **Owner**:
-Whoever runs a **Server** and its **Service**.
+Whoever runs a **Service**, and the **Servers** that send to it.
 _Avoid_: Admin, user, customer
 
 **Visitor**:
@@ -29,7 +40,7 @@ _Avoid_: User, viewer, player (for a visitor)
 ### Maps
 
 **Map**:
-One of the **Server**'s dimensions, as shown to **Visitors**. A dimension can have several, each a
+One of a **World**'s dimensions, as shown to **Visitors**. A dimension can have several, each a
 **Surface map** or a **Cave map**.
 _Avoid_: World, dimension (for a map)
 

@@ -32,13 +32,14 @@ The connector then asks for the SHA-256 of the one that the service has, which i
 until it gets a status from 200 to 299:
 
 ```
-HEAD /connector/asset-pack
-PUT /connector/asset-pack
+HEAD /connector/worlds/<world>/asset-pack
+PUT /connector/worlds/<world>/asset-pack
 Authorization: Bearer <key>
 ```
 
 The service replies with 415 if it doesn't know the pack's format, and 400 if it isn't a pack. It
-can be up to 128 MB. Visitors' browsers get it as it was sent, from `GET /asset-pack`.
+can be up to 128 MB. Visitors' browsers get it as it was sent, from
+`GET /worlds/<world>/asset-pack`.
 
 If the server can't make one (e.g. it's short on memory, or can't reach Mojang), make it on another
 machine, and put it in the service's storage folder as `asset-pack.zip`. Leave the connector's
@@ -190,8 +191,8 @@ colour of their water.
 ## Biomes
 
 Data packs can add biomes, and change the game's own, so the connector sends how they look each time
-the server starts, with `PUT /connector/biomes`. Visitors' browsers get them from `GET /biomes`.
-This is version 1 of their format:
+the server starts, with `PUT /connector/worlds/<world>/biomes`. Visitors' browsers get them from
+`GET /worlds/<world>/biomes`. This is version 1 of their format:
 
 ```json
 {

@@ -37,12 +37,12 @@ public class ImporterGameTest {
         final var requests = new AtomicInteger();
         final var list = new AtomicReference<String>("");
         final var service = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
-        service.createContext("/connector/maps", exchange -> {
+        service.createContext("/connector/worlds/one/maps", exchange -> {
             list.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
             exchange.sendResponseHeaders(204, -1);
             exchange.close();
         });
-        service.createContext("/connector/maps/overworld/chunks", exchange -> {
+        service.createContext("/connector/worlds/one/maps/overworld/chunks", exchange -> {
             exchange.getRequestBody().readAllBytes();
             final var count = requests.incrementAndGet();
             exchange.sendResponseHeaders(count > REFUSED ? 204 : 503, -1);
@@ -50,7 +50,8 @@ public class ImporterGameTest {
         });
         service.start();
 
-        final var client = new ServiceClient(URI.create("http://127.0.0.1:" + service.getAddress().getPort()), "key");
+        final var address = URI.create("http://127.0.0.1:" + service.getAddress().getPort());
+        final var client = new ServiceClient(address, "one", "key");
         final var importer = new Importer(server, client, List.of(OVERWORLD), new ConnectorConfig.Imports(100_000));
         importer.startAgain();
 

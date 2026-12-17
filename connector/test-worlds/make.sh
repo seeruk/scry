@@ -14,15 +14,17 @@ connector=$(cd "$(dirname "$0")/.." && pwd)
 run=$connector/fabric/build/test-worlds
 worlds=${1:-tests}
 case $worlds in
-  tests) store=$run/store ;;
-  explore) store=$run/explore-store ;;
+  tests) store=$run/store world_name="Test worlds" ;;
+  explore) store=$run/explore-store world_name="Explore" ;;
   world)
     [[ -f ${2:-} ]] || { echo "Usage: $0 world <zip of a world>" >&2; exit 1; }
     zip=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
-    store=$run/world-store
+    store=$run/world-store world_name=$(basename "$zip" .zip)
     ;;
   *) echo "Usage: $0 [explore | world <zip of a world>]" >&2; exit 1 ;;
 esac
+# The service's config, with the store's one world
+service_config=$store.yml
 service_address=127.0.0.1:8127
 service_key=test-worlds
 server_port=25598
@@ -60,6 +62,7 @@ configure_connector() {
   cat > "$run/config/scry/config.yml" <<EOF
 service:
   address: "http://$service_address/"
+  world: "$worlds"
   key: "$service_key"
 asset_pack:
   accept_minecraft_eula: true
@@ -68,13 +71,19 @@ import:
 EOF
 }
 
-# start_service builds the service, and starts it with an empty store
+# start_service builds the service, and starts it with an empty store, and a config with its world
 start_service() {
   echo "Building the service"
   (cd "$connector/../service" && go build -o "$run/scryd" ./cmd/scryd)
   rm -rf "$store"
-  SCRY_CONNECTOR_KEY=$service_key SCRY_STORAGE_PATH=$store SCRY_HTTP_ADDRESS=$service_address \
-    "$run/scryd" -config= 2> "$run/service.log" &
+  cat > "$service_config" <<EOF
+worlds:
+  - id: "$worlds"
+    name: "$world_name"
+    key: "$service_key"
+EOF
+  SCRY_STORAGE_PATH=$store SCRY_HTTP_ADDRESS=$service_address \
+    "$run/scryd" -config="$service_config" 2> "$run/service.log" &
   service=$!
 }
 
@@ -278,4 +287,4 @@ esac
 
 echo
 echo "Done. To see them, build the page, then run this in service/:"
-echo "  SCRY_STORAGE_PATH=$store SCRY_CONNECTOR_KEY=$service_key go run ./cmd/scryd -config="
+echo "  SCRY_STORAGE_PATH=$store go run ./cmd/scryd -config=$service_config"

@@ -75,10 +75,11 @@ public class ConfigFilesTest {
     @Test
     void putsSettingsOverTheDefaults() throws IOException {
         final var defaults = ConfigFiles.load(folder);
-        writeSettings("service:\n  address: https://map.example.com\n  key: secret\n");
+        writeSettings("service:\n  address: https://map.example.com\n  world: one\n  key: secret\n");
 
         final var config = ConfigFiles.load(folder);
         assertEquals(Optional.of(URI.create("https://map.example.com")), config.service().address());
+        assertEquals("one", config.service().world());
         assertEquals("secret", config.service().key());
         assertEquals(defaults.imports(), config.imports());
     }
@@ -92,7 +93,7 @@ public class ConfigFilesTest {
             "http://localhost:8080/?map=1"
         );
         for (final var address : addresses) {
-            writeSettings("service:\n  address: " + address + "\n  key: secret\n");
+            writeSettings("service:\n  address: " + address + "\n  world: one\n  key: secret\n");
 
             assertThrows(ConfigException.class, () -> ConfigFiles.load(folder), address);
         }
@@ -100,7 +101,21 @@ public class ConfigFilesTest {
 
     @Test
     void failsWithAnAddressButNoKey() throws IOException {
-        writeSettings("service:\n  address: http://localhost:8080\n");
+        writeSettings("service:\n  address: http://localhost:8080\n  world: one\n");
+
+        assertThrows(ConfigException.class, () -> ConfigFiles.load(folder));
+    }
+
+    @Test
+    void failsWithAnAddressButNoWorld() throws IOException {
+        writeSettings("service:\n  address: http://localhost:8080\n  key: secret\n");
+
+        assertThrows(ConfigException.class, () -> ConfigFiles.load(folder));
+    }
+
+    @Test
+    void failsWithAWorldThatCannotBeInAnAddress() throws IOException {
+        writeSettings("service:\n  address: http://localhost:8080\n  world: ../one\n  key: secret\n");
 
         assertThrows(ConfigException.class, () -> ConfigFiles.load(folder));
     }
@@ -108,7 +123,7 @@ public class ConfigFilesTest {
     @Test
     void failsWithAKeyThatCannotBeSent() throws IOException {
         for (final var key : List.of("schlüssel", "two words", "\"new line\\n\"")) {
-            writeSettings("service:\n  address: http://localhost:8080\n  key: " + key + "\n");
+            writeSettings("service:\n  address: http://localhost:8080\n  world: one\n  key: " + key + "\n");
 
             assertThrows(ConfigException.class, () -> ConfigFiles.load(folder), key);
         }
@@ -138,7 +153,7 @@ public class ConfigFilesTest {
 
     @Test
     void keepsTheKeyOutOfItsText() throws IOException {
-        writeSettings("service:\n  address: http://localhost:8080\n  key: secret\n");
+        writeSettings("service:\n  address: http://localhost:8080\n  world: one\n  key: secret\n");
 
         assertFalse(ConfigFiles.load(folder).toString().contains("secret"));
     }

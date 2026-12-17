@@ -8,7 +8,7 @@ block. Each level above has a pixel for twice as many blocks each way, so a reli
 from 4 at the level below. They go up to level 12, where a relief is 524,288 blocks wide.
 
 ```
-GET /maps/<map>/reliefs/<level>/<x>/<z>
+GET /worlds/<world>/maps/<map>/reliefs/<level>/<x>/<z>
 ```
 
 The `<x>` and `<z>` are the relief's position at its level, which at level 0 is its tile's. The

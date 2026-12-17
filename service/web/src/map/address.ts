@@ -9,7 +9,9 @@ export type Time = 'live' | PinnedTime;
 
 // Place is what of a map is on the screen, which is kept in the page's address so it can be shared
 export interface Place {
-  // map is the map's ID, which is undefined for the first that the service lists
+  // world is the world's ID, which is undefined for the first that the service lists
+  world: string | undefined;
+  // map is the map's ID in its world, which is undefined for the world's first
   map: string | undefined;
   x: number;
   z: number;
@@ -21,7 +23,9 @@ export interface Place {
   time: Time;
 }
 
-const START: Place = { map: undefined, x: 0, z: 0, zoom: 6, view: 'isometric', rotation: 45, time: 'live' };
+const START: Place = {
+  world: undefined, map: undefined, x: 0, z: 0, zoom: 6, view: 'isometric', rotation: 45, time: 'live',
+};
 const TIMES: readonly Time[] = ['live', 'day', 'night'];
 
 // readPlace reads a place from the part of an address after its #. Anything that's missing or
@@ -33,6 +37,7 @@ export function readPlace(hash: string): Place {
     return Number.isFinite(value) ? value : START[name];
   };
   return {
+    world: values.get('world') || START.world,
     map: values.get('map') || START.map,
     x: number('x'),
     z: number('z'),
@@ -46,9 +51,10 @@ export function readPlace(hash: string): Place {
 // writePlace gives a place as it's written in an address, starting with the #. The rotation and
 // the time are left out if they're as they are at the start, and so is the rotation in the top-down
 // view.
-export function writePlace({ map, x, z, zoom, view, rotation, time }: Place): string {
+export function writePlace({ world, map, x, z, zoom, view, rotation, time }: Place): string {
   let place = `x=${Math.round(x)}&z=${Math.round(z)}&zoom=${Number(zoom.toPrecision(3))}&view=${view}`;
   if (map !== undefined) place = `map=${encodeURIComponent(map)}&${place}`;
+  if (world !== undefined) place = `world=${encodeURIComponent(world)}&${place}`;
   const degrees = wholeDegrees(rotation);
   if (view === 'isometric' && degrees !== START.rotation) place += `&rotation=${degrees}`;
   if (time !== 'live') place += `&time=${time}`;

@@ -40,12 +40,15 @@ public record ConnectorConfig(Service service, List<MapSettings> maps, AssetPack
 
     /**
      * @param address The service's address, if it's been set.
-     * @param key The secret that the service knows the connector by.
+     * @param world The ID of the world that the server runs, as in the service's config.
+     * @param key The secret that the service knows the world's connector by.
      */
-    public record Service(Optional<URI> address, String key) {
+    public record Service(Optional<URI> address, String world, String key) {
         private static final Codec<Optional<URI>> ADDRESS_CODEC = Codec.STRING.comapFlatMap(
             Service::parseAddress, address -> address.map(URI::toString).orElse("")
         );
+
+        private static final Codec<String> WORLD_CODEC = Codec.STRING.validate(Service::checkWorld);
 
         // Says what's wrong without the key itself, so it can't end up in a log
         private static final Codec<String> KEY_CODEC = Codec.PASSTHROUGH.comapFlatMap(
@@ -54,8 +57,9 @@ public record ConnectorConfig(Service service, List<MapSettings> maps, AssetPack
 
         static final Codec<Service> CODEC = RecordCodecBuilder.<Service>create(instance -> instance.group(
             ADDRESS_CODEC.fieldOf("address").forGetter(Service::address),
+            WORLD_CODEC.fieldOf("world").forGetter(Service::world),
             KEY_CODEC.fieldOf("key").forGetter(Service::key)
-        ).apply(instance, Service::new)).validate(Service::checkHasKey);
+        ).apply(instance, Service::new)).validate(Service::checkComplete);
 
         private static DataResult<Optional<URI>> parseAddress(String address) {
             if (address.isBlank()) {
@@ -83,6 +87,14 @@ public record ConnectorConfig(Service service, List<MapSettings> maps, AssetPack
             return DataResult.success(Optional.of(address));
         }
 
+        private static DataResult<String> checkWorld(String world) {
+            if (!world.matches("[a-z0-9_-]*")) {
+                return DataResult.error(() -> "The world's ID can only have a to z, 0 to 9, - and _ in it, unlike '"
+                    + world + "'");
+            }
+            return DataResult.success(world);
+        }
+
         private static DataResult<String> parseKey(Dynamic<?> value) {
             final var key = value.asString().result();
             if (key.isEmpty()) {
@@ -94,7 +106,10 @@ public record ConnectorConfig(Service service, List<MapSettings> maps, AssetPack
             return DataResult.success(key.get());
         }
 
-        private static DataResult<Service> checkHasKey(Service service) {
+        private static DataResult<Service> checkComplete(Service service) {
+            if (service.address().isPresent() && service.world().isEmpty()) {
+                return DataResult.error(() -> "The service needs the world's ID, as well as an address");
+            }
             if (service.address().isPresent() && service.key().isEmpty()) {
                 return DataResult.error(() -> "The service needs a key, as well as an address");
             }
@@ -104,7 +119,7 @@ public record ConnectorConfig(Service service, List<MapSettings> maps, AssetPack
         // Leaves the key out, so it can't end up in a log
         @Override
         public String toString() {
-            return "Service[address=" + address + "]";
+            return "Service[address=" + address + ", world=" + world + "]";
         }
     }
 

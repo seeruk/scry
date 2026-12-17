@@ -28,10 +28,7 @@ func main() {
 	container := internal.NewContainer(config)
 	slog.SetDefault(container.Logger())
 
-	err = daemon.RunE(gracePeriod,
-		container.HTTPServerRoutine(),
-		container.ReliefBuilder(),
-	)
+	err = daemon.RunE(gracePeriod, container.Routines()...)
 	if err != nil {
 		slog.Error("stopped because of an error", "error", err)
 		os.Exit(1)

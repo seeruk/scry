@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"crypto/sha256"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,12 +14,8 @@ import (
 	"testing"
 
 	"github.com/seeruk/scry/service/internal/chunk"
-	"github.com/seeruk/scry/service/internal/clock"
-	"github.com/seeruk/scry/service/internal/looks"
-	"github.com/seeruk/scry/service/internal/maplist"
-	"github.com/seeruk/scry/service/internal/relief"
 	"github.com/seeruk/scry/service/internal/storage"
-	"github.com/seeruk/scry/service/internal/tile"
+	"github.com/seeruk/scry/service/internal/world"
 	"github.com/shoenig/test/must"
 )
 
@@ -26,7 +23,7 @@ func TestHandler_chunks(t *testing.T) {
 	message, err := chunk.Marshal(chunk.Message{MinY: -64, Chunks: []chunk.Chunk{{}}})
 	must.NoError(t, err)
 
-	const stored = "maps/overworld/r.0.0/t.0.0.gz"
+	const stored = "worlds/one/maps/overworld/r.0.0/t.0.0.gz"
 
 	t.Run("should store the chunks it's sent", func(t *testing.T) {
 		handler, folder := newHandler(t)
@@ -39,7 +36,7 @@ func TestHandler_chunks(t *testing.T) {
 
 	t.Run("should reply with an error if the chunks can't be stored", func(t *testing.T) {
 		handler, folder := newHandler(t)
-		must.NoError(t, os.WriteFile(filepath.Join(folder, "maps"), nil, 0o600))
+		must.NoError(t, os.WriteFile(filepath.Join(folder, "worlds/one/maps"), nil, 0o600))
 
 		must.Eq(t, http.StatusInternalServerError, send(handler, chunksRequest(message)).Code)
 	})
@@ -60,13 +57,31 @@ func TestHandler_chunks(t *testing.T) {
 				body:   message,
 				want:   http.StatusUnauthorized,
 			},
+			"another world's key": {
+				change: func(r *http.Request) { r.Header.Set("Authorization", "Bearer other-key") },
+				body:   message,
+				want:   http.StatusUnauthorized,
+			},
+			"a world that isn't in the config": {
+				change: func(r *http.Request) { r.URL.Path = "/connector/worlds/nowhere/maps/overworld/chunks" },
+				body:   message,
+				want:   http.StatusUnauthorized,
+			},
+			"an archived world": {
+				change: func(r *http.Request) {
+					r.URL.Path = "/connector/worlds/old/maps/overworld/chunks"
+					r.Header.Set("Authorization", "Bearer old-key")
+				},
+				body: message,
+				want: http.StatusUnauthorized,
+			},
 			"not gzip": {
 				change: func(r *http.Request) { r.Header.Del("Content-Encoding") },
 				body:   message,
 				want:   http.StatusUnsupportedMediaType,
 			},
 			"unsafe map ID": {
-				change: func(r *http.Request) { r.URL.Path = "/connector/maps/Over.world/chunks" },
+				change: func(r *http.Request) { r.URL.Path = "/connector/worlds/one/maps/Over.world/chunks" },
 				body:   message,
 				want:   http.StatusNotFound,
 			},
@@ -84,10 +99,7 @@ func TestHandler_chunks(t *testing.T) {
 				}
 
 				must.Eq(t, tt.want, send(handler, request).Code)
-
-				entries, err := os.ReadDir(folder)
-				must.NoError(t, err)
-				must.SliceEmpty(t, entries)
+				must.SliceEmpty(t, filesIn(t, folder))
 			})
 		}
 	})
@@ -98,14 +110,14 @@ func TestHandler_assetPack(t *testing.T) {
 
 	t.Run("should store the asset pack it's sent, and describe it by its hash", func(t *testing.T) {
 		handler, folder := newHandler(t)
-		must.Eq(t, http.StatusNotFound, send(handler, request(http.MethodHead, "/connector/asset-pack", nil)).Code)
+		must.Eq(t, http.StatusNotFound, send(handler, request(http.MethodHead, "asset-pack", nil)).Code)
 
-		must.Eq(t, http.StatusNoContent, send(handler, request(http.MethodPut, "/connector/asset-pack", pack)).Code)
+		must.Eq(t, http.StatusNoContent, send(handler, request(http.MethodPut, "asset-pack", pack)).Code)
 
-		stored, err := os.ReadFile(filepath.Join(folder, "asset-pack.zip"))
+		stored, err := os.ReadFile(filepath.Join(folder, "worlds/one/asset-pack.zip"))
 		must.NoError(t, err)
 		must.Eq(t, pack, stored)
-		reply := send(handler, request(http.MethodHead, "/connector/asset-pack", nil))
+		reply := send(handler, request(http.MethodHead, "asset-pack", nil))
 		must.Eq(t, http.StatusNoContent, reply.Code)
 		must.Eq(t, fmt.Sprintf(`"%x"`, sha256.Sum256(pack)), reply.Header().Get("ETag"))
 	})
@@ -124,11 +136,11 @@ func TestHandler_assetPack(t *testing.T) {
 		for name, tt := range tests {
 			t.Run(name, func(t *testing.T) {
 				handler, folder := newHandler(t)
-				send(handler, request(http.MethodPut, "/connector/asset-pack", pack))
+				send(handler, request(http.MethodPut, "asset-pack", pack))
 
-				must.Eq(t, tt.want, send(handler, request(http.MethodPut, "/connector/asset-pack", tt.body)).Code)
+				must.Eq(t, tt.want, send(handler, request(http.MethodPut, "asset-pack", tt.body)).Code)
 
-				stored, err := os.ReadFile(filepath.Join(folder, "asset-pack.zip"))
+				stored, err := os.ReadFile(filepath.Join(folder, "worlds/one/asset-pack.zip"))
 				must.NoError(t, err)
 				must.Eq(t, pack, stored)
 			})
@@ -150,9 +162,9 @@ func TestHandler_biomes(t *testing.T) {
 		t.Run("should only store biomes that can be used: "+name, func(t *testing.T) {
 			handler, folder := newHandler(t)
 
-			must.Eq(t, tt.want, send(handler, request(http.MethodPut, "/connector/biomes", []byte(tt.body))).Code)
+			must.Eq(t, tt.want, send(handler, request(http.MethodPut, "biomes", []byte(tt.body))).Code)
 
-			stored, _ := os.ReadFile(filepath.Join(folder, "biomes.json"))
+			stored, _ := os.ReadFile(filepath.Join(folder, "worlds/one/biomes.json"))
 			if tt.want == http.StatusNoContent {
 				must.Eq(t, tt.body, string(stored))
 			} else {
@@ -175,9 +187,9 @@ func TestHandler_maps(t *testing.T) {
 	for name, tt := range tests {
 		t.Run("should only store a list that can be used: "+name, func(t *testing.T) {
 			handler, folder := newHandler(t)
-			must.Eq(t, tt.want, send(handler, request(http.MethodPut, "/connector/maps", []byte(tt.body))).Code)
+			must.Eq(t, tt.want, send(handler, request(http.MethodPut, "maps", []byte(tt.body))).Code)
 
-			stored, _ := os.ReadFile(filepath.Join(folder, "maps.json"))
+			stored, _ := os.ReadFile(filepath.Join(folder, "worlds/one/maps.json"))
 			if tt.want == http.StatusNoContent {
 				must.Eq(t, tt.body, string(stored))
 			} else {
@@ -202,20 +214,41 @@ func TestHandler_clocks(t *testing.T) {
 	for name, tt := range tests {
 		t.Run("should only accept times that can be used: "+name, func(t *testing.T) {
 			handler, _ := newHandler(t)
-			must.Eq(t, tt.want, send(handler, request(http.MethodPut, "/connector/clocks", []byte(tt.body))).Code)
+			must.Eq(t, tt.want, send(handler, request(http.MethodPut, "clocks", []byte(tt.body))).Code)
 		})
 	}
 }
 
+// newHandler returns a handler for the worlds "one", with the key "test-key", "other", with
+// "other-key", and "old", which is archived, with "old-key". It also returns the storage folder.
 func newHandler(t *testing.T) (http.Handler, string) {
 	t.Helper()
 
 	folder := t.TempDir()
 	opened, err := storage.OpenFolder(folder)
 	must.NoError(t, err)
-	tiles, looks := tile.NewStore(opened), looks.NewStore(opened)
-	reliefs := relief.NewBuilder(tiles, looks, relief.NewStore(opened), opened)
-	return NewHandler("test-key", clock.NewStore(), maplist.NewStore(opened), tiles, looks, reliefs), folder
+	open := func(id, key string, archived bool) *world.World {
+		worldFolder, err := opened.OpenFolder("worlds/" + id)
+		must.NoError(t, err)
+		return world.New(id, id, key, archived, worldFolder)
+	}
+	one, other, old := open("one", "test-key", false), open("other", "other-key", false), open("old", "old-key", true)
+	return NewHandler(world.NewList(one, other, old)), folder
+}
+
+// filesIn returns the files in a folder, and in the folders in it
+func filesIn(t *testing.T, folder string) []string {
+	t.Helper()
+
+	var files []string
+	err := filepath.WalkDir(folder, func(path string, entry fs.DirEntry, err error) error {
+		if err == nil && !entry.IsDir() {
+			files = append(files, path)
+		}
+		return err
+	})
+	must.NoError(t, err)
+	return files
 }
 
 func gzipped(t *testing.T, data []byte) []byte {
@@ -230,14 +263,14 @@ func gzipped(t *testing.T, data []byte) []byte {
 }
 
 func chunksRequest(body []byte) *http.Request {
-	r := request(http.MethodPost, "/connector/maps/overworld/chunks", body)
+	r := request(http.MethodPost, "maps/overworld/chunks", body)
 	r.Header.Set("Content-Encoding", "gzip")
 	return r
 }
 
-// request returns a request with the right key.
+// request returns a request to a path under the address of the world "one", with its key.
 func request(method, path string, body []byte) *http.Request {
-	r := httptest.NewRequest(method, path, bytes.NewReader(body))
+	r := httptest.NewRequest(method, "/connector/worlds/one/"+path, bytes.NewReader(body))
 	r.Header.Set("Authorization", "Bearer test-key")
 	return r
 }

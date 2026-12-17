@@ -3,6 +3,7 @@
 #
 #   service:
 #     address: "http://localhost:8080"
+#     world: "cubic-oasis-2"
 #     key: "something long and secret"
 
 # The service that stores your maps, and shows them to visitors.
@@ -10,7 +11,9 @@ service:
   # Nothing is sent until this is set. Use https if the service is on another machine, as the key
   # is sent to it too.
   address: ""
-  # The same secret key as in the service's own config. It must be set if the address is.
+  # The ID of this server's world in the service's config. It must be set if the address is.
+  world: ""
+  # The same secret key as the world's in the service's config. It must be set if the address is.
   key: ""
 
 # The maps to show, each of one of the server's dimensions. Its `kind` is which of the dimension's

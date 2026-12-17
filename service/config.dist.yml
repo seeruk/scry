@@ -1,12 +1,5 @@
 # These are the defaults. To change any, copy this file to `config.yml`, and change them there.
 
-# What the connector on your Minecraft server sends your maps to.
-connector:
-  # The same secret key as in the connector's own config. It must be set, either here or in the
-  # `SCRY_CONNECTOR_KEY` environment variable. To keep it in a file of its own instead, use the
-  # file's path, e.g. `secret://file//run/secrets/scry_key`.
-  key: ""
-
 http:
   # The address and port to listen on, e.g. `127.0.0.1:8080` to only be reached from this machine.
   address: ":8080"
@@ -16,6 +9,26 @@ logger:
   level: info
 
 storage:
-  # The folder to keep your maps in, and what they're drawn with. It doesn't need backing up, as the
-  # connector can send it all again.
+  # The folder to keep your worlds in, and what they're drawn with. Back it up if you have archived
+  # worlds, as it's the only copy of their maps that can be seen without running their saves again.
   path: data
+
+# The worlds to show, newest first, as the first is the one visitors see to begin with. Each needs
+# an `id` of its own, with only a to z, 0 to 9, - and _ in it, the same as in its connector's
+# config, and a `name`, which is what visitors see. Restart the service after changing them.
+#
+# Each world's connector is known by its `key`, which has to be the same as in its config, and
+# different from every other world's. To keep a key in a file of its own instead, use the file's
+# path, e.g. `secret://file//run/secrets/scry_key`.
+#
+# A world that's no longer played can be `archived`. Its connector is refused, so it doesn't need a
+# key, and visitors can't see the time on its server. For example:
+#
+#   worlds:
+#     - id: cubic-oasis-2
+#       name: "Cubic Oasis: Season 2"
+#       key: "something long and secret"
+#     - id: cubic-oasis-1
+#       name: "Cubic Oasis: Season 1"
+#       archived: true
+worlds: []

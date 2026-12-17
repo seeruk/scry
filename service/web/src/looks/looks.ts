@@ -21,18 +21,20 @@ export interface DrawnLooks {
   shapes: Float32Array;
 }
 
-// fetchLooks gets how everything looks from the service, which is all that's needed to build tiles.
-// It gives undefined if the service doesn't have an asset pack yet, or the biomes.
-export async function fetchLooks(): Promise<Looks | undefined> {
-  const assets = await fetchAssets();
+// fetchLooks gets how everything looks in a world from the service, which is all that's needed to
+// build its tiles. It gives undefined if the service doesn't have the world's asset pack yet, or
+// its biomes.
+export async function fetchLooks(world: string): Promise<Looks | undefined> {
+  const assets = await fetchAssets(world);
   if (!assets) return undefined;
   return looksOf(assets, new FaceList(atlasOf(assets.blocks).cells));
 }
 
-// fetchDrawnLooks gets how everything looks from the service, and what the graphics chip needs to
-// draw it. It gives undefined if the service doesn't have an asset pack yet, or the biomes.
-export async function fetchDrawnLooks(): Promise<{ looks: Looks; drawn: DrawnLooks } | undefined> {
-  const assets = await fetchAssets();
+// fetchDrawnLooks gets how everything looks in a world from the service, and what the graphics chip
+// needs to draw it. It gives undefined if the service doesn't have the world's asset pack yet, or
+// its biomes.
+export async function fetchDrawnLooks(world: string): Promise<{ looks: Looks; drawn: DrawnLooks } | undefined> {
+  const assets = await fetchAssets(world);
   if (!assets) return undefined;
   const atlas = atlasOf(assets.blocks);
   const faces = new FaceList(atlas.cells);
@@ -49,9 +51,11 @@ interface Assets {
   biomes: Record<string, Biome>;
 }
 
-// Gets the asset pack and the biomes, or undefined if the service doesn't have one of them yet
-async function fetchAssets(): Promise<Assets | undefined> {
-  const [packReply, biomesReply] = await Promise.all([fetch('/asset-pack'), fetch('/biomes')]);
+// Gets a world's asset pack and biomes, or undefined if the service doesn't have one of them yet
+async function fetchAssets(world: string): Promise<Assets | undefined> {
+  const [packReply, biomesReply] = await Promise.all([
+    fetch(`/worlds/${world}/asset-pack`), fetch(`/worlds/${world}/biomes`),
+  ]);
   if (packReply.status === 404 || biomesReply.status === 404) return undefined;
   if (!packReply.ok || !biomesReply.ok) throw new Error("the service couldn't send what maps are drawn with");
 

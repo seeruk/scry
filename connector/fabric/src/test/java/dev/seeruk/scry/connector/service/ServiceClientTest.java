@@ -52,7 +52,7 @@ public class ServiceClientTest {
 
         final var request = requests.getFirst();
         assertEquals("POST", request.method());
-        assertEquals("/connector/maps/overworld/chunks", request.path());
+        assertEquals("/connector/worlds/one/maps/overworld/chunks", request.path());
         assertEquals("Bearer secret", request.key());
         assertArrayEquals(new byte[]{1, 2, 3}, request.body());
     }
@@ -65,7 +65,7 @@ public class ServiceClientTest {
 
         final var request = requests.getFirst();
         assertEquals("PUT", request.method());
-        assertEquals("/connector/biomes", request.path());
+        assertEquals("/connector/worlds/one/biomes", request.path());
         assertArrayEquals("{}".getBytes(), request.body());
     }
 
@@ -102,7 +102,7 @@ public class ServiceClientTest {
     void keepsThePathInTheAddress() throws IOException, InterruptedException {
         send("/scry/");
 
-        assertEquals("/scry/connector/maps/overworld/chunks", requests.getFirst().path());
+        assertEquals("/scry/connector/worlds/one/maps/overworld/chunks", requests.getFirst().path());
     }
 
     @Test
@@ -133,7 +133,8 @@ public class ServiceClientTest {
     }
 
     private ServiceClient client(String path) {
-        return new ServiceClient(URI.create("http://127.0.0.1:" + service.getAddress().getPort() + path), "secret");
+        final var address = URI.create("http://127.0.0.1:" + service.getAddress().getPort() + path);
+        return new ServiceClient(address, "one", "secret");
     }
 
     private void reply(HttpExchange exchange) throws IOException {

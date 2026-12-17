@@ -14,11 +14,10 @@ import (
 
 	"github.com/seeruk/go-errslog"
 	"github.com/seeruk/scry/service/internal/chunk"
-	"github.com/seeruk/scry/service/internal/clock"
 	"github.com/seeruk/scry/service/internal/looks"
 	"github.com/seeruk/scry/service/internal/maplist"
-	"github.com/seeruk/scry/service/internal/relief"
 	"github.com/seeruk/scry/service/internal/tile"
+	"github.com/seeruk/scry/service/internal/world"
 )
 
 // The most that can be sent at once, which is far more than the connector does
@@ -36,70 +35,93 @@ const (
 )
 
 type handler struct {
-	clocks  *clock.Store
-	maps    *maplist.Store
-	tiles   *tile.Store
-	looks   *looks.Store
-	reliefs *relief.Builder
+	worlds *world.List
 }
 
-// NewHandler returns a handler for the connector's requests, all under /connector/. Requests
-// without the right key are refused. What's stored has its reliefs built again by reliefs.
-func NewHandler(
-	key string,
-	clocks *clock.Store,
-	maps *maplist.Store,
-	tiles *tile.Store,
-	looks *looks.Store,
-	reliefs *relief.Builder,
-) http.Handler {
-	h := &handler{clocks: clocks, maps: maps, tiles: tiles, looks: looks, reliefs: reliefs}
+// NewHandler returns a handler for connectors' requests, all under /connector/worlds/, for the
+// worlds in worlds. Requests for a world that isn't there, or is archived, or without its key, are
+// refused. What's stored has its reliefs built again by the world's relief builder.
+func NewHandler(worlds *world.List) http.Handler {
+	h := &handler{worlds: worlds}
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("PUT /connector/maps", receive("list of maps", maxMapsSize, h.storeMaps))
-	mux.HandleFunc("POST /connector/maps/{map}/chunks", receive("chunks", maxChunksSize, h.storeChunks))
-	mux.HandleFunc("HEAD /connector/asset-pack", h.describeAssetPack)
-	mux.HandleFunc("PUT /connector/asset-pack", receive("asset pack", maxAssetPackSize, h.storeAssetPack))
-	mux.HandleFunc("PUT /connector/biomes", receive("biomes", maxBiomesSize, h.storeBiomes))
-	mux.HandleFunc("PUT /connector/clocks", receive("clocks", maxClocksSize, h.storeClocks))
-	return requireKey(key, mux)
+	mux.HandleFunc("PUT /connector/worlds/{world}/maps", h.receive("list of maps", maxMapsSize, storeMaps))
+	mux.HandleFunc("POST /connector/worlds/{world}/maps/{map}/chunks",
+		h.receive("chunks", maxChunksSize, storeChunks))
+	mux.HandleFunc("HEAD /connector/worlds/{world}/asset-pack", h.fromWorld(describeAssetPack))
+	mux.HandleFunc("PUT /connector/worlds/{world}/asset-pack",
+		h.receive("asset pack", maxAssetPackSize, storeAssetPack))
+	mux.HandleFunc("PUT /connector/worlds/{world}/biomes", h.receive("biomes", maxBiomesSize, storeBiomes))
+	mux.HandleFunc("PUT /connector/worlds/{world}/clocks", h.receive("clocks", maxClocksSize, storeClocks))
+	return mux
 }
 
-func requireKey(key string, next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		given, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		// Comparing them normally takes longer the more of the key is right, which gives it away
-		if !ok || subtle.ConstantTimeCompare([]byte(given), []byte(key)) != 1 {
-			slog.DebugContext(r.Context(), "refused a request without the right key", "from", r.RemoteAddr)
+// fromWorld returns a handler that passes each request to next, with the world it's from, unless
+// it's refused.
+func (h *handler) fromWorld(next func(w http.ResponseWriter, r *http.Request, from *world.World)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		from, ok := h.allowedWorld(r)
+		if !ok {
 			w.Header().Set("WWW-Authenticate", "Bearer")
 			http.Error(w, "wrong key", http.StatusUnauthorized)
 			return
 		}
-		next.ServeHTTP(w, r)
-	})
+		next(w, r, from)
+	}
 }
 
-// receive returns a handler that passes each request's body to store, then replies with the status
-// that store returns. In the log, the body is called what.
-func receive(what string, maxSize int64, store func(r *http.Request, body []byte) (int, error)) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
+// allowedWorld returns the world that a request is from, and whether it's allowed to send for it,
+// logging why if it isn't
+func (h *handler) allowedWorld(r *http.Request) (*world.World, bool) {
+	id := r.PathValue("world")
+	from, ok := h.worlds.Get(id)
+	switch {
+	case !ok:
+		slog.DebugContext(r.Context(), "refused a request for a world that isn't in the config",
+			"world", id, "from", r.RemoteAddr)
+	case from.Archived:
+		// Only its own server would still be sending, so its owner needs to know
+		slog.WarnContext(r.Context(), "refused a request for an archived world. "+
+			"Take archived off it in the config to import it again", "world", id, "from", r.RemoteAddr)
+	case !hasKey(r, from.Key):
+		slog.DebugContext(r.Context(), "refused a request without the right key", "world", id, "from", r.RemoteAddr)
+	default:
+		return from, true
+	}
+	return nil, false
+}
+
+// hasKey returns whether a request has a key, and it's the same as key
+func hasKey(r *http.Request, key string) bool {
+	given, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	// Comparing them normally takes longer the more of the key is right, which gives it away
+	return ok && subtle.ConstantTimeCompare([]byte(given), []byte(key)) == 1
+}
+
+// receive returns a handler that passes each request's body to store, with the world it's from,
+// then replies with the status that store returns. In the log, the body is called what.
+func (h *handler) receive(
+	what string, maxSize int64, store func(from *world.World, r *http.Request, body []byte) (int, error),
+) http.HandlerFunc {
+	return h.fromWorld(func(w http.ResponseWriter, r *http.Request, from *world.World) {
 		status, body, err := readBody(w, r, maxSize)
 		if err == nil {
-			status, err = store(r, body)
+			status, err = store(from, r, body)
 		}
 
 		if r.Context().Err() != nil {
-			slog.DebugContext(r.Context(), "the connector stopped waiting for what it sent to be stored", "what", what)
+			slog.DebugContext(r.Context(), "the connector stopped waiting for what it sent to be stored",
+				"world", from.ID, "what", what)
 			return
 		}
 		if err != nil {
 			slog.ErrorContext(r.Context(), "couldn't store what the connector sent",
-				"what", what, "status", status, "error", err)
+				"world", from.ID, "what", what, "status", status, "error", err)
 			http.Error(w, http.StatusText(status), status)
 			return
 		}
 		w.WriteHeader(status)
-	}
+	})
 }
 
 // readBody returns what's in a request, or the status to reply with if there's an error.
@@ -114,7 +136,7 @@ func readBody(w http.ResponseWriter, r *http.Request, maxSize int64) (int, []byt
 	return 0, body, nil
 }
 
-func (h *handler) storeChunks(r *http.Request, body []byte) (int, error) {
+func storeChunks(from *world.World, r *http.Request, body []byte) (int, error) {
 	if encoding := r.Header.Get("Content-Encoding"); encoding != "gzip" {
 		return http.StatusUnsupportedMediaType, errslog.New("chunks must be sent with gzip", "encoding", encoding)
 	}
@@ -128,70 +150,71 @@ func (h *handler) storeChunks(r *http.Request, body []byte) (int, error) {
 	}
 
 	mapID := r.PathValue("map")
-	err = h.tiles.ReplaceChunks(r.Context(), mapID, message)
+	err = from.Tiles.ReplaceChunks(r.Context(), mapID, message)
 	if errors.Is(err, tile.ErrMapID) {
 		return http.StatusNotFound, err
 	}
 	if err != nil {
 		return http.StatusInternalServerError, err
 	}
-	h.reliefs.Outdate(mapID, message.Chunks)
-	slog.DebugContext(r.Context(), "stored chunks", "map", mapID, "chunks", len(message.Chunks))
+	from.ReliefBuilder.Outdate(mapID, message.Chunks)
+	slog.DebugContext(r.Context(), "stored chunks", "world", from.ID, "map", mapID, "chunks", len(message.Chunks))
 	return http.StatusNoContent, nil
 }
 
-func (h *handler) storeClocks(_ *http.Request, body []byte) (int, error) {
-	if err := h.clocks.Replace(body); err != nil {
+func storeClocks(from *world.World, _ *http.Request, body []byte) (int, error) {
+	if err := from.Clocks.Replace(body); err != nil {
 		return http.StatusBadRequest, err
 	}
 	return http.StatusNoContent, nil
 }
 
-func (h *handler) storeMaps(r *http.Request, body []byte) (int, error) {
-	err := h.maps.Replace(body)
+func storeMaps(from *world.World, r *http.Request, body []byte) (int, error) {
+	err := from.Maps.Replace(body)
 	if errors.Is(err, maplist.ErrDamaged) {
 		return http.StatusBadRequest, err
 	}
 	if err != nil {
 		return http.StatusInternalServerError, err
 	}
-	slog.DebugContext(r.Context(), "stored the list of maps", "bytes", len(body))
-	h.warnAboutHiddenMaps(r.Context())
+	slog.DebugContext(r.Context(), "stored the list of maps", "world", from.ID, "bytes", len(body))
+	warnAboutHiddenMaps(r.Context(), from)
 	return http.StatusNoContent, nil
 }
 
-// warnAboutHiddenMaps logs a warning for each map that's stored, but not in the list, as its files
-// are kept in case it's put back.
-func (h *handler) warnAboutHiddenMaps(ctx context.Context) {
-	stored, err := h.tiles.Maps()
+// warnAboutHiddenMaps logs a warning for each of a world's maps that's stored, but not in its list,
+// as its files are kept in case it's put back.
+func warnAboutHiddenMaps(ctx context.Context, from *world.World) {
+	stored, err := from.Tiles.Maps()
 	if err != nil {
-		slog.ErrorContext(ctx, "couldn't list the stored maps", "error", err)
+		slog.ErrorContext(ctx, "couldn't list the stored maps", "world", from.ID, "error", err)
 		return
 	}
 	for _, id := range stored {
-		shown, err := h.maps.Has(id)
+		shown, err := from.Maps.Has(id)
 		if err == nil && !shown {
 			slog.WarnContext(ctx, "a map isn't in the connector's config, so visitors can't see it. "+
-				"Delete its folder if it isn't needed", "map", id, "folder", path.Join("maps", id))
+				"Delete its folder if it isn't needed", "world", from.ID, "map", id,
+				"folder", path.Join("worlds", from.ID, "maps", id))
 		}
 	}
 }
 
-func (h *handler) storeAssetPack(r *http.Request, body []byte) (int, error) {
-	if err := h.looks.ReplaceAssetPack(body); err != nil {
+func storeAssetPack(from *world.World, r *http.Request, body []byte) (int, error) {
+	if err := from.Looks.ReplaceAssetPack(body); err != nil {
 		return looksStatus(err), err
 	}
-	h.reliefs.CheckLooks()
-	slog.InfoContext(r.Context(), "stored a new asset pack", "bytes", len(body))
+	from.ReliefBuilder.CheckLooks()
+	slog.InfoContext(r.Context(), "stored a new asset pack", "world", from.ID, "bytes", len(body))
 	return http.StatusNoContent, nil
 }
 
-func (h *handler) storeBiomes(r *http.Request, body []byte) (int, error) {
-	if err := h.looks.ReplaceBiomes(body); err != nil {
+func storeBiomes(from *world.World, r *http.Request, body []byte) (int, error) {
+	if err := from.Looks.ReplaceBiomes(body); err != nil {
 		return looksStatus(err), err
 	}
-	h.reliefs.CheckLooks()
-	slog.DebugContext(r.Context(), "stored biomes", "bytes", len(body))
+	from.ReliefBuilder.CheckLooks()
+	slog.DebugContext(r.Context(), "stored biomes", "world", from.ID, "bytes", len(body))
 	return http.StatusNoContent, nil
 }
 
@@ -207,16 +230,16 @@ func looksStatus(err error) int {
 	}
 }
 
-// describeAssetPack replies with the asset pack's hash, so that the connector can tell if it needs
-// to send another.
-func (h *handler) describeAssetPack(w http.ResponseWriter, r *http.Request) {
-	hash, err := h.looks.AssetPackHash()
+// describeAssetPack replies with the hash of a world's asset pack, so that its connector can tell
+// if it needs to send another.
+func describeAssetPack(w http.ResponseWriter, r *http.Request, from *world.World) {
+	hash, err := from.Looks.AssetPackHash()
 	if errors.Is(err, fs.ErrNotExist) {
 		http.NotFound(w, r)
 		return
 	}
 	if err != nil {
-		slog.ErrorContext(r.Context(), "couldn't read the asset pack", "error", err)
+		slog.ErrorContext(r.Context(), "couldn't read the asset pack", "world", from.ID, "error", err)
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
 	}

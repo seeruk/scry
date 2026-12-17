@@ -29,6 +29,18 @@ func OpenFolder(path string) (*Folder, error) {
 	return &Folder{root: root}, nil
 }
 
+// OpenFolder returns a folder in this one, making it if there isn't one.
+func (f *Folder) OpenFolder(dir string) (*Folder, error) {
+	if err := f.root.MkdirAll(dir, 0o750); err != nil {
+		return nil, err
+	}
+	root, err := f.root.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	return &Folder{root: root}, nil
+}
+
 // Open opens a file to read. It returns fs.ErrNotExist if it's not there.
 func (f *Folder) Open(file string) (*os.File, error) {
 	return f.root.Open(file)

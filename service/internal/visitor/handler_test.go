@@ -1,6 +1,7 @@
 package visitor
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -10,16 +11,14 @@ import (
 	"time"
 
 	"github.com/seeruk/scry/service/internal/chunk"
-	"github.com/seeruk/scry/service/internal/clock"
-	"github.com/seeruk/scry/service/internal/looks"
-	"github.com/seeruk/scry/service/internal/maplist"
 	"github.com/seeruk/scry/service/internal/relief"
 	"github.com/seeruk/scry/service/internal/storage"
 	"github.com/seeruk/scry/service/internal/tile"
+	"github.com/seeruk/scry/service/internal/world"
 	"github.com/shoenig/test/must"
 )
 
-const tilePath = "/maps/overworld/tiles/-1/2"
+const tilePath = "/worlds/one/maps/overworld/tiles/-1/2"
 
 // overworld is the list of maps that the handlers start with, as the connector would send it
 const overworld = `{"maps":[{"id":"overworld","name":"Overworld","dimension":"minecraft:overworld","kind":"surface",` +
@@ -27,37 +26,37 @@ const overworld = `{"maps":[{"id":"overworld","name":"Overworld","dimension":"mi
 
 func TestHandler_tiles(t *testing.T) {
 	t.Run("should serve a tile as it's stored", func(t *testing.T) {
-		handler, store, _ := newHandler(t)
-		storeTile(t, store, 100)
+		handler, one, _ := newHandler(t)
+		storeTile(t, one.Tiles, 100)
 
 		reply := get(handler, tilePath, "")
 
 		must.Eq(t, http.StatusOK, reply.Code)
 		must.Eq(t, "gzip", reply.Header().Get("Content-Encoding"))
-		stored, err := store.Read("overworld", tile.Pos{X: -1, Z: 2})
+		stored, err := one.Tiles.Read("overworld", tile.Pos{X: -1, Z: 2})
 		must.NoError(t, err)
 		must.Eq(t, stored, reply.Body.Bytes())
 	})
 
 	t.Run("should only send a tile again once it's changed", func(t *testing.T) {
-		handler, store, _ := newHandler(t)
-		storeTile(t, store, 100)
+		handler, one, _ := newHandler(t)
+		storeTile(t, one.Tiles, 100)
 		etag := get(handler, tilePath, "").Header().Get("ETag")
 
-		storeTile(t, store, 100)
+		storeTile(t, one.Tiles, 100)
 		unchanged := get(handler, tilePath, etag)
 		must.Eq(t, http.StatusNotModified, unchanged.Code)
 		must.Eq(t, 0, unchanged.Body.Len())
 
-		storeTile(t, store, 101)
+		storeTile(t, one.Tiles, 101)
 		must.Eq(t, http.StatusOK, get(handler, tilePath, etag).Code)
 	})
 
 	t.Run("should have browsers check for changes", func(t *testing.T) {
-		handler, store, _ := newHandler(t)
+		handler, one, _ := newHandler(t)
 		must.Eq(t, "no-cache", get(handler, tilePath, "").Header().Get("Cache-Control"))
 
-		storeTile(t, store, 100)
+		storeTile(t, one.Tiles, 100)
 		must.Eq(t, "no-cache", get(handler, tilePath, "").Header().Get("Cache-Control"))
 	})
 
@@ -66,9 +65,10 @@ func TestHandler_tiles(t *testing.T) {
 			path string
 			want int
 		}{
-			"unexplored":    {path: "/maps/overworld/tiles/5/5", want: http.StatusNoContent},
-			"not a number":  {path: "/maps/overworld/tiles/a/5", want: http.StatusNotFound},
-			"unsafe map ID": {path: "/maps/Over.world/tiles/5/5", want: http.StatusNotFound},
+			"unexplored":    {path: "/worlds/one/maps/overworld/tiles/5/5", want: http.StatusNoContent},
+			"not a number":  {path: "/worlds/one/maps/overworld/tiles/a/5", want: http.StatusNotFound},
+			"unsafe map ID": {path: "/worlds/one/maps/Over.world/tiles/5/5", want: http.StatusNotFound},
+			"no such world": {path: "/worlds/two/maps/overworld/tiles/5/5", want: http.StatusNotFound},
 		}
 
 		for name, tt := range tests {
@@ -82,7 +82,7 @@ func TestHandler_tiles(t *testing.T) {
 	t.Run("should reply with an error if a tile can't be read", func(t *testing.T) {
 		handler, _, folder := newHandler(t)
 		// A folder can't be read as a file
-		must.NoError(t, os.MkdirAll(filepath.Join(folder, "maps/overworld/r.-1.0/t.-1.2.gz"), 0o750))
+		must.NoError(t, os.MkdirAll(filepath.Join(folder, "worlds/one/maps/overworld/r.-1.0/t.-1.2.gz"), 0o750))
 
 		must.Eq(t, http.StatusInternalServerError, get(handler, tilePath, "").Code)
 	})
@@ -90,16 +90,15 @@ func TestHandler_tiles(t *testing.T) {
 
 func TestHandler_reliefs(t *testing.T) {
 	t.Run("should serve a relief as it's stored", func(t *testing.T) {
-		handler, folder := newReliefHandler(t)
-		store := relief.NewStore(folder)
-		must.NoError(t, store.Replace("overworld", relief.Pos{Level: 3, X: -1, Z: 2}, relief.Relief{}))
+		handler, one, _ := newHandler(t)
+		must.NoError(t, one.Reliefs.Replace("overworld", relief.Pos{Level: 3, X: -1, Z: 2}, relief.Relief{}))
 
-		reply := get(handler, "/maps/overworld/reliefs/3/-1/2", "")
+		reply := get(handler, "/worlds/one/maps/overworld/reliefs/3/-1/2", "")
 
 		must.Eq(t, http.StatusOK, reply.Code)
 		must.Eq(t, "gzip", reply.Header().Get("Content-Encoding"))
 		must.Eq(t, "no-cache", reply.Header().Get("Cache-Control"))
-		stored, err := store.Read("overworld", relief.Pos{Level: 3, X: -1, Z: 2})
+		stored, err := one.Reliefs.Read("overworld", relief.Pos{Level: 3, X: -1, Z: 2})
 		must.NoError(t, err)
 		must.Eq(t, stored, reply.Body.Bytes())
 	})
@@ -109,57 +108,69 @@ func TestHandler_reliefs(t *testing.T) {
 			path string
 			want int
 		}{
-			"unexplored":       {path: "/maps/overworld/reliefs/0/5/5", want: http.StatusNoContent},
-			"not a level":      {path: "/maps/overworld/reliefs/a/5/5", want: http.StatusNotFound},
-			"too high a level": {path: "/maps/overworld/reliefs/13/5/5", want: http.StatusNotFound},
-			"unsafe map ID":    {path: "/maps/Over.world/reliefs/0/5/5", want: http.StatusNotFound},
+			"unexplored":       {path: "/worlds/one/maps/overworld/reliefs/0/5/5", want: http.StatusNoContent},
+			"not a level":      {path: "/worlds/one/maps/overworld/reliefs/a/5/5", want: http.StatusNotFound},
+			"too high a level": {path: "/worlds/one/maps/overworld/reliefs/13/5/5", want: http.StatusNotFound},
+			"unsafe map ID":    {path: "/worlds/one/maps/Over.world/reliefs/0/5/5", want: http.StatusNotFound},
+			"no such world":    {path: "/worlds/two/maps/overworld/reliefs/0/5/5", want: http.StatusNotFound},
 		}
 
 		for name, tt := range tests {
 			t.Run(name, func(t *testing.T) {
-				handler, _ := newReliefHandler(t)
+				handler, _, _ := newHandler(t)
 				must.Eq(t, tt.want, get(handler, tt.path, "").Code)
 			})
 		}
 	})
 }
 
-func TestHandler_maps(t *testing.T) {
-	t.Run("should list the maps that the connector sent", func(t *testing.T) {
+func TestHandler_worlds(t *testing.T) {
+	t.Run("should list the worlds in order, each with the maps its connector sent", func(t *testing.T) {
 		handler, _, _ := newHandler(t)
 
-		reply := get(handler, "/maps", "")
+		reply := get(handler, "/worlds", "")
 
 		must.Eq(t, http.StatusOK, reply.Code)
 		must.Eq(t, "no-cache", reply.Header().Get("Cache-Control"))
-		must.StrContains(t, reply.Body.String(), `"id":"overworld"`)
+		var listed struct {
+			Worlds []struct {
+				ID       string `json:"id"`
+				Archived bool   `json:"archived"`
+				Maps     []struct {
+					ID string `json:"id"`
+				} `json:"maps"`
+			} `json:"worlds"`
+		}
+		must.NoError(t, json.Unmarshal(reply.Body.Bytes(), &listed))
+		must.Len(t, 2, listed.Worlds)
+		must.Eq(t, "one", listed.Worlds[0].ID)
+		must.False(t, listed.Worlds[0].Archived)
+		must.Len(t, 1, listed.Worlds[0].Maps)
+		must.Eq(t, "overworld", listed.Worlds[0].Maps[0].ID)
+		must.Eq(t, "old", listed.Worlds[1].ID)
+		must.True(t, listed.Worlds[1].Archived)
+		must.SliceEmpty(t, listed.Worlds[1].Maps)
 	})
 
-	t.Run("should only serve maps in the list", func(t *testing.T) {
-		handler, store, folder := newHandler(t)
-		storeTile(t, store, 100)
+	t.Run("should only serve maps in a world's list", func(t *testing.T) {
+		handler, one, folder := newHandler(t)
+		storeTile(t, one.Tiles, 100)
 		list := `{"maps":[{"id":"nether","name":"Nether","dimension":"minecraft:the_nether","kind":"cave","scale":8,` +
 			`"lighting":{"block_light_colour":"#ffd88c"}}]}`
-		must.NoError(t, os.WriteFile(filepath.Join(folder, "maps.json"), []byte(list), 0o600))
+		must.NoError(t, os.WriteFile(filepath.Join(folder, "worlds/one/maps.json"), []byte(list), 0o600))
 
 		must.Eq(t, http.StatusNotFound, get(handler, tilePath, "").Code)
-		must.Eq(t, http.StatusNotFound, get(handler, "/maps/overworld/reliefs/0/0/0", "").Code)
-		must.StrContains(t, get(handler, "/maps", "").Body.String(), `"id":"nether"`)
+		must.Eq(t, http.StatusNotFound, get(handler, "/worlds/one/maps/overworld/reliefs/0/0/0", "").Code)
+		must.StrContains(t, get(handler, "/worlds", "").Body.String(), `"id":"nether"`)
 	})
 }
 
 func TestHandler_clocks(t *testing.T) {
-	t.Run("should serve the times on the server's clocks", func(t *testing.T) {
-		clocks := clock.NewStore()
-		must.NoError(t, clocks.Replace([]byte(`{"clocks":[{"id":"minecraft:overworld","ticks":1000}]}`)))
-		opened, err := storage.OpenFolder(t.TempDir())
-		must.NoError(t, err)
-		handler := NewHandler(
-			clocks, maplist.NewStore(opened), tile.NewStore(opened), relief.NewStore(opened),
-			looks.NewStore(opened), fstest.MapFS{},
-		)
+	t.Run("should serve the times on a world's server's clocks", func(t *testing.T) {
+		handler, one, _ := newHandler(t)
+		must.NoError(t, one.Clocks.Replace([]byte(`{"clocks":[{"id":"minecraft:overworld","ticks":1000}]}`)))
 
-		reply := get(handler, "/clocks", "")
+		reply := get(handler, "/worlds/one/clocks", "")
 
 		must.Eq(t, http.StatusOK, reply.Code)
 		must.Eq(t, "no-store", reply.Header().Get("Cache-Control"))
@@ -169,14 +180,14 @@ func TestHandler_clocks(t *testing.T) {
 
 func TestHandler_looks(t *testing.T) {
 	for path, file := range map[string]string{
-		"/asset-pack": "asset-pack.zip",
-		"/biomes":     "biomes.json",
+		"/worlds/one/asset-pack": "asset-pack.zip",
+		"/worlds/one/biomes":     "biomes.json",
 	} {
 		t.Run("should serve "+path+", and only send it again once it's changed", func(t *testing.T) {
 			handler, _, folder := newHandler(t)
 			must.Eq(t, http.StatusNotFound, get(handler, path, "").Code)
 			// Put there by hand, as an owner can
-			stored := filepath.Join(folder, file)
+			stored := filepath.Join(folder, "worlds/one", file)
 			must.NoError(t, os.WriteFile(stored, []byte("looks"), 0o600))
 
 			reply := get(handler, path, "")
@@ -206,57 +217,49 @@ func TestHandler_page(t *testing.T) {
 	}
 
 	t.Run("should have browsers check for a new page each time", func(t *testing.T) {
-		reply := get(NewHandler(nil, nil, nil, nil, nil, page), "/", "")
+		reply := get(NewHandler(world.NewList(), page), "/", "")
 		must.Eq(t, http.StatusOK, reply.Code)
 		must.Eq(t, "the page", reply.Body.String())
 		must.Eq(t, "no-cache", reply.Header().Get("Cache-Control"))
 	})
 
 	t.Run("should have browsers keep what the page is made of", func(t *testing.T) {
-		reply := get(NewHandler(nil, nil, nil, nil, nil, page), "/assets/index-1a2b.js", "")
+		reply := get(NewHandler(world.NewList(), page), "/assets/index-1a2b.js", "")
 		must.Eq(t, http.StatusOK, reply.Code)
 		must.Eq(t, "its code", reply.Body.String())
 		must.StrContains(t, reply.Header().Get("Cache-Control"), "immutable")
 	})
 
 	t.Run("should not have browsers keep that something's missing", func(t *testing.T) {
-		reply := get(NewHandler(nil, nil, nil, nil, nil, page), "/assets/index-0000.js", "")
+		reply := get(NewHandler(world.NewList(), page), "/assets/index-0000.js", "")
 		must.Eq(t, http.StatusNotFound, reply.Code)
 		must.Eq(t, "", reply.Header().Get("Cache-Control"))
 	})
 
 	t.Run("should say so if the page wasn't built", func(t *testing.T) {
-		reply := get(NewHandler(nil, nil, nil, nil, nil, fstest.MapFS{}), "/", "")
+		reply := get(NewHandler(world.NewList(), fstest.MapFS{}), "/", "")
 		must.Eq(t, http.StatusNotFound, reply.Code)
 		must.StrContains(t, reply.Body.String(), "wasn't built")
 	})
 }
 
-func newHandler(t *testing.T) (http.Handler, *tile.Store, string) {
+// newHandler returns a handler for the worlds "one", whose connector has sent a list with only the
+// Overworld, and "old", which is archived. It also returns "one", and the storage folder.
+func newHandler(t *testing.T) (http.Handler, *world.World, string) {
 	t.Helper()
 
 	folder := t.TempDir()
 	opened, err := storage.OpenFolder(folder)
 	must.NoError(t, err)
-	must.NoError(t, opened.Replace("maps.json", []byte(overworld)))
-	tiles := tile.NewStore(opened)
-	handler := NewHandler(
-		clock.NewStore(), maplist.NewStore(opened), tiles, relief.NewStore(opened), looks.NewStore(opened), fstest.MapFS{},
-	)
-	return handler, tiles, folder
-}
-
-func newReliefHandler(t *testing.T) (http.Handler, *storage.Folder) {
-	t.Helper()
-
-	opened, err := storage.OpenFolder(t.TempDir())
+	oneFolder, err := opened.OpenFolder("worlds/one")
 	must.NoError(t, err)
-	must.NoError(t, opened.Replace("maps.json", []byte(overworld)))
-	handler := NewHandler(
-		clock.NewStore(), maplist.NewStore(opened), tile.NewStore(opened), relief.NewStore(opened),
-		looks.NewStore(opened), fstest.MapFS{},
-	)
-	return handler, opened
+	must.NoError(t, oneFolder.Replace("maps.json", []byte(overworld)))
+	oldFolder, err := opened.OpenFolder("worlds/old")
+	must.NoError(t, err)
+
+	one := world.New("one", "One", "one-key", false, oneFolder)
+	old := world.New("old", "Old", "", true, oldFolder)
+	return NewHandler(world.NewList(one, old), fstest.MapFS{}), one, folder
 }
 
 // storeTile stores the tile at tilePath, with a block at the given height.
