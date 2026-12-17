@@ -28,9 +28,9 @@ The first version is for Fabric, and the newest version of the game:
 4. Add the Nether and the End.
 5. Add day and night.
 6. Refine how the maps look, with settings to keep them smooth on slower devices.
-7. Make the page feel more like Minecraft, with a fitting font, frames, and icons, on phones too.
-8. Show changes as they happen.
-9. Show players.
+7. Show changes as they happen.
+8. Show players.
+9. Make the page feel more like Minecraft, with a fitting font, frames, and icons, on phones too.
 10. Show named banners, in layers that can be switched on and off.
 11. Package it up, ready to install.
 

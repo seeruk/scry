@@ -13,8 +13,8 @@ and everything can be imported again.
 - **Upgrade stores,** from the first change after the first release to what's sent or stored
   (ADR 0005). `store.json` has the layout's version, and each step is tested against older data.
 - **Label archived worlds, and list worlds properly,** when the page is made to feel more like
-  Minecraft (step 7 of the plan). For now, they're a plain row of buttons.
-- **Say whether a world's server is online,** with players (step 9). They need a message that's
+  Minecraft (step 9 of the plan). For now, they're a plain row of buttons.
+- **Say whether a world's server is online,** with players (step 8). They need a message that's
   sent far more often than the clocks are now, which could carry the clocks too, maybe over SSE.
 - **Choose what the service uses from each world** in its config (ADR 0010), e.g. `players: false`,
   as each of those comes, and hide maps by their IDs.
