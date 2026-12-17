@@ -124,7 +124,6 @@ button:focus-visible,
   left: 50%;
   width: 20px;
   height: 20px;
-  translate: -50% -50%;
   /* An outline, so it shows up on light and dark blocks */
   filter: drop-shadow(0 0 1px rgb(0 0 0 / 90%));
   opacity: 0;
@@ -135,6 +134,10 @@ button:focus-visible,
 .crosshair[data-shown] {
   opacity: 1;
   transition-duration: 100ms;
+}
+
+.crosshair[data-shown][data-covered] {
+  opacity: 0.4;
 }
 
 .crosshair::before,

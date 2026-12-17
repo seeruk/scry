@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { Time, View } from '../map/address';
 import type { MapState, WorldMap } from '../map/map';
+import { isMiddle, type Point, SCREEN_MIDDLE } from '../map/picks';
 import { SettingsPanel } from './SettingsPanel';
 
 const ZOOM_STEP = 1.5;
@@ -29,7 +30,7 @@ export function Controls({ map }: { map: WorldMap }) {
   const [showSettings, setShowSettings] = useState(false);
   return <>
     <Message state={state} />
-    <Crosshair state={state} />
+    <Crosshairs state={state} />
     <Coordinates map={map} />
     {state.settings.showFrameRate && <FrameRate map={map} />}
     {showSettings && <SettingsPanel map={map} state={state} />}
@@ -84,15 +85,29 @@ function messageFor({ worlds, world, stage, problem }: MapState): string | undef
   }
 }
 
-// Crosshair marks the middle of the screen, fading in and out as it's shown and hidden
-function Crosshair({ state: { settings, turning } }: { state: MapState }) {
+// Crosshairs mark what the camera's turning around, and the middle of the screen if the crosshair's
+// always shown. One's kept for the middle, and another for a turn's point off it, e.g. where a drag
+// started, so each fades out where it is.
+function Crosshairs({ state }: { state: MapState }) {
+  const { settings, turning, turningAround, turnIsCovered } = state;
   if (settings.crosshair === 'never') return undefined;
-  const shown = settings.crosshair === 'always' || turning;
-  return <div className="crosshair" data-shown={shown || undefined} aria-hidden="true" />;
+  const aroundMiddle = isMiddle(turningAround);
+  const middleShown = turning ? aroundMiddle : settings.crosshair === 'always';
+  return <>
+    <Crosshair at={SCREEN_MIDDLE} shown={middleShown} covered={turning && turnIsCovered} />
+    {!aroundMiddle && <Crosshair at={turningAround} shown={turning} covered={turnIsCovered} />}
+  </>;
 }
 
-// Coordinates shows where the block under the pointer or the crosshair is, or only its column if the
-// map's seen from straight above
+// Crosshair marks a point on the screen, fading in and out as it's shown and hidden, and fading
+// partly if what it marks is covered
+function Crosshair({ at: [right, down], shown, covered }: { at: Point; shown: boolean; covered: boolean }) {
+  return <div className="crosshair" style={{ translate: `calc(${right}px - 50%) calc(${down}px - 50%)` }}
+    data-shown={shown || undefined} data-covered={covered || undefined} aria-hidden="true" />;
+}
+
+// Coordinates shows where the block under the pointer or the crosshair is, or only its column if
+// the map's seen from straight above
 function Coordinates({ map }: { map: WorldMap }) {
   const pointed = useSyncExternalStore(map.subscribeToPointed, map.pointedAt);
   if (!pointed) return undefined;

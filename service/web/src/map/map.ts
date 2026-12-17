@@ -11,7 +11,7 @@ import { isLowOnMemory } from './memory';
 import {
   frameAim, FrameCounter, leastFrameTime, measureScreenFrame, ReliefZoomFinder, ResolutionFinder, STILL,
 } from './pace';
-import { easedHeight, type Found, heightNear, type Point, SCREEN_MIDDLE } from './picks';
+import { easedHeight, type Found, heightNear, isMiddle, type Point, SCREEN_MIDDLE } from './picks';
 import { Reliefs } from './reliefs';
 import { type PickedBlock, Renderer } from './renderer';
 import {
@@ -36,9 +36,12 @@ const SWING_TIME = 350;
 // How long a point the map was zoomed or turned around is picked for after, in milliseconds
 const AROUND_PICK_TIME = 1000;
 
-// How long the camera counts as turning for after it last turned around the middle of the screen,
-// in milliseconds
+// How long the camera counts as turning for after it last turned, in milliseconds
 const TURNING_TIME = 600;
+
+// How far the surface at a turn's point can be from the height it's turning around before it counts
+// as covered, in blocks
+const COVERED_GAP = 0.25;
 
 // How long the map has to keep still for before its place is put in the address, in milliseconds.
 // Safari stops pages from changing theirs too often.
@@ -95,8 +98,12 @@ export interface MapState {
   stage: 'loading' | 'waiting' | 'ready';
   // problem is why something couldn't be loaded, if it's still missing
   problem: string | undefined;
-  // turning is whether the camera's turning around the middle of the screen, or just has
+  // turning is whether the camera's turning, or just has, and turningAround is the point on the
+  // screen it's turning around, or last turned around. turnIsCovered is whether something's come in
+  // front of what it's turning around.
   turning: boolean;
+  turningAround: Point;
+  turnIsCovered: boolean;
 }
 
 // Pointed is the block under the pointer, or only its column if the map's seen from straight above,
@@ -194,7 +201,8 @@ export class WorldMap {
       worlds: undefined, world: undefined, map: undefined, view: 'isometric', time: 'live',
       canZoomIn: true, canZoomOut: true,
       settings, reliefZoom: this.reliefZoomFor(settings), resolution: this.resolutionFor(settings),
-      screenFrameRate: undefined, stage: 'loading', problem: undefined, turning: false,
+      screenFrameRate: undefined, stage: 'loading', problem: undefined,
+      turning: false, turningAround: SCREEN_MIDDLE, turnIsCovered: false,
     };
     this.camera.reliefZoom = this.state.reliefZoom;
     void measureScreenFrame().then(time => {
@@ -273,7 +281,7 @@ export class WorldMap {
     this.easeTurnHeight(around, performance.now());
     const angle = { yaw: this.camera.yaw + radians, pitch: ANGLES.isometric.pitch };
     this.camera.turnTo(angle, ...around, this.turnHeight.height);
-    if (isMiddle(around)) this.markTurning();
+    this.markTurning();
     this.updateAfterMove();
   }
 
@@ -501,9 +509,9 @@ export class WorldMap {
     if (!isMiddle(point)) this.around = { at: point, until: performance.now() + AROUND_PICK_TIME };
   }
 
-  // Says the camera's turning around the middle of the screen, until a moment after it last turns
+  // Says the camera's turning around the last turn's point, until a moment after it last turns
   private markTurning() {
-    this.changeState({ turning: true });
+    this.changeState({ turning: true, turningAround: this.turnHeight.point });
     clearTimeout(this.turningTimer);
     this.turningTimer = setTimeout(() => this.changeState({ turning: false }), TURNING_TIME);
   }
@@ -740,13 +748,22 @@ export class WorldMap {
     return this.state.settings.crosshair === 'always' ? SCREEN_MIDDLE : undefined;
   }
 
-  // Keeps what was found at each spot that was picked, and shows what's at the readout's point if
-  // it was one of them, unless only its column is shown
+  // Keeps what was found at each spot that was picked, and whether it shows the turn's covered.
+  // Shows what's at the readout's point if it was one of them, unless only its column is shown.
   private recordPicked(blocks: (PickedBlock | undefined)[]) {
     this.found = this.picking.map(({ at }, i) => ({ at, block: blocks[i] }));
+    this.changeState({ turnIsCovered: this.isTurnCovered() });
     if (!this.readoutPoint() || this.isFromAbove()) return;
     const readout = this.picking.findIndex(({ kind }) => kind === (this.pointer ? 'pointer' : 'middle'));
     if (readout >= 0) this.showPointed(blocks[readout]);
+  }
+
+  // Finds whether the surface at the turn's point is no longer the one it's turning around, as
+  // something's in front of it
+  private isTurnCovered(): boolean {
+    const { point, target } = this.turnHeight;
+    const seen = heightNear(this.found, point);
+    return seen !== undefined && target !== undefined && Math.abs(seen - target) > COVERED_GAP;
   }
 
   private showPointed(pointed: Pointed | undefined) {
@@ -896,7 +913,3 @@ function reducedMotion(): boolean {
   return matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-// Finds whether a point is the middle of the screen
-function isMiddle([right, down]: Point): boolean {
-  return right === 0 && down === 0;
-}

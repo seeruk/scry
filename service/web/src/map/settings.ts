@@ -6,8 +6,8 @@ export type FrameRate = 60 | 30 | 'screen';
 // Resolution is how many of the screen's pixels are drawn
 export type Resolution = 'full' | 'half';
 
-// Crosshair is when the crosshair in the middle of the screen is shown: while the camera's turning
-// around it, always, or never
+// Crosshair is when crosshairs are shown: on what the camera's turning around while it turns, in
+// the middle of the screen at all other times too, or never
 export type Crosshair = 'turning' | 'always' | 'never';
 
 // Settings is how a visitor likes maps drawn on their device, which is kept in their browser

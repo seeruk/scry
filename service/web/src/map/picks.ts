@@ -7,6 +7,11 @@ export type Point = [right: number, down: number];
 // SCREEN_MIDDLE is the point in the middle of the screen
 export const SCREEN_MIDDLE: Point = [0, 0];
 
+// isMiddle is whether a point is the middle of the screen
+export function isMiddle([right, down]: Point): boolean {
+  return right === 0 && down === 0;
+}
+
 // NEAR is how close a point has to be to where a block was picked, in CSS pixels, for the block to
 // count as being at the point
 const NEAR = 2;
