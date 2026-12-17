@@ -6,22 +6,36 @@ and everything can be imported again.
 ## Loading tiles
 
 Timed on the HermitCraft store, on an M3 Max, for the 36 tiles around spawn: a worker takes about
-50 ms to mesh a tile, 20 ms to find its passages, and 4 ms to read it. Uploading a tile takes 0.3 ms
-of the page's time, and cave culling under 0.2 ms when a tile's added, or the camera turns.
+50 ms to mesh a tile, and 4 ms to read it, and uploading it takes 0.3 ms of the page's time. Only
+on cave maps, finding a tile's passages takes a worker about 20 ms more, and cave culling takes the
+page under 0.2 ms when a tile's added, or the camera turns.
 
-1. **Find what makes loading slow on slow devices.** The old iPad is smooth once tiles have
-   loaded, but struggles while they're loading. Pan slowly across tiles that aren't loaded on it,
-   and time each frame's uploads, cave culling, and drawing apart, along with how busy the workers
-   are. Then fix the step that's slow, e.g. by spreading uploads over frames, or having fewer
-   workers on devices with few cores.
-2. **Maybe skip finding passages on surface maps.** Cave culling hides nothing there now, as the
-   connector already leaves out what no view can see, and finding them is over a quarter of a
-   worker's time on a tile. The connector would need to send each map's kind, which it only has in
-   its config now. It still matters on cave maps.
-3. **Maybe have the service find the passages,** if they're still costly on cave maps. They don't
+On a 6th generation iPad, a tile takes a worker about 250 ms, and the page 2 to 4 ms. Panning across
+tiles that aren't loaded, a few frames in every 20 seconds take 150 to 250 ms, but the page is free
+for most of each, so the wait is in Safari. Adding one tile a frame, using 1 worker instead of 2,
+and making textures ahead of time made no difference.
+
+1. **Maybe have the service find the passages,** if they're still costly on cave maps. They don't
    depend on the visitor's settings, and they're a few bits for each section, so the service could
    work them out once, and send them with the tile. Leave meshing in the page, as a tile's faces
    are 10 to 20 times bigger than the tile as it's stored.
+
+## Servers
+
+- **Show several servers in one service,** before the page is made to feel more like Minecraft
+  (step 7 of the plan), as what's stored is cheaper to change before the first release (ADR 0005).
+  Then a world can carry on in a new server, e.g. for a new season, with the old one still shown.
+  Rewrite ADR 0006 when it's done.
+  - Each server has its own maps, clocks, and asset pack, kept apart in the store, and in the
+    service's and the page's addresses.
+  - Each server's connector has a key of its own, set in the service's config, which says which
+    server it's sending for.
+  - The page lists maps grouped by server, newest first, and loads the server's asset pack when it
+    switches to one. Places only carry over between maps of the same server.
+  - A finished server is still shown, as its connector left it. Its maps need a fixed time of day,
+    as its clocks stop.
+  - Past worlds are imported by running them on a server with the connector, as the test worlds
+    are now.
 
 ## The map
 

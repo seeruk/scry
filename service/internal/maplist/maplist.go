@@ -29,12 +29,24 @@ type Map struct {
 	Name string `json:"name"`
 	// Dimension is the server's dimension that it's a map of, e.g. "minecraft:the_nether".
 	Dimension string `json:"dimension"`
+	// Kind is which of its dimension's blocks are on it.
+	Kind Kind `json:"kind"`
 	// Scale is how far apart things are in its dimension, compared to others. Its X and Z, times
 	// its scale, are where the same place is in a dimension with a scale of 1.
 	Scale float64 `json:"scale"`
 	// Lighting is how the map is lit, which is nil from connectors that don't send it.
 	Lighting *Lighting `json:"lighting,omitempty"`
 }
+
+// Kind is which of a dimension's blocks are on a map.
+type Kind string
+
+const (
+	// Surface is a map of what daylight reaches or can be seen from the sky.
+	Surface Kind = "surface"
+	// Cave is a map of everything that touches air or a fluid, however deep it is.
+	Cave Kind = "cave"
+)
 
 // Lighting is how a map is lit, from its dimension in the game.
 type Lighting struct {
@@ -61,7 +73,7 @@ type Day struct {
 var colour = regexp.MustCompile(`^#[0-9a-f]{6}$`)
 
 // older is the list for connectors from before the list was sent, which only sent the Overworld.
-var older = []Map{{ID: "overworld", Name: "Overworld", Dimension: "minecraft:overworld", Scale: 1}}
+var older = []Map{{ID: "overworld", Name: "Overworld", Dimension: "minecraft:overworld", Kind: Surface, Scale: 1}}
 
 // Store keeps the list of maps as a file.
 type Store struct {
@@ -141,6 +153,9 @@ func parse(data []byte) ([]Map, error) {
 		}
 		if m.Name == "" || m.Scale <= 0 {
 			return nil, fmt.Errorf("%w: %q has no name or scale", ErrDamaged, m.ID)
+		}
+		if m.Kind != Surface && m.Kind != Cave {
+			return nil, fmt.Errorf("%w: %q is of an unknown kind, %q", ErrDamaged, m.ID, m.Kind)
 		}
 		if m.Lighting != nil && !isLighting(*m.Lighting) {
 			return nil, fmt.Errorf("%w: %q has lighting that can't be used", ErrDamaged, m.ID)

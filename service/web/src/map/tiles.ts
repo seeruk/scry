@@ -21,20 +21,24 @@ const LIKELY_TOP = 200;
 
 // Tiles has the tiles that are near the camera, and loads more as it moves
 export class Tiles {
-  readonly caves = new CaveCulling();
+  // caves is undefined if its tiles aren't culled
+  readonly caves: CaveCulling | undefined;
   private readonly loader: Loader<TilePos, DrawnTile>;
 
   // `request` asks for a tile, which has to lead to `add` or `retryLater`, with at most
   // `maxLoading` on their way at once. `drop` asks to drop a tile that's no longer wanted, which
-  // has to lead to `forgetDropped`, or to `add` or `retryLater` if it's too late to.
+  // has to lead to `forgetDropped`, or to `add` or `retryLater` if it's too late to. If `culled`,
+  // tiles are only drawn where cave culling sees, so they have to be added with their passages.
   constructor(
     private readonly renderer: Renderer,
     request: (pos: TilePos) => void,
     drop: (pos: TilePos) => void,
     maxLoading: number,
+    culled: boolean,
   ) {
+    this.caves = culled ? new CaveCulling() : undefined;
     const remove = (tile: DrawnTile) => {
-      this.caves.remove(tile);
+      this.caves?.remove(tile);
       renderer.remove(tile);
     };
     const maxBytes = isLowOnMemory() ? MAX_BYTES / 2 : MAX_BYTES;
@@ -54,7 +58,7 @@ export class Tiles {
   add(pos: TilePos, tile: BuiltTile | undefined) {
     const drawn = tile && this.renderer.add(pos, tile);
     this.loader.add(pos, drawn);
-    if (drawn) this.caves.add(drawn);
+    if (drawn && tile.passages) this.caves?.add(drawn, tile.passages);
   }
 
   // forgetDropped forgets a tile that was dropped before it was built, so it can be asked for again

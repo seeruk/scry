@@ -6,11 +6,16 @@ export interface MapDetails {
   name: string;
   // dimension is the Minecraft server's dimension that it's a map of, e.g. `minecraft:the_nether`
   dimension: string;
+  kind: MapKind;
   // scale is how far apart things are in its dimension, compared to others. Its X and Z, times its
   // scale, are where the same place is in a dimension with a scale of 1.
   scale: number;
   lighting?: Lighting;
 }
+
+// MapKind is which of a dimension's blocks are on a map: what daylight reaches or can be seen from
+// the sky on a surface map, or everything that touches air or a fluid on a cave map
+export type MapKind = 'surface' | 'cave';
 
 // The colour behind each dimension's maps, which is about the colour of its sky or fog in the game
 const BACKGROUNDS: Record<string, Colour> = {

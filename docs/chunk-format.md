@@ -152,12 +152,13 @@ PUT /connector/maps
 Authorization: Bearer <key>
 Content-Type: application/json
 
-{"maps": [{"id": "nether", "name": "Nether", "dimension": "minecraft:the_nether", "scale": 8}]}
+{"maps": [{"id": "nether", "name": "Nether", "dimension": "minecraft:the_nether", "kind": "cave", "scale": 8}]}
 ```
 
-The `name` is what visitors see. The `scale` is how far apart things are in the dimension, compared
-to others, as in the game, so a place's X and Z times its `scale` are where it is in a dimension
-with a scale of 1. Maps of dimensions that the server doesn't have are left out.
+The `name` is what visitors see. The `kind` is `surface` or `cave`, as in the connector's config
+(see [ADR 0011](adr/0011-surface-maps-and-cave-maps.md)). The `scale` is how far apart things are in
+the dimension, compared to others, as in the game, so a place's X and Z times its `scale` are where
+it is in a dimension with a scale of 1. Maps of dimensions the server doesn't have are left out.
 
 Each map also has its `lighting`, which is how the game lights its dimension:
 
@@ -175,7 +176,8 @@ full daylight. Older connectors didn't send `lighting` at all, so their maps are
 too, with the game's colour of light from blocks.
 
 Visitors' browsers get it from `GET /maps`, and can only get the tiles of maps in it. Before a
-connector has sent one, it's as if it had sent only the Overworld, as older connectors didn't.
+connector has sent one, it's as if it had sent only a surface map of the Overworld, as older
+connectors didn't.
 
 ## The time
 

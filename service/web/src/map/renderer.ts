@@ -31,7 +31,6 @@ export interface DrawnTile {
   // tints has the colours that faces are multiplied by, as a row of texels
   tints: WebGLTexture;
   layers: number;
-  passages: Uint8Array;
 }
 
 // Faces is a layer of a tile's faces that's ready on the graphics chip
@@ -41,10 +40,12 @@ interface Faces {
 }
 
 // Runs is what's drawn of a layer of a tile's faces, as the first vertex of each run, and how many
-// vertices it has. It's kept until the sections cave culling has seen in the tile change, which
-// `changes` counts, or its chunks on the screen do, which `onScreen` has.
+// vertices it has. It's kept until what it's worked out from changes: the `facing`s drawn, which
+// `facings` has a bit for each of, the sections cave culling has seen in the tile, which `changes`
+// counts, or its chunks on the screen, which `onScreen` has.
 interface Runs {
   faces: Faces;
+  facings: number;
   changes: number;
   onScreen: Uint8Array;
   firsts: Int32Array;
@@ -66,7 +67,9 @@ const FACE_VERTICES = 6;
 // BlockProgram draws the faces in one layer
 interface BlockProgram {
   program: WebGLProgram;
-  uniforms: Record<'matrix' | 'offset' | 'tipped' | 'smoothEdges', WebGLUniformLocation | null>;
+  uniforms: Record<
+    'matrix' | 'offset' | 'tipped' | 'smoothEdges' | 'daylight' | 'blockLight' | 'sky', WebGLUniformLocation | null
+  >;
 }
 
 const LAYERS: Layer[] = ['solid', 'cutout', 'translucent'];
@@ -96,7 +99,11 @@ export class Renderer {
   private readonly reliefs: WebGLProgram;
   private readonly multiDraw: WEBGL_multi_draw | null;
   private readonly runs = new WeakMap<Faces, Runs>();
-  private readonly reliefUniforms: Record<'matrix' | 'offset' | 'width' | 'pixels' | 'pixelWidth', WebGLUniformLocation | null>;
+  private readonly reliefUniforms: Record<
+    'matrix' | 'offset' | 'width' | 'pixels' | 'pixelWidth' | 'daylight' | 'blockLight', WebGLUniformLocation | null
+  >;
+  // mostFaces is how many faces fit in a texture
+  private readonly mostFaces: number;
   private background: Colour = [0, 0, 0];
   private light: Light = { daylight: [1, 1, 1], blockLight: [1, 1, 1], sky: 0 };
   private resolution: Resolution;
@@ -125,6 +132,8 @@ export class Renderer {
       width: gl.getUniformLocation(this.reliefs, 'width'),
       pixels: gl.getUniformLocation(this.reliefs, 'pixels'),
       pixelWidth: gl.getUniformLocation(this.reliefs, 'pixelWidth'),
+      daylight: gl.getUniformLocation(this.reliefs, 'daylight'),
+      blockLight: gl.getUniformLocation(this.reliefs, 'blockLight'),
     };
     gl.uniform1i(gl.getUniformLocation(this.reliefs, 'colours'), 2);
     gl.uniform1i(gl.getUniformLocation(this.reliefs, 'heights'), 3);
@@ -134,6 +143,7 @@ export class Renderer {
       solid: linkBlocks(gl, 'solid'), cutout: linkBlocks(gl, 'cutout'), translucent: linkBlocks(gl, 'translucent'),
     };
 
+    this.mostFaces = Math.floor(FACES_WIDTH * (gl.getParameter(gl.MAX_TEXTURE_SIZE) as number) * 4 / FACE_WORDS);
     this.multiDraw = gl.getExtension('WEBGL_multi_draw');
     // Values that are `flat` are the same at every corner of a face, so they can come from the
     // first, as they do in Metal. Safari on an old iPad slowed down with each draw, and crashed with
@@ -202,13 +212,12 @@ export class Renderer {
     return {
       pos, bottom: mesh.bottom, top: mesh.top, chunkBottoms: mesh.chunkBottoms, chunkTops: mesh.chunkTops,
       bytes: bytes + mesh.tints.byteLength + mesh.chunkBottoms.byteLength + mesh.chunkTops.byteLength
-        + passages.byteLength,
+        + (passages?.byteLength ?? 0),
       faces: {
         solid: this.upload(mesh.solid), cutout: this.upload(mesh.cutout), translucent: this.upload(mesh.translucent),
       },
       tints: this.uploadTints(mesh.tints),
       layers: mesh.layers,
-      passages,
     };
   }
 
@@ -285,7 +294,8 @@ export class Renderer {
     }
   }
 
-  draw(camera: Camera, tiles: DrawnTile[], caves: CaveCulling) {
+  // draw draws tiles, in only the sections `caves` has seen in them, if there's cave culling
+  draw(camera: Camera, tiles: DrawnTile[], caves: CaveCulling | undefined) {
     const { gl } = this;
     gl.enable(gl.DEPTH_TEST);
     gl.depthMask(true);
@@ -312,17 +322,16 @@ export class Renderer {
   // Gives every program the light, and lights the background with daylight
   private useLight() {
     const { gl, light: { daylight, blockLight, sky } } = this;
-    const blocks = LAYERS.map(layer => this.blocks[layer].program);
-    for (const program of [...blocks, this.reliefs]) {
+    for (const { program, uniforms } of Object.values(this.blocks)) {
       gl.useProgram(program);
-      gl.uniform3f(gl.getUniformLocation(program, 'daylight'), ...daylight);
-      gl.uniform3f(gl.getUniformLocation(program, 'blockLight'), ...blockLight);
+      gl.uniform3f(uniforms.daylight, ...daylight);
+      gl.uniform3f(uniforms.blockLight, ...blockLight);
+      // Reliefs are all under the sky, so only blocks need it
+      gl.uniform1f(uniforms.sky, sky);
     }
-    // Reliefs are all under the sky, so only blocks need it
-    for (const program of blocks) {
-      gl.useProgram(program);
-      gl.uniform1f(gl.getUniformLocation(program, 'sky'), sky);
-    }
+    gl.useProgram(this.reliefs);
+    gl.uniform3f(this.reliefUniforms.daylight, ...daylight);
+    gl.uniform3f(this.reliefUniforms.blockLight, ...blockLight);
     const [red, green, blue] = this.background;
     gl.clearColor(red * daylight[0], green * daylight[1], blue * daylight[2], 1);
   }
@@ -342,11 +351,10 @@ export class Renderer {
   // Gives the graphics chip a layer of a tile's faces, leaving out any past the most a texture can
   // fit, which no tile should come close to
   private upload({ words, ends }: LayerFaces): Faces {
-    const { gl } = this;
-    const most = Math.floor(FACES_WIDTH * (gl.getParameter(gl.MAX_TEXTURE_SIZE) as number) * 4 / FACE_WORDS);
-    const count = Math.min(words.length / FACE_WORDS, most);
+    const { gl, mostFaces } = this;
+    const count = Math.min(words.length / FACE_WORDS, mostFaces);
     if (count < words.length / FACE_WORDS) {
-      console.warn(`A tile has ${words.length / FACE_WORDS} faces in a layer, so only ${most} of them are drawn`);
+      console.warn(`A tile has ${words.length / FACE_WORDS} faces in a layer, so only ${mostFaces} of them are drawn`);
     }
 
     gl.activeTexture(gl.TEXTURE0 + FACES_UNIT);
@@ -386,7 +394,8 @@ export class Renderer {
 
   // Draws every tile's faces in a layer, with the `facing`s that `shown` is true for
   private drawLayer(
-    camera: Camera, matrix: Float32Array, shown: boolean[], tiles: TileOnScreen[], caves: CaveCulling, layer: Layer,
+    camera: Camera, matrix: Float32Array, shown: boolean[], tiles: TileOnScreen[], caves: CaveCulling | undefined,
+    layer: Layer,
   ) {
     const { gl } = this;
     const { program, uniforms } = this.blocks[layer];
@@ -416,14 +425,20 @@ export class Renderer {
   }
 
   // Gives the runs of a layer of a tile's faces to draw, with the `facing`s that `shown` is true
-  // for, in the sections cave culling has seen, in the chunks that `onScreen` is nonzero for
-  private runsOf(tile: DrawnTile, faces: Faces, shown: boolean[], caves: CaveCulling, onScreen: Uint8Array): Runs {
-    const changes = caves.changesTo(tile);
+  // for, in the sections cave culling has seen, if there's any, in the chunks that `onScreen` is
+  // nonzero for
+  private runsOf(
+    tile: DrawnTile, faces: Faces, shown: boolean[], caves: CaveCulling | undefined, onScreen: Uint8Array,
+  ): Runs {
+    const facings = shown.reduce((bits, isShown, facing) => isShown ? bits | 1 << facing : bits, 0);
+    const changes = caves?.changesTo(tile) ?? 0;
     const kept = this.runs.get(faces);
-    if (kept?.changes === changes && sameBytes(kept.onScreen, onScreen)) return kept;
-    const runs = runsShown(faces.ends, shown, sectionsOnScreen(caves.seenIn(tile)!, onScreen), MOST_RUNS);
+    if (kept?.facings === facings && kept.changes === changes && sameBytes(kept.onScreen, onScreen)) return kept;
+    const seen = caves ? caves.seenIn(tile)! : everySection(tile);
+    const runs = runsShown(faces.ends, shown, sectionsOnScreen(seen, onScreen), MOST_RUNS);
     const counted = {
       faces,
+      facings,
       changes,
       onScreen,
       firsts: Int32Array.from(runs, ([start]) => start * FACE_VERTICES),
@@ -455,6 +470,11 @@ function chunksOnScreen(camera: Camera, tile: DrawnTile): Uint8Array {
   return onScreen;
 }
 
+// Gives every one of a tile's sections, as nonzero, by the number `sectionOf` gives each
+function everySection(tile: DrawnTile): Uint8Array {
+  return new Uint8Array(tile.layers * TILE_CHUNKS * TILE_CHUNKS).fill(1);
+}
+
 // Gives which sections are both seen and in a chunk on the screen, as nonzero, by the number
 // `sectionOf` gives each
 function sectionsOnScreen(seen: Uint8Array, chunks: Uint8Array): Uint8Array {
@@ -480,6 +500,9 @@ function linkBlocks(gl: WebGL2RenderingContext, layer: Layer): BlockProgram {
       offset: gl.getUniformLocation(program, 'offset'),
       tipped: gl.getUniformLocation(program, 'tipped'),
       smoothEdges: gl.getUniformLocation(program, 'smoothEdges'),
+      daylight: gl.getUniformLocation(program, 'daylight'),
+      blockLight: gl.getUniformLocation(program, 'blockLight'),
+      sky: gl.getUniformLocation(program, 'sky'),
     },
   };
 }

@@ -17,7 +17,8 @@ class FakeWorker {
 }
 
 function tile(x: number): Request {
-  return { kind: 'tile', map: 'overworld', pos: { x, z: 0 }, options: { smoothLighting: true, showMissing: false } };
+  const options = { smoothLighting: true, showMissing: false };
+  return { kind: 'tile', map: 'overworld', pos: { x, z: 0 }, options, passages: false };
 }
 
 function poolOf(count: number): { workers: Workers; fakes: FakeWorker[]; received: Reply[] } {

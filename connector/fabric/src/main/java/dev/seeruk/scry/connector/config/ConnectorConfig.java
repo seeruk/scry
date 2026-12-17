@@ -11,7 +11,6 @@ import net.minecraft.resources.Identifier;
 import java.net.URI;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
 
 /**
@@ -122,7 +121,7 @@ public record ConnectorConfig(Service service, List<MapSettings> maps, AssetPack
             : DataResult.error(() -> "A map's ID can only have a to z, 0 to 9, - and _ in it, unlike '" + id + "'"));
 
         private static final Codec<MapKind> KIND_CODEC = Codec.STRING.comapFlatMap(
-            MapSettings::parseKind, kind -> kind.name().toLowerCase(Locale.ROOT)
+            MapSettings::parseKind, MapKind::key
         );
 
         static final Codec<MapSettings> CODEC = RecordCodecBuilder.create(instance -> instance.group(

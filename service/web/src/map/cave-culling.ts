@@ -6,17 +6,18 @@ const DOWN = 0;
 const UP = 1;
 const SECTIONS_PER_LAYER = TILE_CHUNKS * TILE_CHUNKS;
 
-// CulledTile is what cave culling needs of a tile: how many sections high it is, and the passages
-// through each, as `findPassages` gives them
+// CulledTile is what cave culling needs of a tile, besides its passages: where it is, and how many
+// sections high it is
 export interface CulledTile {
   pos: TilePos;
   layers: number;
-  passages: Uint8Array;
 }
 
 // Searched is a tile that's in the search
 interface Searched {
   tile: CulledTile;
+  // passages are the passages through each of its sections, as `findPassages` gives them
+  passages: Uint8Array;
   // entered has a bit for each side of each section that the search has come in through
   entered: Uint8Array;
   // changes counts the changes to `entered`
@@ -56,10 +57,11 @@ export class CaveCulling {
     this.search();
   }
 
-  // add has the search reach into a tile, from what's around it
-  add(tile: CulledTile) {
+  // add has the search reach into a tile, from what's around it, through `passages`, as
+  // `findPassages` gives them
+  add(tile: CulledTile, passages: Uint8Array) {
     const searched: Searched = {
-      tile, entered: new Uint8Array(tile.layers * SECTIONS_PER_LAYER), changes: 0, next: [],
+      tile, passages, entered: new Uint8Array(tile.layers * SECTIONS_PER_LAYER), changes: 0, next: [],
     };
     this.tiles.set(keyOf(tile.pos), searched);
     SIDE_STEPS.forEach(([x, , z], side) => {
@@ -145,7 +147,7 @@ export class CaveCulling {
   private search() {
     while (this.steps.length > 0) {
       const searched = this.stepTiles.pop()!, step = this.steps.pop()!;
-      const section = step >> 3, joined = searched.tile.passages[section * 6 + (step & 7)]!;
+      const section = step >> 3, joined = searched.passages[section * 6 + (step & 7)]!;
       for (const side of this.away) {
         if (!(joined >> side & 1)) continue;
         const [stepX, stepY, stepZ] = SIDE_STEPS[side]!;

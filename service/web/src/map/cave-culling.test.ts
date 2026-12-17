@@ -20,9 +20,9 @@ function cameraWith(yaw: number, pitch: number): Camera {
 const topDown = () => cameraWith(0, Math.PI / 2);
 const isometric = () => cameraWith(Math.PI / 4, Math.PI / 6);
 
-// tileOf makes a tile where each layer's sections join the sides that `layers` gives for each side
-// they're come into through, in the order of SIDES
-function tileOf(x: number, z: number, ...layers: number[][]): CulledTile {
+// tileOf makes a tile, with passages where each layer's sections join the sides that `layers`
+// gives for each side they're come into through, in the order of SIDES
+function tileOf(x: number, z: number, ...layers: number[][]): CulledTile & { passages: Uint8Array } {
   const passages = new Uint8Array(layers.length * TILE_CHUNKS * TILE_CHUNKS * 6);
   layers.forEach((joined, layer) => {
     for (let section = 0; section < TILE_CHUNKS * TILE_CHUNKS; section++) {
@@ -56,7 +56,7 @@ const everyChunk = Array.from({ length: TILE_CHUNKS * TILE_CHUNKS }, (_, i): [nu
 test('the camera sees every section of tiles that are open all the way down', () => {
   const caves = new CaveCulling();
   const tile = tileOf(0, 0, open, open);
-  caves.add(tile);
+  caves.add(tile, tile.passages);
   caves.lookFrom(topDown());
   expect(seenIn(caves, tile, 0)).toEqual(everyChunk);
   expect(seenIn(caves, tile, 1)).toEqual(everyChunk);
@@ -65,7 +65,7 @@ test('the camera sees every section of tiles that are open all the way down', ()
 test('sections under a floor are only seen from the sides of the tile that face the camera', () => {
   const caves = new CaveCulling();
   const tile = tileOf(0, 0, rock, floor);
-  caves.add(tile);
+  caves.add(tile, tile.passages);
   caves.lookFrom(topDown());
   expect(seenIn(caves, tile, 0)).toEqual([]);
   expect(seenIn(caves, tile, 1)).toEqual(everyChunk);
@@ -79,8 +79,8 @@ test('the camera only looks into a side above the tile next to it', () => {
   const caves = new CaveCulling();
   caves.lookFrom(isometric());
   const lower = tileOf(0, 0, rock, rock), higher = tileOf(1, 0, rock, rock, rock);
-  caves.add(higher);
-  caves.add(lower);
+  caves.add(higher, higher.passages);
+  caves.add(lower, lower.passages);
   // Its east side is all behind the tile to the east, so only its south side is looked into
   expect(seenIn(caves, lower, 0)).toEqual(everyChunk.filter(([, z]) => z === TILE_CHUNKS - 1));
 });
@@ -89,8 +89,8 @@ test('a tile that comes after those beside it is searched into from them', () =>
   const caves = new CaveCulling();
   caves.lookFrom(isometric());
   const east = tileOf(1, 0, open, open), west = tileOf(0, 0, tunnel, floor);
-  caves.add(east);
-  caves.add(west);
+  caves.add(east, east.passages);
+  caves.add(west, west.passages);
   // The tunnel's only reached from the open tile to the east, which is just as high
   expect(seenIn(caves, west, 0)).toEqual(everyChunk);
 });

@@ -120,8 +120,8 @@ public final class Importer {
         return new Import(maps.get(map), map, service, pace, progress);
     }
 
-    // The maps as visitors see them, with how far apart things are in each, compared to the others,
-    // and how they're lit
+    // The maps as visitors see them, with which blocks are on each, how far apart things are in each,
+    // compared to the others, and how they're lit
     private String mapList() {
         final var list = new JsonArray();
         maps.forEach((settings, level) -> {
@@ -129,6 +129,7 @@ public final class Importer {
             map.addProperty("id", settings.id());
             map.addProperty("name", settings.name());
             map.addProperty("dimension", settings.dimension().toString());
+            map.addProperty("kind", settings.kind().key());
             map.addProperty("scale", level.dimensionType().coordinateScale());
             map.add("lighting", Lighting.of(level).toJson());
             list.add(map);

@@ -311,9 +311,12 @@ export class WorldMap {
 
   private tilesOf(map: MapDetails): Tiles {
     const options = { smoothLighting: this.state.settings.smoothLighting, showMissing: SHOW_MISSING };
-    const request = (pos: TilePos) => this.ask({ kind: 'tile', map: map.id, pos, options });
+    // The connector leaves most of what cave culling would hide out of surface maps, so only cave
+    // maps are culled
+    const culled = map.kind === 'cave';
+    const request = (pos: TilePos) => this.ask({ kind: 'tile', map: map.id, pos, options, passages: culled });
     const drop = (pos: TilePos) => this.ask({ kind: 'drop', map: map.id, pos });
-    return new Tiles(this.renderer, request, drop, this.workers.tilesAtOnce);
+    return new Tiles(this.renderer, request, drop, this.workers.tilesAtOnce, culled);
   }
 
   // Builds the shown map's tiles again, with the settings as they are now
@@ -546,7 +549,7 @@ export class WorldMap {
 
   // While the camera's tipping, the reliefs it switches to are loaded too
   private drawTiles({ tiles, reliefs }: Shown) {
-    tiles.caves.lookFrom(this.camera);
+    tiles.caves?.lookFrom(this.camera);
     this.renderer.draw(this.camera, tiles.inView(this.camera), tiles.caves);
     if (this.camera.isTipping()) reliefs.loadForSwitch(this.camera);
     if (this.state.stage !== 'ready') return;

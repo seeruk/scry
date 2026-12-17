@@ -8,7 +8,7 @@ import (
 	"github.com/seeruk/scry/service/internal/storage"
 )
 
-const nether = `{"maps":[{"id":"nether","name":"Nether","dimension":"minecraft:the_nether","scale":8}]}`
+const nether = `{"maps":[{"id":"nether","name":"Nether","dimension":"minecraft:the_nether","kind":"cave","scale":8}]}`
 
 func newStore(t *testing.T) (*Store, *storage.Folder) {
 	t.Helper()
@@ -29,7 +29,7 @@ func TestStore_Replace(t *testing.T) {
 	store, folder := newStore(t)
 	must.NoError(t, store.Replace([]byte(nether)))
 
-	want := []Map{{ID: "nether", Name: "Nether", Dimension: "minecraft:the_nether", Scale: 8}}
+	want := []Map{{ID: "nether", Name: "Nether", Dimension: "minecraft:the_nether", Kind: Cave, Scale: 8}}
 	maps, err := store.List()
 	must.NoError(t, err)
 	must.Eq(t, want, maps)
@@ -42,7 +42,8 @@ func TestStore_Replace(t *testing.T) {
 
 func TestStore_Replace_lighting(t *testing.T) {
 	store, _ := newStore(t)
-	list := `{"maps":[{"id":"overworld","name":"Overworld","scale":1,"lighting":{"block_light_colour":"#ffd88c",` +
+	list := `{"maps":[{"id":"overworld","name":"Overworld","kind":"surface","scale":1,` +
+		`"lighting":{"block_light_colour":"#ffd88c",` +
 		`"day":{"clock":"minecraft:overworld","ticks":24000,"strengths":[1,0.24],"colours":["#ffffff","#7a7aff"]}}}]}`
 	must.NoError(t, store.Replace([]byte(list)))
 
@@ -70,11 +71,13 @@ func TestStore_Replace_damaged(t *testing.T) {
 	for _, data := range []string{
 		`not json`,
 		`{}`,
-		`{"maps":[{"id":"../up","name":"Up","scale":1}]}`,
-		`{"maps":[{"id":"nameless","scale":1}]}`,
-		`{"maps":[{"id":"flat","name":"Flat","scale":0}]}`,
-		`{"maps":[{"id":"grey","name":"Grey","scale":1,"lighting":{"block_light_colour":"grey"}}]}`,
-		`{"maps":[{"id":"short","name":"Short","scale":1,"lighting":{"block_light_colour":"#ffd88c",` +
+		`{"maps":[{"id":"../up","name":"Up","kind":"surface","scale":1}]}`,
+		`{"maps":[{"id":"nameless","kind":"surface","scale":1}]}`,
+		`{"maps":[{"id":"flat","name":"Flat","kind":"surface","scale":0}]}`,
+		`{"maps":[{"id":"kindless","name":"Kindless","scale":1}]}`,
+		`{"maps":[{"id":"sky","name":"Sky","kind":"sky","scale":1}]}`,
+		`{"maps":[{"id":"grey","name":"Grey","kind":"surface","scale":1,"lighting":{"block_light_colour":"grey"}}]}`,
+		`{"maps":[{"id":"short","name":"Short","kind":"surface","scale":1,"lighting":{"block_light_colour":"#ffd88c",` +
 			`"day":{"clock":"minecraft:overworld","ticks":24000,"strengths":[1,0.24],"colours":["#ffffff"]}}}]}`,
 	} {
 		must.ErrorIs(t, store.Replace([]byte(data)), ErrDamaged, must.Sprint(data))

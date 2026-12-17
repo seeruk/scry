@@ -134,7 +134,7 @@ func TestHandler_maps(t *testing.T) {
 	t.Run("should only serve maps in the list", func(t *testing.T) {
 		handler, store, folder := newHandler(t)
 		storeTile(t, store, 100)
-		list := `{"maps":[{"id":"nether","name":"Nether","dimension":"minecraft:the_nether","scale":8}]}`
+		list := `{"maps":[{"id":"nether","name":"Nether","dimension":"minecraft:the_nether","kind":"cave","scale":8}]}`
 		must.NoError(t, os.WriteFile(filepath.Join(folder, "maps.json"), []byte(list), 0o600))
 
 		must.Eq(t, http.StatusNotFound, get(handler, tilePath, "").Code)

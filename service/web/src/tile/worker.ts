@@ -16,7 +16,8 @@ export type Request =
   | { kind: 'drop'; map: string; pos: TilePos }
   | { kind: 'relief'; map: string; pos: ReliefPos };
 
-export type TileRequest = { kind: 'tile'; map: string; pos: TilePos; options: MeshOptions };
+// TileRequest asks for a tile, with the passages through its sections if `passages` is true
+export type TileRequest = { kind: 'tile'; map: string; pos: TilePos; options: MeshOptions; passages: boolean };
 
 // Reply is the worker's answer. The looks are undefined if the service doesn't have them yet, and
 // so is a tile or a relief if none of it has been explored. A tile that's dropped is either
@@ -31,10 +32,10 @@ export type Reply =
   | { kind: 'failed'; request: Request; reason: string };
 
 // BuiltTile is a tile that's ready to go on the graphics chip: its faces, and the passages through
-// its sections, as `findPassages` gives them
+// its sections, as `findPassages` gives them, if they were asked for
 export interface BuiltTile {
   mesh: Mesh;
-  passages: Uint8Array;
+  passages: Uint8Array | undefined;
 }
 
 // WaitingTile is a tile that's waiting to be built. Its `fetched` is undefined until its bytes, and
@@ -146,12 +147,11 @@ function buildTile(request: TileRequest, { bytes, looks }: FetchedTile) {
   try {
     const message = readMessage(bytes);
     const mesh = buildMesh(message, pos, looks, options);
-    const passages = findPassages(message, pos, mesh.layers);
+    const passages = request.passages ? findPassages(message, pos, mesh.layers) : undefined;
     const { solid, cutout, translucent } = mesh;
-    send(
-      { kind: 'tile', map, pos, tile: { mesh, passages } },
-      [solid.words.buffer, cutout.words.buffer, translucent.words.buffer, mesh.tints.buffer, passages.buffer],
-    );
+    const moved = [solid.words.buffer, cutout.words.buffer, translucent.words.buffer, mesh.tints.buffer];
+    if (passages) moved.push(passages.buffer);
+    send({ kind: 'tile', map, pos, tile: { mesh, passages } }, moved);
   } catch (e) {
     send({ kind: 'failed', request, reason: e instanceof Error ? e.message : String(e) });
   }

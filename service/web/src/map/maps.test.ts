@@ -1,7 +1,9 @@
 import { expect, test } from 'vitest';
 import { type MapDetails, samePlace } from './maps';
 
-const map = (dimension: string, scale = 1): MapDetails => ({ id: dimension, name: dimension, dimension, scale });
+const map = (dimension: string, scale = 1): MapDetails => ({
+  id: dimension, name: dimension, dimension, kind: 'surface', scale,
+});
 const overworld = map('minecraft:overworld'), nether = map('minecraft:the_nether', 8), end = map('minecraft:the_end');
 
 test('the same place is scaled between dimensions, as the game links them', () => {
