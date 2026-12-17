@@ -1,7 +1,7 @@
 // Colour is red, green, and blue, from 0 to 1
 export type Colour = readonly [number, number, number];
 
-// Lighting is how a map's lit, as the service lists it. Lists from older connectors don't have it.
+// Lighting is how a map's lit, as the service lists it
 export interface Lighting {
   // block_light_colour is the colour of light from blocks, e.g. torches, as `#rrggbb`
   block_light_colour: string;
@@ -41,16 +41,13 @@ const LEAST_DAYLIGHT = 0.6;
 // How much of daylight's colour is kept, as the game's night is too blue to see the map's colours
 const DAYLIGHT_TINT = 0.5;
 
-// The colour of light from blocks in lists from connectors that didn't send it, which is the game's
-const BLOCK_LIGHT_COLOUR = '#ffd88c';
-
 const WHITE: Colour = [1, 1, 1];
 
 // lightAt gives how a map's lit at a tick of its day. A map with no day is always in full daylight,
 // and has no sky.
-export function lightAt(lighting: Lighting | undefined, ticks: number): Light {
-  const blockLight = colourOf(lighting?.block_light_colour ?? BLOCK_LIGHT_COLOUR);
-  const day = lighting?.day;
+export function lightAt(lighting: Lighting, ticks: number): Light {
+  const blockLight = colourOf(lighting.block_light_colour);
+  const { day } = lighting;
   if (!day) return { daylight: WHITE, blockLight, sky: 0 };
 
   // Between two samples, it's part of the way from one to the next

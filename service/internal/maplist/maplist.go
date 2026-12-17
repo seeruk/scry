@@ -34,8 +34,8 @@ type Map struct {
 	// Scale is how far apart things are in its dimension, compared to others. Its X and Z, times
 	// its scale, are where the same place is in a dimension with a scale of 1.
 	Scale float64 `json:"scale"`
-	// Lighting is how the map is lit, which is nil from connectors that don't send it.
-	Lighting *Lighting `json:"lighting,omitempty"`
+	// Lighting is how the map is lit.
+	Lighting Lighting `json:"lighting"`
 }
 
 // Kind is which of a dimension's blocks are on a map.
@@ -72,9 +72,6 @@ type Day struct {
 // colour matches a colour as the connector sends it
 var colour = regexp.MustCompile(`^#[0-9a-f]{6}$`)
 
-// older is the list for connectors from before the list was sent, which only sent the Overworld.
-var older = []Map{{ID: "overworld", Name: "Overworld", Dimension: "minecraft:overworld", Kind: Surface, Scale: 1}}
-
 // Store keeps the list of maps as a file.
 type Store struct {
 	folder *storage.Folder
@@ -90,7 +87,8 @@ func NewStore(folder *storage.Folder) *Store {
 	return &Store{folder: folder}
 }
 
-// List returns the maps that visitors can see, in the order the connector sent them.
+// List returns the maps that visitors can see, in the order the connector sent them, which is none
+// until it's sent them.
 func (s *Store) List() ([]Map, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -100,7 +98,7 @@ func (s *Store) List() ([]Map, error) {
 	}
 	data, err := s.folder.Read(listFile)
 	if errors.Is(err, fs.ErrNotExist) {
-		return older, nil
+		return []Map{}, nil
 	}
 	if err != nil {
 		return nil, err
@@ -157,8 +155,8 @@ func parse(data []byte) ([]Map, error) {
 		if m.Kind != Surface && m.Kind != Cave {
 			return nil, fmt.Errorf("%w: %q is of an unknown kind, %q", ErrDamaged, m.ID, m.Kind)
 		}
-		if m.Lighting != nil && !isLighting(*m.Lighting) {
-			return nil, fmt.Errorf("%w: %q has lighting that can't be used", ErrDamaged, m.ID)
+		if !isLighting(m.Lighting) {
+			return nil, fmt.Errorf("%w: %q has no lighting, or lighting that can't be used", ErrDamaged, m.ID)
 		}
 	}
 	return list.Maps, nil

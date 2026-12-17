@@ -33,8 +33,8 @@ func TestContainer_Handler(t *testing.T) {
 		config.Storage.Path = t.TempDir()
 
 		reply := httptest.NewRecorder()
-		request := httptest.NewRequest(http.MethodGet, "/maps/overworld/tiles/0/0", nil)
+		request := httptest.NewRequest(http.MethodGet, "/maps", nil)
 		NewContainer(config).Handler().ServeHTTP(reply, request)
-		must.Eq(t, http.StatusNoContent, reply.Code)
+		must.Eq(t, http.StatusOK, reply.Code)
 	})
 }

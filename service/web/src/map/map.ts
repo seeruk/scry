@@ -5,7 +5,7 @@ import { type Place, readPlace, type Time, type View, writePlace } from './addre
 import { type Angle, Camera, MAX_ZOOM, MIN_ZOOM, nextCorner } from './camera';
 import { type ClockTime, Clocks } from './clocks';
 import { listenForGestures } from './gestures';
-import { type Light, lightAt, mixLight, pinnedTicks } from './lighting';
+import { type Light, type Lighting, lightAt, mixLight, pinnedTicks } from './lighting';
 import { backgroundOf, type MapDetails, samePlace } from './maps';
 import { isLowOnMemory } from './memory';
 import {
@@ -461,7 +461,7 @@ export class WorldMap {
   // The time on the clock that the shown map's day follows, which is undefined if it has no day, or
   // the time isn't known yet
   private clockTicks(now: number): number | undefined {
-    const day = this.shown?.map.lighting?.day;
+    const day = this.shown?.map.lighting.day;
     return day && this.clocks.ticks(day.clock, now);
   }
 
@@ -504,8 +504,10 @@ export class WorldMap {
     this.frames.recordFrame(now);
     this.continueSwing(now);
     this.continueFade(now);
-    this.drawnLight = this.lightToDraw(now);
-    this.renderer.setLight(this.drawnLight);
+    if (this.shown) {
+      this.drawnLight = this.lightToDraw(this.shown.map.lighting, now);
+      this.renderer.setLight(this.drawnLight);
+    }
     this.redrawAsDayGoesBy();
     this.renderer.timer.measure(now, () => this.drawShown());
     // A frame after something was added to the graphics chip can be late from adding it, which
@@ -585,9 +587,9 @@ export class WorldMap {
     if (this.fade && (reducedMotion() || now - this.fade.start >= this.fade.time)) this.fade = undefined;
   }
 
-  // How the map's lit at a moment, which is part of the way there if it's fading
-  private lightToDraw(now: number): Light {
-    const light = lightAt(this.shown?.map.lighting, this.ticksToDraw(now));
+  // How a map with `lighting` is lit at a moment, which is part of the way there if it's fading
+  private lightToDraw(lighting: Lighting, now: number): Light {
+    const light = lightAt(lighting, this.ticksToDraw(now));
     if (!this.fade) return light;
     const done = Math.min(1, Math.max(0, (now - this.fade.start) / this.fade.time));
     return mixLight(this.fade.from, light, done * done * (3 - 2 * done));
@@ -596,7 +598,7 @@ export class WorldMap {
   // The tick of its day that the shown map's drawn at. Until the time on the server's known, it's
   // drawn at the pinned day.
   private ticksToDraw(now: number): number {
-    const day = this.shown?.map.lighting?.day;
+    const day = this.shown?.map.lighting.day;
     if (!day) return 0;
     if (this.state.time !== 'live') return pinnedTicks(day, this.state.time);
     return this.clocks.ticks(day.clock, now) ?? pinnedTicks(day, 'day');
@@ -609,7 +611,7 @@ export class WorldMap {
       this.redraw();
       return;
     }
-    if (this.state.time !== 'live' || !this.shown?.map.lighting?.day) return;
+    if (this.state.time !== 'live' || !this.shown?.map.lighting.day) return;
     this.dayTimer ??= setTimeout(() => {
       this.dayTimer = undefined;
       this.redraw();

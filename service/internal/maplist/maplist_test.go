@@ -8,7 +8,11 @@ import (
 	"github.com/seeruk/scry/service/internal/storage"
 )
 
-const nether = `{"maps":[{"id":"nether","name":"Nether","dimension":"minecraft:the_nether","kind":"cave","scale":8}]}`
+// lit is a map's lighting, for lists that don't test it
+const lit = `"lighting":{"block_light_colour":"#ffd88c"}`
+
+const nether = `{"maps":[{"id":"nether","name":"Nether","dimension":"minecraft:the_nether","kind":"cave","scale":8,` +
+	lit + `}]}`
 
 func newStore(t *testing.T) (*Store, *storage.Folder) {
 	t.Helper()
@@ -17,19 +21,22 @@ func newStore(t *testing.T) (*Store, *storage.Folder) {
 	return NewStore(folder), folder
 }
 
-func TestStore_List_olderConnectors(t *testing.T) {
+func TestStore_List_beforeAnySent(t *testing.T) {
 	store, _ := newStore(t)
 
 	maps, err := store.List()
 	must.NoError(t, err)
-	must.Eq(t, older, maps)
+	must.Eq(t, []Map{}, maps)
 }
 
 func TestStore_Replace(t *testing.T) {
 	store, folder := newStore(t)
 	must.NoError(t, store.Replace([]byte(nether)))
 
-	want := []Map{{ID: "nether", Name: "Nether", Dimension: "minecraft:the_nether", Kind: Cave, Scale: 8}}
+	want := []Map{{
+		ID: "nether", Name: "Nether", Dimension: "minecraft:the_nether", Kind: Cave, Scale: 8,
+		Lighting: Lighting{BlockLightColour: "#ffd88c"},
+	}}
 	maps, err := store.List()
 	must.NoError(t, err)
 	must.Eq(t, want, maps)
@@ -49,7 +56,7 @@ func TestStore_Replace_lighting(t *testing.T) {
 
 	maps, err := store.List()
 	must.NoError(t, err)
-	must.Eq(t, &Lighting{BlockLightColour: "#ffd88c", Day: &Day{
+	must.Eq(t, Lighting{BlockLightColour: "#ffd88c", Day: &Day{
 		Clock: "minecraft:overworld", Ticks: 24000, Strengths: []float64{1, 0.24}, Colours: []string{"#ffffff", "#7a7aff"},
 	}}, maps[0].Lighting)
 }
@@ -71,11 +78,12 @@ func TestStore_Replace_damaged(t *testing.T) {
 	for _, data := range []string{
 		`not json`,
 		`{}`,
-		`{"maps":[{"id":"../up","name":"Up","kind":"surface","scale":1}]}`,
-		`{"maps":[{"id":"nameless","kind":"surface","scale":1}]}`,
-		`{"maps":[{"id":"flat","name":"Flat","kind":"surface","scale":0}]}`,
-		`{"maps":[{"id":"kindless","name":"Kindless","scale":1}]}`,
-		`{"maps":[{"id":"sky","name":"Sky","kind":"sky","scale":1}]}`,
+		`{"maps":[{"id":"../up","name":"Up","kind":"surface","scale":1,` + lit + `}]}`,
+		`{"maps":[{"id":"nameless","kind":"surface","scale":1,` + lit + `}]}`,
+		`{"maps":[{"id":"flat","name":"Flat","kind":"surface","scale":0,` + lit + `}]}`,
+		`{"maps":[{"id":"kindless","name":"Kindless","scale":1,` + lit + `}]}`,
+		`{"maps":[{"id":"sky","name":"Sky","kind":"sky","scale":1,` + lit + `}]}`,
+		`{"maps":[{"id":"unlit","name":"Unlit","kind":"surface","scale":1}]}`,
 		`{"maps":[{"id":"grey","name":"Grey","kind":"surface","scale":1,"lighting":{"block_light_colour":"grey"}}]}`,
 		`{"maps":[{"id":"short","name":"Short","kind":"surface","scale":1,"lighting":{"block_light_colour":"#ffd88c",` +
 			`"day":{"clock":"minecraft:overworld","ticks":24000,"strengths":[1,0.24],"colours":["#ffffff"]}}}]}`,
@@ -85,5 +93,5 @@ func TestStore_Replace_damaged(t *testing.T) {
 
 	maps, err := store.List()
 	must.NoError(t, err)
-	must.Eq(t, older, maps)
+	must.Eq(t, []Map{}, maps)
 }

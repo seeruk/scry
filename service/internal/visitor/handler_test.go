@@ -21,6 +21,10 @@ import (
 
 const tilePath = "/maps/overworld/tiles/-1/2"
 
+// overworld is the list of maps that the handlers start with, as the connector would send it
+const overworld = `{"maps":[{"id":"overworld","name":"Overworld","dimension":"minecraft:overworld","kind":"surface",` +
+	`"scale":1,"lighting":{"block_light_colour":"#ffd88c"}}]}`
+
 func TestHandler_tiles(t *testing.T) {
 	t.Run("should serve a tile as it's stored", func(t *testing.T) {
 		handler, store, _ := newHandler(t)
@@ -121,7 +125,7 @@ func TestHandler_reliefs(t *testing.T) {
 }
 
 func TestHandler_maps(t *testing.T) {
-	t.Run("should list only the Overworld before a connector sends a list", func(t *testing.T) {
+	t.Run("should list the maps that the connector sent", func(t *testing.T) {
 		handler, _, _ := newHandler(t)
 
 		reply := get(handler, "/maps", "")
@@ -134,7 +138,8 @@ func TestHandler_maps(t *testing.T) {
 	t.Run("should only serve maps in the list", func(t *testing.T) {
 		handler, store, folder := newHandler(t)
 		storeTile(t, store, 100)
-		list := `{"maps":[{"id":"nether","name":"Nether","dimension":"minecraft:the_nether","kind":"cave","scale":8}]}`
+		list := `{"maps":[{"id":"nether","name":"Nether","dimension":"minecraft:the_nether","kind":"cave","scale":8,` +
+			`"lighting":{"block_light_colour":"#ffd88c"}}]}`
 		must.NoError(t, os.WriteFile(filepath.Join(folder, "maps.json"), []byte(list), 0o600))
 
 		must.Eq(t, http.StatusNotFound, get(handler, tilePath, "").Code)
@@ -233,6 +238,7 @@ func newHandler(t *testing.T) (http.Handler, *tile.Store, string) {
 	folder := t.TempDir()
 	opened, err := storage.OpenFolder(folder)
 	must.NoError(t, err)
+	must.NoError(t, opened.Replace("maps.json", []byte(overworld)))
 	tiles := tile.NewStore(opened)
 	handler := NewHandler(
 		clock.NewStore(), maplist.NewStore(opened), tiles, relief.NewStore(opened), looks.NewStore(opened), fstest.MapFS{},
@@ -245,6 +251,7 @@ func newReliefHandler(t *testing.T) (http.Handler, *storage.Folder) {
 
 	opened, err := storage.OpenFolder(t.TempDir())
 	must.NoError(t, err)
+	must.NoError(t, opened.Replace("maps.json", []byte(overworld)))
 	handler := NewHandler(
 		clock.NewStore(), maplist.NewStore(opened), tile.NewStore(opened), relief.NewStore(opened),
 		looks.NewStore(opened), fstest.MapFS{},

@@ -100,24 +100,14 @@ func TestUnmarshal(t *testing.T) {
 		must.Eq(t, Message{MinY: -64, Chunks: []Chunk{plainsChunk}}, message)
 	})
 
-	t.Run("should read version 1, which has no fluids' corners", func(t *testing.T) {
-		older := slices.Clone(plainsBytes[:len(plainsBytes)-6])
-		older[0] = 1
-		chunk := plainsChunk
-		chunk.Blocks = slices.Clone(chunk.Blocks)
-		chunk.Blocks[2].FluidCorners = nil
+	t.Run("should return ErrVersion for an older or newer version", func(t *testing.T) {
+		for _, other := range []byte{version - 1, version + 1} {
+			data := slices.Clone(plainsBytes)
+			data[0] = other
 
-		message, err := Unmarshal(zip(t, older))
-		must.NoError(t, err)
-		must.Eq(t, Message{MinY: -64, Chunks: []Chunk{chunk}}, message)
-	})
-
-	t.Run("should return ErrVersion for a newer version", func(t *testing.T) {
-		newer := slices.Clone(plainsBytes)
-		newer[0] = version + 1
-
-		_, err := Unmarshal(zip(t, newer))
-		must.ErrorIs(t, err, ErrVersion)
+			_, err := Unmarshal(zip(t, data))
+			must.ErrorIs(t, err, ErrVersion, must.Sprint(other))
+		}
 	})
 
 	t.Run("should return an error wherever a message is cut off", func(t *testing.T) {

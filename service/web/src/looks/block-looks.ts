@@ -37,12 +37,10 @@ export interface BlockVariant {
   weight: number;
 }
 
-// FluidLook is the indexes of a fluid's faces, in the order of SIDES, and how high it is
+// FluidLook is the indexes of a fluid's faces, in the order of SIDES
 export interface FluidLook {
   isWater: boolean;
   faces: number[];
-  // surface is how high its top is, as a fraction of a block, unless there's more of it above
-  surface: number;
 }
 
 // BlockLooks finds how blocks look by their state's name, e.g. `minecraft:oak_log[axis=y]`
@@ -67,7 +65,7 @@ export class BlockLooks {
     for (const [block, fluid] of Object.entries(blocks.fluids)) {
       this.firstFluidFaces.set(block, addFluid(fluid, block === 'minecraft:lava' ? 15 : 0, faces));
     }
-    this.water = this.fluid('minecraft:water', '')!;
+    this.water = this.fluid('minecraft:water')!;
     this.missing = { faces: cubeFaces(blocks.textures.length).map(face => faces.add(face)), weight: 1 };
     this.darkness = darknessLook(blocks.textures.length, faces);
   }
@@ -85,7 +83,7 @@ export class BlockLooks {
   private read(state: string): BlockLook {
     if (state === DARKNESS) return this.darkness;
     const [block, properties] = splitState(state);
-    const fluid = this.fluid(block, properties);
+    const fluid = this.fluid(block);
     const hasWater = block === 'minecraft:water' || WATER_IN_BLOCKS.has(block)
       || /\bwaterlogged=true\b/.test(properties);
     const index = this.blocks.blocks[block]?.[properties];
@@ -110,13 +108,12 @@ export class BlockLooks {
     };
   }
 
-  private fluid(block: string, properties: string): FluidLook | undefined {
+  private fluid(block: string): FluidLook | undefined {
     const first = this.firstFluidFaces.get(block);
     if (first === undefined) return undefined;
     return {
       isWater: block === 'minecraft:water',
       faces: SIDES.map((_, side) => first + side),
-      surface: surfaceHeight(properties),
     };
   }
 }
@@ -159,14 +156,6 @@ const WATER_IN_BLOCKS = new Set([
 function splitState(state: string): [block: string, properties: string] {
   const bracket = state.indexOf('[');
   return bracket === -1 ? [state, ''] : [state.slice(0, bracket), state.slice(bracket + 1, -1)];
-}
-
-// A fluid's level is how far it's flowed, from 1 to 7, or 0 for where it comes from. It's falling
-// if its level is 8 or more. As in the game, its top is 8 ninths of a block high at level 0, and a
-// ninth lower for each level after that.
-function surfaceHeight(properties: string): number {
-  const level = Number(/level=(\d+)/.exec(properties)?.[1] ?? 0);
-  return (level < 8 ? 8 - level : 8) / 9;
 }
 
 // Adds a fluid's faces, and gives the first one's index

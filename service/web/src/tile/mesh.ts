@@ -352,11 +352,8 @@ class MeshBuilder {
     }
   }
 
-  // Chunks from older connectors don't have fluids' corners, so their tops are level, and only as
-  // high as their own level if they can be seen
   private addFluid(block: PlacedBlock, fluid: FluidLook, sides: number, corners: number) {
     const colour = fluid.isWater ? block.biome.water : WHITE;
-    if (corners === 0) corners = levelCorners(sides & UP ? fluid.surface : 1);
     for (let side = 0; side < fluid.faces.length; side++) {
       if (sides >> side & 1) this.addFace(block, fluid.faces[side]!, side, colour, corners);
     }
@@ -537,11 +534,6 @@ function chunkKey(x: number, z: number): number {
 // roundAwayFromZero rounds as reliefs' heights are, with halves away from 0
 function roundAwayFromZero(value: number): number {
   return Math.sign(value) * Math.round(Math.abs(value));
-}
-
-// levelCorners gives every corner of a fluid's top the same height, as a fraction of a block
-function levelCorners(height: number): number {
-  return Math.round(height * 255) * 0x01010101 >>> 0;
 }
 
 function colourOf(tint: Tint | undefined, biome: BiomeColours): number {

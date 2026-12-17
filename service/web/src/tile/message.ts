@@ -1,6 +1,6 @@
 // Reads tiles in the format that docs/chunk-format.md describes
 
-// The newest version. Tiles that haven't changed since an older one are still in that.
+// The format's version, which is the only one read
 const VERSION = 2;
 
 // DOWN and UP are the bits for a block's bottom and top in its visible sides. They're in the order
@@ -43,8 +43,7 @@ export interface Chunk {
   light: ChunkLight;
   // fluidCorners has how high the corners of each block's fluid's top are, in 255ths of a block. It
   // has a byte for each, with the north-west in the lowest, then the north-east, south-west, and
-  // south-east. It's 0 for blocks without a fluid that can be seen, and for every block in a chunk
-  // from version 1, which didn't have them.
+  // south-east. It's 0 for blocks without a fluid that can be seen.
   fluidCorners: Uint32Array;
 }
 
@@ -83,17 +82,17 @@ export class ChunkLight {
 export function readMessage(data: Uint8Array): Message {
   const reader = new Reader(data);
   const version = reader.number();
-  if (version < 1 || version > VERSION) throw new Error(`the map is in version ${version} of its format`);
+  if (version !== VERSION) throw new Error(`the map is in version ${version} of its format`);
 
   const message: Message = {
     minY: reader.signed(), states: reader.names(), biomes: reader.names(), chunks: [],
   };
-  for (let left = reader.number(); left > 0; left--) message.chunks.push(readChunk(reader, version));
+  for (let left = reader.number(); left > 0; left--) message.chunks.push(readChunk(reader));
   if (!reader.finished) throw new Error('the map has more in it than it should');
   return message;
 }
 
-function readChunk(reader: Reader, version: number): Chunk {
+function readChunk(reader: Reader): Chunk {
   const x = reader.signed();
   const z = reader.signed();
   const biomes = reader.numbers(CHUNK_WIDTH ** 2);
@@ -112,7 +111,7 @@ function readChunk(reader: Reader, version: number): Chunk {
     }
   }
   const light = readLight(reader, positions, sides);
-  const fluidCorners = version >= 2 ? readFluidCorners(reader, count) : new Uint32Array(count);
+  const fluidCorners = readFluidCorners(reader, count);
   return { x, z, biomes, positions, states, sides, waterSides, light, fluidCorners };
 }
 

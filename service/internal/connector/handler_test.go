@@ -163,11 +163,12 @@ func TestHandler_biomes(t *testing.T) {
 }
 
 func TestHandler_maps(t *testing.T) {
+	list := `{"maps":[{"id":"end","name":"End","kind":"cave","scale":1,"lighting":{"block_light_colour":"#ffd88c"}}]}`
 	tests := map[string]struct {
 		body string
 		want int
 	}{
-		"a list":  {body: `{"maps":[{"id":"end","name":"End","kind":"cave","scale":1}]}`, want: http.StatusNoContent},
+		"a list":  {body: list, want: http.StatusNoContent},
 		"damaged": {body: `{"maps":[{"id":"../up","name":"Up","scale":1}]}`, want: http.StatusBadRequest},
 	}
 

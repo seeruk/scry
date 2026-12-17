@@ -101,8 +101,6 @@ seen from the sky, or that has a visible block in it that doesn't fill it, e.g. 
 Darkness's visible sides are the ones that face those spaces, unless their blocks cover them. It's
 drawn black, so what's behind it can't be seen through, whatever's really there.
 
-Connectors before darkness was added never send it, so their caves can be seen through.
-
 ### Water in blocks
 
 A block can have water in it as well as its own look, e.g. a waterlogged fence, or seagrass. If its
@@ -140,9 +138,6 @@ number for how far its index is from the last one's (or from 0 for the first), t
 are the heights of the corners at the north-west, north-east, south-west, and south-east, in 255ths
 of a block.
 
-Version 1 didn't have them, so a tile's chunks that were sent in version 1 have none. Their fluids
-can be drawn with a level top instead, as high as their `level` says.
-
 ## The list of maps
 
 Before any chunks, the connector sends the list of maps in its config, each time the server starts:
@@ -172,12 +167,10 @@ changes over a day of the clock with the ID `clock`, which is `ticks` long. It h
 strength, from 0 to 1, and its colour, at 240 even steps from the start of the day (only 3 are
 shown here). They're sampled from the dimension's timelines, so they change as the game's do, along
 with any data packs. Dimensions with no day or night, e.g. the Nether, have no `day`, and are in
-full daylight. Older connectors didn't send `lighting` at all, so their maps are in full daylight
-too, with the game's colour of light from blocks.
+full daylight.
 
-Visitors' browsers get it from `GET /maps`, and can only get the tiles of maps in it. Before a
-connector has sent one, it's as if it had sent only a surface map of the Overworld, as older
-connectors didn't.
+Visitors' browsers get it from `GET /maps`, and can only get the tiles of maps in it, so there are
+none until the connector has sent it.
 
 ## The time
 
@@ -196,7 +189,7 @@ Content-Type: application/json
 The `ticks` is the time since the clock started, and `ticks_per_second` is how fast it's going,
 which is 0 if it's stopped, e.g. by a game rule. The service keeps them in memory, and visitors'
 browsers get them from `GET /clocks`, each moved on by how long it's been since they were sent.
-Older connectors didn't send them, so there are none.
+There are none until the connector has sent them.
 
 ## Tiles
 
@@ -219,5 +212,3 @@ Until the first release, the format changes freely, and everything's imported ag
 the first release, older connectors have to keep working, so any change needs a new version, and the
 service has to keep reading the old ones. Tiles are stored in the version they were last written
 in, so pages have to read the old ones too.
-
-Version 2 added [fluids' corners](#fluids-corners).

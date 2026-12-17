@@ -41,20 +41,6 @@ and making textures ahead of time made no difference.
 
 - **Coordinates of the block under the pointer.**
 
-## Tidying up
-
-- **Remove what's kept only for older connectors,** as nothing has to read what they sent until the
-  first release (ADR 0005). Then import the test worlds again, and check them in both views.
-  - Chunk format version 1, which had no fluids' corners: reading it in the service
-    (`internal/chunk`) and the page (`tile/message.ts`), their tests of it, and the level tops the
-    page draws for fluids without corners (`addFluid` in `tile/mesh.ts`, and its test). Only read
-    the newest version.
-  - The Overworld-only map list in `internal/maplist` (`older`), used before a connector sends one.
-  - Maps without `lighting`: make it required in `internal/maplist`, and drop the page's fallback
-    to full daylight in `map/lighting.ts`.
-  - What `docs/chunk-format.md` says about these, and about the clocks and darkness that older
-    connectors didn't send.
-
 ## Not decided
 
 - A 3D view, e.g. a prototype in `lab/` with reliefs drawn as height maps past the tiles near the

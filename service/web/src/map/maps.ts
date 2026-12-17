@@ -10,7 +10,7 @@ export interface MapDetails {
   // scale is how far apart things are in its dimension, compared to others. Its X and Z, times its
   // scale, are where the same place is in a dimension with a scale of 1.
   scale: number;
-  lighting?: Lighting;
+  lighting: Lighting;
 }
 
 // MapKind is which of a dimension's blocks are on a map: what daylight reaches or can be seen from

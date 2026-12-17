@@ -19,7 +19,7 @@ const (
 	maxChunks = 1024
 )
 
-// ErrVersion is returned for a message in a version of the format that isn't supported.
+// ErrVersion is returned for a message in another version of the format.
 var ErrVersion = errors.New("unsupported version of the chunk format")
 
 var errTooBig = fmt.Errorf("message has over %d chunks, or %d bytes", maxChunks, maxMessageSize)
@@ -64,8 +64,8 @@ func Marshal(message Message) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-// Unmarshal reads a message in any supported version of the format, compressed with gzip. It
-// returns ErrVersion if the version isn't supported, and other errors if the message is damaged.
+// Unmarshal reads a message in the newest version of the format, compressed with gzip. It returns
+// ErrVersion if it's in another version, and other errors if it's damaged.
 func Unmarshal(data []byte) (Message, error) {
 	unzipped, err := unzip(data)
 	if err != nil {
@@ -73,9 +73,8 @@ func Unmarshal(data []byte) (Message, error) {
 	}
 
 	reader := reader{left: unzipped}
-	reader.version = reader.number()
-	if reader.err == nil && (reader.version < 1 || reader.version > version) {
-		return Message{}, fmt.Errorf("%w: %d", ErrVersion, reader.version)
+	if read := reader.number(); reader.err == nil && read != version {
+		return Message{}, fmt.Errorf("%w: %d", ErrVersion, read)
 	}
 
 	message := reader.message()

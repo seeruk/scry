@@ -6,15 +6,14 @@ import (
 	"math"
 )
 
-// reader reads any version of the format, once its version is set. Once something's wrong, it keeps
-// the first error, and everything it reads after that is empty.
+// reader reads the format. Once something's wrong, it keeps the first error, and everything it reads
+// after that is empty.
 //
 // It doesn't make room for things before reading them, as a damaged message could say it has
 // billions.
 type reader struct {
-	version int
-	left    []byte
-	err     error
+	left []byte
+	err  error
 }
 
 // message reads everything after the version.
@@ -75,9 +74,7 @@ func (r *reader) chunk(minY int, states, biomes []string) Chunk {
 		return Chunk{}
 	}
 	chunk.Light = r.bytes(spacesFaced(chunk.Blocks))
-	if r.version >= 2 {
-		r.fluidCorners(chunk.Blocks)
-	}
+	r.fluidCorners(chunk.Blocks)
 	return chunk
 }
 

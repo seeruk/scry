@@ -143,8 +143,8 @@ func (s *Store) replaceInTile(ctx context.Context, file string, replacements chu
 }
 
 // existingChunks returns a tile's chunks, or none if it isn't stored yet. A damaged tile has none
-// either, as an import can put them back, but refusing to replace it would stop the import. One from
-// a newer version of the service isn't damaged, so that's an error.
+// either, as an import can put them back, but refusing to replace it would stop the import. One in
+// another version of the format isn't damaged, so that's an error.
 func (s *Store) existingChunks(ctx context.Context, file string) (chunk.Message, error) {
 	data, err := s.folder.Read(file)
 	if errors.Is(err, fs.ErrNotExist) {

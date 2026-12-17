@@ -36,12 +36,6 @@ test('what the connector writes is read', () => {
   expect([...chunk.fluidCorners]).toEqual([0, 0, 0xffe3c8e3]);
 });
 
-test('version 1 is read, without any corners for fluids', () => {
-  const chunk = readMessage(bytes(1, ...plains.slice(1, -6))).chunks[0]!;
-  expect([...chunk.waterSides]).toEqual([0, 0, 0b10]);
-  expect([...chunk.fluidCorners]).toEqual([0, 0, 0]);
-});
-
 test('each side has the light in the space that it faces, even if another faces it too', () => {
   const chunk = readMessage(bytes(...plains)).chunks[0]!;
   expect(chunk.light.faced(1, 1)).toBe(0xf0);
@@ -56,7 +50,8 @@ test('a chunk with nothing visible is read', () => {
   expect(readMessage(bytes(...empty)).chunks[0]!.positions).toHaveLength(0);
 });
 
-test('a newer version is refused', () => {
+test('an older or newer version is refused', () => {
+  expect(() => readMessage(bytes(1, ...plains.slice(1)))).toThrow('version 1');
   expect(() => readMessage(bytes(3, ...plains.slice(1)))).toThrow('version 3');
 });
 

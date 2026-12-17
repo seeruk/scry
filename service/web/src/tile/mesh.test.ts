@@ -230,14 +230,6 @@ test("a fluid's face has its light as well as its corners' heights", () => {
   expect(facesOf(water, 'translucent')).toMatchObject([{ corners: 0xff8040c0, daylight: 9, fromBlocks: 12 }]);
 });
 
-test('a fluid is level without corners from its chunk, and only full if its top is hidden', () => {
-  const corners = (state: string, sides: number) => facesOf(meshOf({ y: 70, state, sides }), 'translucent')[0]!.corners;
-  // 8 ninths of a block, and 5 ninths, in 255ths
-  expect(corners('minecraft:water[level=0]', UP)).toBe(227 * 0x01010101);
-  expect(corners('minecraft:water[level=3]', UP)).toBe(142 * 0x01010101);
-  expect(corners('minecraft:water[level=3]', EAST)).toBe(255 * 0x01010101);
-});
-
 test("blocks have how deep they're under the water's surface, but the surface doesn't", () => {
   const mesh = meshOf(
     { y: 60, state: 'minecraft:stone', sides: UP },
