@@ -134,6 +134,9 @@ export class WorldMap {
   private fade: { from: Light; start: number; time: number } | undefined;
   private frame: number | undefined;
   private dayTimer: ReturnType<typeof setTimeout> | undefined;
+  // pickedTime is the time of day the visitor picked, which is `live` if they haven't. It can
+  // differ from the time that's shown, as an archived world can't show the time on its server.
+  private pickedTime: Time = 'live';
   private addressTimer: ReturnType<typeof setTimeout> | undefined;
 
   // Throws if the browser can't draw maps
@@ -266,12 +269,15 @@ export class WorldMap {
     this.updateAfterMove();
   }
 
-  // setTime shows the map at another time of day, fading to it. An archived world can't be shown at
-  // the time on its server.
+  // setTime shows the map at the time of day the visitor picked, fading to it, and keeps it for the
+  // other worlds. An archived world can't be shown at the time on its server.
   setTime(time: Time) {
-    if (time === this.state.time || time !== this.timeIn(this.state.world, time)) return;
-    this.fadeLight(PICKED_FADE_TIME);
-    this.changeState({ time });
+    if (time !== this.timeIn(this.state.world, time)) return;
+    this.pickedTime = time;
+    if (time !== this.state.time) {
+      this.fadeLight(PICKED_FADE_TIME);
+      this.changeState({ time });
+    }
     this.updateAfterMove();
   }
 
@@ -282,6 +288,7 @@ export class WorldMap {
     this.swing = undefined;
     this.camera.yaw = view === 'isometric' ? rotation * DEGREE : ANGLES[view].yaw;
     this.camera.pitch = ANGLES[view].pitch;
+    this.pickedTime = time;
     this.changeState({ view, time: this.timeIn(this.state.world, time) });
     this.updateAfterMove();
   }
@@ -323,7 +330,7 @@ export class WorldMap {
     this.places.clear();
     this.clocks = new Clocks();
     this.renderer.removeLooks();
-    const time = this.timeIn(world, this.state.time);
+    const time = this.timeIn(world, this.pickedTime);
     this.changeState({ world, map: undefined, time, stage: 'loading', problem: undefined });
     this.ask({ kind: 'looks', world: world.id });
     this.askForClocks();
@@ -403,9 +410,10 @@ export class WorldMap {
     clearTimeout(this.addressTimer);
     this.addressTimer = setTimeout(() => {
       const { x, z, zoom } = this.camera;
-      const { world, map, view, time } = this.state;
+      const { world, map, view } = this.state;
       // It's where it'll be once it's swung round
       const rotation = (this.swing?.to ?? this.camera).yaw / DEGREE;
+      const time = this.pickedTime;
       history.replaceState(null, '', writePlace({ world: world?.id, map, x, z, zoom, view, rotation, time }));
     }, ADDRESS_DELAY);
     this.redraw();

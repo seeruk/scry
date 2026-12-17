@@ -20,6 +20,7 @@ export interface Place {
   // rotation is how far the isometric view's turned, in degrees anticlockwise from looking north.
   // It's read and written in whole degrees, from 0 to 359. The top-down view doesn't turn.
   rotation: number;
+  // time is the time of day the visitor picked, which is `live` if they haven't
   time: Time;
 }
 
