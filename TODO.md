@@ -19,10 +19,6 @@ and everything can be imported again.
 - **Choose what the service uses from each world** in its config (ADR 0010), e.g. `players: false`,
   as each of those comes, and hide maps by their IDs.
 
-## The map
-
-- **Coordinates of the block under the pointer.**
-
 ## Not decided
 
 - A 3D view, e.g. a prototype in `lab/` with reliefs drawn as height maps past the tiles near the

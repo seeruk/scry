@@ -97,15 +97,25 @@ button:focus-visible,
   background: var(--panel);
 }
 
-.frame-rate {
+.frame-rate,
+.coordinates {
   position: fixed;
   top: max(var(--edge), env(safe-area-inset-top));
-  right: max(var(--edge), env(safe-area-inset-right));
   padding: 6px 10px;
   border-radius: 10px;
   background: var(--panel);
   font-variant-numeric: tabular-nums;
   pointer-events: none;
+}
+
+.frame-rate {
+  right: max(var(--edge), env(safe-area-inset-right));
+}
+
+.coordinates {
+  left: max(var(--edge), env(safe-area-inset-left));
+  display: flex;
+  gap: 12px;
 }
 
 .message[hidden] {

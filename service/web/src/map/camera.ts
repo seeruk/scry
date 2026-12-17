@@ -126,6 +126,24 @@ export class Camera {
     ]);
   }
 
+  // pixelMatrix is `matrix`, magnified so that the pixel at a point on the screen fills all of it.
+  // The point's measured from the screen's middle, in CSS pixels.
+  pixelMatrix(tiles: readonly TileBox[], right: number, down: number): Float32Array {
+    const matrix = this.matrix(tiles);
+    for (const i of [0, 4, 8]) matrix[i]! *= this.width;
+    for (const i of [1, 5, 9]) matrix[i]! *= this.height;
+    matrix[12] = -2 * right;
+    matrix[13] = 2 * down;
+    return matrix;
+  }
+
+  // columnAt gives the column of blocks at a point on the screen, measured from its middle in CSS
+  // pixels, when the camera's looking straight down
+  columnAt(right: number, down: number): { x: number; z: number } {
+    const { x, z } = this.groundAt(right / (this.width / 2), -down / (this.height / 2), GROUND);
+    return { x: Math.floor(x), z: Math.floor(z) };
+  }
+
   // Finds how far the tiles go towards the visitor, with room for models that stick out of them
   private depths(tiles: readonly TileBox[], back: Axis): [furthest: number, nearest: number] {
     if (tiles.length === 0) return [-1, 1];
@@ -169,13 +187,17 @@ export class Camera {
 
   // canSeeChunk is whether any of a chunk could be on the screen, if its blocks go from `bottom` to
   // `top`, with room for models that stick out of them. `x` and `z` are where it is in the tile at
-  // `pos`, in chunks.
-  canSeeChunk(pos: TilePos, x: number, z: number, bottom: number, top: number): boolean {
+  // `pos`, in chunks. With a `pixel`, it's whether any of it could be at that pixel, measured from
+  // the screen's middle in CSS pixels.
+  canSeeChunk(
+    pos: TilePos, x: number, z: number, bottom: number, top: number, pixel?: [right: number, down: number],
+  ): boolean {
     const { west, north } = squareOfTile(pos);
     const square = {
       west: west + x * 16 - MODEL_REACH, north: north + z * 16 - MODEL_REACH, width: 16 + 2 * MODEL_REACH,
     };
-    return this.canSeeSquare(square, bottom - MODEL_REACH, top + MODEL_REACH, 0);
+    const area = pixel ? { right: pixel[0], down: pixel[1], width: 1, height: 1 } : this.screen(0);
+    return this.covers(area, square, bottom - MODEL_REACH, top + MODEL_REACH);
   }
 
   // canSeeTurned is whether any of a tile could be on the screen, or past its edges by `margin`, if
@@ -194,13 +216,24 @@ export class Camera {
   }
 
   private canSeeSquare(square: Square, bottom: number, top: number, margin: number): boolean {
+    return this.covers(this.screen(margin), square, bottom, top);
+  }
+
+  // Gives the screen, past its edges by `margin`, as a share of the way from its middle to its edges
+  private screen(margin: number): ScreenArea {
+    return { right: 0, down: 0, width: this.width * (1 + margin), height: this.height * (1 + margin) };
+  }
+
+  // Finds whether any of a square of the map could be in an area of the screen, if it goes from
+  // `bottom` to `top`
+  private covers(area: ScreenArea, square: Square, bottom: number, top: number): boolean {
     const { right, up } = this.axes();
-    const overlaps = (axis: Axis, screen: number) => {
+    const overlaps = (axis: Axis, middle: number, size: number) => {
       const [lowest, highest] = this.span(axis, square, bottom, top);
-      const reach = screen * (1 + margin) / 2 / this.zoom;
-      return lowest < reach && highest > -reach;
+      const from = (middle - size / 2) / this.zoom, to = (middle + size / 2) / this.zoom;
+      return lowest < to && highest > from;
     };
-    return overlaps(right, this.width) && overlaps(up, this.height);
+    return overlaps(right, area.right, area.width) && overlaps(up, -area.down, area.height);
   }
 
   // Finds how far a square of the map goes along an axis, from the camera's position, in blocks, if
@@ -309,6 +342,14 @@ export class Camera {
 }
 
 type Axis = readonly [x: number, y: number, z: number];
+
+// ScreenArea is a rectangle on the screen, from its middle, in CSS pixels
+interface ScreenArea {
+  right: number;
+  down: number;
+  width: number;
+  height: number;
+}
 
 // Square is a square of a map, in blocks
 interface Square {

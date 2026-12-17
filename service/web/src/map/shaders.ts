@@ -19,6 +19,9 @@ export const FACES_WIDTH = 2048;
 // in front of the fluid's.
 const GROWTH = 1 + 1 / 4096;
 
+// CUT_OFF is how opaque a pixel of a cut-out's texture has to be to be drawn
+const CUT_OFF = 0.4;
+
 // BLOCKED_SHADE is how much darker a corner gets for each block that's in the way of its light
 const BLOCKED_SHADE = 0.15;
 
@@ -71,6 +74,8 @@ out vec2 uv;
 flat out vec4 cell;
 out vec3 colour;
 flat out float depth;
+// place is the first of the face's words, which has where its block is in the tile
+flat out uint place;
 
 // The face's words
 uvec4 face;
@@ -114,6 +119,7 @@ void main() {
   vec3 grown = 0.5 + (position.xyz - 0.5) * ${GROWTH};
   gl_Position = matrix * vec4(block + grown + offset, 1.0);
   depth = float(face.y >> 26);
+  place = face.x;
 
   int tintIndex = int(face.z >> 28 | face.w >> 28 << 4);
   vec3 tint = texelFetch(tints, ivec2(tintIndex, 0), 0).rgb;
@@ -158,8 +164,8 @@ const float halfPixel = 0.5 / ${LAYER_SIZE}.0;
 // How much of the pixel a cut-out covers, which is 0 or 1 unless its edges are smoothed
 float coverage(float alpha) {
   // The edge is sharpened to a pixel wide, however small the texture's drawn
-  if (smoothEdges) return clamp((alpha - 0.4) / max(fwidth(alpha), 0.0001) + 0.5, 0.0, 1.0);
-  return alpha < 0.4 ? 0.0 : 1.0;
+  if (smoothEdges) return clamp((alpha - ${glslFloat(CUT_OFF)}) / max(fwidth(alpha), 0.0001) + 0.5, 0.0, 1.0);
+  return alpha < ${glslFloat(CUT_OFF)} ? 0.0 : 1.0;
 }
 
 void main() {
@@ -187,6 +193,43 @@ const MAIN_ENDS: Record<Layer, string> = {
   result = vec4(mix(rgb, deepWater, 1.0 - exp(-depth / 11.0)), alpha);`,
   translucent: `
   result = mix(texel, average, tipped) * vec4(colour, 1.0);`,
+};
+
+// pickFragmentShader gives the block that a face in a layer is on, where the face can be seen. A
+// cut-out's holes are left out as they're drawn, and so are the clear parts of a translucent face.
+export function pickFragmentShader(layer: Layer): string {
+  return `#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2DArray;
+
+uniform sampler2DArray atlas;
+// corner is where the tile's north-west corner is, in blocks
+uniform ivec2 corner;
+
+in vec2 uv;
+flat in vec4 cell;
+flat in uint place;
+
+out ivec4 picked;
+
+const float halfPixel = 0.5 / ${LAYER_SIZE}.0;
+
+void main() {
+  vec2 at = clamp(uv, cell.xy + halfPixel, cell.xy + cell.z - halfPixel);
+  float alpha = texture(atlas, vec3(at, cell.w)).a;
+${PICK_DISCARDS[layer]}
+  // The last number says there's a block
+  picked = ivec4(
+    corner.x + int(place & 127u), int(place >> 14 & 4095u) + ${LOWEST_Y}, corner.y + int(place >> 7 & 127u), 1);
+}`;
+}
+
+// PICK_DISCARDS leaves out the parts of each layer's faces that can't be seen
+const PICK_DISCARDS: Record<Layer, string> = {
+  solid: '',
+  cutout: `  if (alpha < ${glslFloat(CUT_OFF)}) discard;`,
+  translucent: '  if (alpha <= 0.0) discard;',
 };
 
 // RELIEF_VERTEX_SHADER places a part of a relief, which is drawn flat as 2 triangles

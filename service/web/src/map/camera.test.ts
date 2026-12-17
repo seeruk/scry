@@ -193,3 +193,33 @@ test('every relief on the screen is listed, with the closest first', () => {
   expect(listed).not.toContainEqual({ level: 1, x: 6, z: 0 });
   expect(listed).toHaveLength(11 * 7);
 });
+
+test('the pixel matrix puts what is at a pixel in the middle, and a block away off it', () => {
+  const camera = isometric(-300, 200), tile = { x: -3, z: 1 };
+  const { right, down } = onScreen(camera, tile, 37.5, 5, 20.5);
+  const m = camera.pixelMatrix([], right, down), [x, , z] = camera.offset(tile);
+  const at = (east: number) => [
+    m[0]! * (x + east) + m[4]! * 5 + m[8]! * (z + 20.5) + m[12]!,
+    m[1]! * (x + east) + m[5]! * 5 + m[9]! * (z + 20.5) + m[13]!,
+  ];
+  expect(at(37.5)[0]).toBeCloseTo(0, 3);
+  expect(at(37.5)[1]).toBeCloseTo(0, 3);
+  expect(Math.abs(at(38.5)[0]!)).toBeGreaterThan(1);
+});
+
+test('only chunks that could be at a pixel can be seen there', () => {
+  const camera = isometric();
+  // A block 3 chunks east and 2 south in the tile at 0, 0, at sea level
+  const { right, down } = onScreen(camera, { x: 0, z: 0 }, 3 * 16 + 8, 0, 2 * 16 + 8);
+  expect(camera.canSeeChunk({ x: 0, z: 0 }, 3, 2, 60, 64, [right, down])).toBe(true);
+  expect(camera.canSeeChunk({ x: 0, z: 0 }, 6, 2, 60, 64, [right, down])).toBe(false);
+  expect(camera.canSeeChunk({ x: 0, z: 0 }, 6, 2, 60, 64)).toBe(true);
+});
+
+test('the column at a point is the block it is over, rounding down past 0', () => {
+  const camera = topDown(10.5, -20.5);
+  expect(camera.columnAt(0, 0)).toEqual({ x: 10, z: -21 });
+  // 4 pixels is a block
+  expect(camera.columnAt(4, 0)).toEqual({ x: 11, z: -21 });
+  expect(camera.columnAt(0, -4)).toEqual({ x: 10, z: -22 });
+});

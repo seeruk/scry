@@ -4,16 +4,19 @@ import { ASKEW, SIDE_STEPS } from '../looks/faces';
 import type { DrawnLooks } from '../looks/looks';
 import { type Relief, RELIEF_WIDTH, type ReliefPos } from '../relief/relief';
 import {
-  FACE_WORDS, type LayerFaces, orderFor, ORDERS, runsBackToFront, runsShown, sectionOf, TILE_CHUNKS, type TilePos,
+  FACE_WORDS, type LayerFaces, orderFor, ORDERS, runsBackToFront, runsShown, sectionOf, TILE_CHUNKS, TILE_WIDTH,
+  type TilePos,
 } from '../tile/mesh';
 import type { BuiltTile } from '../tile/worker';
 import type { Camera } from './camera';
 import type { CaveCulling } from './cave-culling';
+import { PixelReader } from './pixel-reader';
 import { GpuTimer } from './gpu-timer';
 import type { Colour, Light } from './lighting';
 import type { Resolution, Settings } from './settings';
 import {
-  FACES_WIDTH, fragmentShader, RELIEF_FRAGMENT_SHADER, RELIEF_VERTEX_SHADER, SHAPES_WIDTH, VERTEX_SHADER,
+  FACES_WIDTH, fragmentShader, pickFragmentShader, RELIEF_FRAGMENT_SHADER, RELIEF_VERTEX_SHADER, SHAPES_WIDTH,
+  VERTEX_SHADER,
 } from './shaders';
 
 // Drawing at more than this many pixels for each CSS pixel is a lot slower, and looks much the same
@@ -49,7 +52,6 @@ interface Faces {
 // `facings` has a bit for each of, the sections cave culling has seen in the tile, which `changes`
 // counts, or its chunks on the screen, which `onScreen` has.
 interface Runs {
-  faces: Faces;
   facings: number;
   changes: number;
   onScreen: Uint8Array;
@@ -75,12 +77,19 @@ const FACE_VERTICES = 6;
 interface BlockProgram {
   program: WebGLProgram;
   uniforms: Record<
-    'matrix' | 'offset' | 'tipped' | 'smoothEdges' | 'daylight' | 'blockLight' | 'sky' | 'order',
+    'matrix' | 'offset' | 'tipped' | 'smoothEdges' | 'daylight' | 'blockLight' | 'sky' | 'order' | 'corner',
     WebGLUniformLocation | null
   >;
 }
 
 const LAYERS: Layer[] = ['solid', 'cutout', 'translucent'];
+
+// PickedBlock is where a block is in the world
+export interface PickedBlock {
+  x: number;
+  y: number;
+  z: number;
+}
 
 const EAST = SIDES.indexOf('east');
 const SOUTH = SIDES.indexOf('south');
@@ -107,6 +116,9 @@ export class Renderer {
   readonly timer: GpuTimer;
   private readonly gl: WebGL2RenderingContext;
   private readonly blocks: Record<Layer, BlockProgram>;
+  // picks find which block is at a pixel, for each layer
+  private readonly picks: Record<Layer, BlockProgram>;
+  private readonly picked: PixelReader;
   private readonly reliefs: WebGLProgram;
   private readonly multiDraw: WEBGL_multi_draw | null;
   private readonly runs = new WeakMap<Faces, Runs>();
@@ -153,8 +165,16 @@ export class Renderer {
     gl.uniform1i(gl.getUniformLocation(this.reliefs, 'light'), 4);
 
     this.blocks = {
-      solid: linkBlocks(gl, 'solid'), cutout: linkBlocks(gl, 'cutout'), translucent: linkBlocks(gl, 'translucent'),
+      solid: linkBlocks(gl, fragmentShader('solid')),
+      cutout: linkBlocks(gl, fragmentShader('cutout')),
+      translucent: linkBlocks(gl, fragmentShader('translucent')),
     };
+    this.picks = {
+      solid: linkBlocks(gl, pickFragmentShader('solid')),
+      cutout: linkBlocks(gl, pickFragmentShader('cutout')),
+      translucent: linkBlocks(gl, pickFragmentShader('translucent')),
+    };
+    this.picked = new PixelReader(gl);
 
     this.mostFaces = Math.floor(FACES_WIDTH * (gl.getParameter(gl.MAX_TEXTURE_SIZE) as number) * 4 / FACE_WORDS);
     this.multiDraw = gl.getExtension('WEBGL_multi_draw');
@@ -325,10 +345,7 @@ export class Renderer {
     gl.depthMask(true);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     const matrix = camera.matrix(tiles);
-    // Faces that point away from the camera are left out, as their backs aren't drawn. Those that
-    // are askew, i.e. that don't point the same way as a side, are always drawn.
-    const shown = SIDE_STEPS.map(step => camera.canSeeFacing(step));
-    shown[ASKEW] = true;
+    const shown = facingsShown(camera);
     const onScreen = tiles.map(tile => ({ tile, chunks: chunksOnScreen(camera, tile) }));
 
     gl.disable(gl.BLEND);
@@ -343,6 +360,54 @@ export class Renderer {
     gl.depthMask(false);
     const backToFront = onScreen.toSorted((a, b) => camera.nearness(a.tile.pos) - camera.nearness(b.tile.pos));
     this.drawLayer(camera, matrix, shown, backToFront, caves, 'translucent');
+  }
+
+  // startPick draws the blocks at a pixel, measured from the screen's middle in CSS pixels, off the
+  // screen, to find the one in front, as it's drawn in `draw`. `finishPick` gives it once the
+  // graphics chip has drawn it, and only one pick can be started at a time.
+  startPick(camera: Camera, tiles: DrawnTile[], caves: CaveCulling | undefined, right: number, down: number) {
+    const { gl } = this;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.picked.framebuffer);
+    gl.viewport(0, 0, 1, 1);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
+    this.picked.clear();
+    const matrix = camera.pixelMatrix(tiles, right, down);
+    const shown = facingsShown(camera);
+    const atPixel = tiles
+      .map(tile => ({ tile, chunks: chunksOnScreen(camera, tile, [right, down]) }))
+      .filter(({ chunks }) => chunks.some(Boolean));
+    for (const layer of LAYERS) {
+      const { program, uniforms } = this.picks[layer];
+      gl.useProgram(program);
+      gl.uniformMatrix4fv(uniforms.matrix, false, matrix);
+      gl.uniform1i(uniforms.order, orderOf(layer, shown));
+      for (const { tile, chunks } of atPixel) {
+        gl.uniform2i(uniforms.corner, tile.pos.x * TILE_WIDTH, tile.pos.z * TILE_WIDTH);
+        this.drawFaces(camera, tile, layer, findRuns(tile, layer, shown, caves, chunks), uniforms.offset);
+      }
+    }
+    this.picked.startReading();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+  }
+
+  // isPicking is whether a pick's been started, and not finished
+  isPicking(): boolean {
+    return this.picked.isReading();
+  }
+
+  // pickIsReady is whether the pick that's been started can be finished without waiting
+  pickIsReady(): boolean {
+    return this.picked.isReady();
+  }
+
+  // finishPick gives the block that was picked, if there was one, once it's ready, so another pick
+  // can be started
+  finishPick(): PickedBlock | undefined {
+    const [x, y, z, found] = this.picked.finishReading();
+    return found ? { x: x!, y: y!, z: z! } : undefined;
   }
 
   // Gives every program the light, and lights the background with daylight
@@ -435,26 +500,28 @@ export class Renderer {
     gl.uniformMatrix4fv(uniforms.matrix, false, matrix);
     gl.uniform1f(uniforms.tipped, camera.tipped());
     gl.uniform1i(uniforms.smoothEdges, this.smoothEdges ? 1 : 0);
-    const isTranslucent = layer === 'translucent';
-    gl.uniform1i(uniforms.order, isTranslucent ? orderFor(shown[EAST]!, shown[SOUTH]!) : 0);
+    gl.uniform1i(uniforms.order, orderOf(layer, shown));
     for (const { tile, chunks } of tiles) {
-      if (isTranslucent) {
-        gl.activeTexture(gl.TEXTURE0 + ORDERS_UNIT);
-        gl.bindTexture(gl.TEXTURE_2D, tile.orders);
-      }
-      this.drawFaces(camera, tile, this.runsOf(tile, layer, shown, caves, chunks), uniforms.offset);
+      this.drawFaces(camera, tile, layer, this.runsOf(tile, layer, shown, caves, chunks), uniforms.offset);
     }
   }
 
-  private drawFaces(camera: Camera, tile: DrawnTile, runs: Runs, offset: WebGLUniformLocation | null) {
-    const { faces, counts, firsts } = runs;
+  private drawFaces(
+    camera: Camera, tile: DrawnTile, layer: Layer, runs: Pick<Runs, 'firsts' | 'counts'>,
+    offset: WebGLUniformLocation | null,
+  ) {
+    const { counts, firsts } = runs;
     if (counts.length === 0) return;
     const { gl } = this;
     gl.uniform3f(offset, ...camera.offset(tile.pos));
     gl.activeTexture(gl.TEXTURE0 + FACES_UNIT);
-    gl.bindTexture(gl.TEXTURE_2D, faces.texture);
+    gl.bindTexture(gl.TEXTURE_2D, tile.faces[layer].texture);
     gl.activeTexture(gl.TEXTURE0 + TINTS_UNIT);
     gl.bindTexture(gl.TEXTURE_2D, tile.tints);
+    if (layer === 'translucent') {
+      gl.activeTexture(gl.TEXTURE0 + ORDERS_UNIT);
+      gl.bindTexture(gl.TEXTURE_2D, tile.orders);
+    }
     if (this.multiDraw) {
       this.multiDraw.multiDrawArraysWEBGL(gl.TRIANGLES, firsts, 0, counts, 0, counts.length);
       return;
@@ -474,22 +541,40 @@ export class Renderer {
     const changes = caves?.changesTo(tile) ?? 0;
     const kept = this.runs.get(faces);
     if (kept?.facings === facings && kept.changes === changes && sameBytes(kept.onScreen, onScreen)) return kept;
-    const seen = caves ? caves.seenIn(tile)! : everySection(tile);
-    const sections = sectionsOnScreen(seen, onScreen);
-    const runs = layer === 'translucent'
-      ? runsBackToFront(faces.ends, tile.layers, sections, shown[EAST]!, shown[SOUTH]!)
-      : runsShown(faces.ends, shown, sections, MOST_RUNS);
-    const counted = {
-      faces,
-      facings,
-      changes,
-      onScreen,
-      firsts: Int32Array.from(runs, ([start]) => start * FACE_VERTICES),
-      counts: Int32Array.from(runs, ([start, end]) => (end - start) * FACE_VERTICES),
-    };
+    const counted = { facings, changes, onScreen, ...findRuns(tile, layer, shown, caves, onScreen) };
     this.runs.set(faces, counted);
     return counted;
   }
+}
+
+// Gives which `facing`s are drawn. Faces that point away from the camera are left out, as their
+// backs aren't drawn, but askew ones, i.e. those that don't point the same way as a side, are kept.
+function facingsShown(camera: Camera): boolean[] {
+  const shown = SIDE_STEPS.map(step => camera.canSeeFacing(step));
+  shown[ASKEW] = true;
+  return shown;
+}
+
+// Gives the order to draw a layer's faces in, as `orderFor` gives it, which is as they're stored
+// unless they're translucent
+function orderOf(layer: Layer, shown: boolean[]): number {
+  return layer === 'translucent' ? orderFor(shown[EAST]!, shown[SOUTH]!) : 0;
+}
+
+// findRuns gives what's drawn of a layer of a tile's faces, as `runsOf` says
+function findRuns(
+  tile: DrawnTile, layer: Layer, shown: boolean[], caves: CaveCulling | undefined, onScreen: Uint8Array,
+): Pick<Runs, 'firsts' | 'counts'> {
+  const { ends } = tile.faces[layer];
+  const seen = caves ? caves.seenIn(tile)! : everySection(tile);
+  const sections = sectionsOnScreen(seen, onScreen);
+  const runs = layer === 'translucent'
+    ? runsBackToFront(ends, tile.layers, sections, shown[EAST]!, shown[SOUTH]!)
+    : runsShown(ends, shown, sections, MOST_RUNS);
+  return {
+    firsts: Int32Array.from(runs, ([start]) => start * FACE_VERTICES),
+    counts: Int32Array.from(runs, ([start, end]) => (end - start) * FACE_VERTICES),
+  };
 }
 
 // TileOnScreen is a tile that's drawn, with which of its chunks could be on the screen
@@ -501,13 +586,14 @@ interface TileOnScreen {
 }
 
 // Finds which of a tile's chunks could be on the screen, as nonzero, by the number `sectionOf`
-// gives each one's lowest section
-function chunksOnScreen(camera: Camera, tile: DrawnTile): Uint8Array {
+// gives each one's lowest section. With a `pixel`, measured from the screen's middle in CSS pixels,
+// only that pixel counts as the screen.
+function chunksOnScreen(camera: Camera, tile: DrawnTile, pixel?: [right: number, down: number]): Uint8Array {
   const onScreen = new Uint8Array(TILE_CHUNKS * TILE_CHUNKS);
   for (let x = 0; x < TILE_CHUNKS; x++) {
     for (let z = 0; z < TILE_CHUNKS; z++) {
       const chunk = sectionOf(x, 0, z), bottom = tile.chunkBottoms[chunk]!, top = tile.chunkTops[chunk]!;
-      if (bottom !== top && camera.canSeeChunk(tile.pos, x, z, bottom, top)) onScreen[chunk] = 1;
+      if (bottom !== top && camera.canSeeChunk(tile.pos, x, z, bottom, top, pixel)) onScreen[chunk] = 1;
     }
   }
   return onScreen;
@@ -529,8 +615,8 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
 }
 
 // Makes the program that draws the faces in a layer
-function linkBlocks(gl: WebGL2RenderingContext, layer: Layer): BlockProgram {
-  const program = link(gl, VERTEX_SHADER, fragmentShader(layer));
+function linkBlocks(gl: WebGL2RenderingContext, fragmentShader: string): BlockProgram {
+  const program = link(gl, VERTEX_SHADER, fragmentShader);
   gl.useProgram(program);
   gl.uniform1i(gl.getUniformLocation(program, 'shapes'), 0);
   gl.uniform1i(gl.getUniformLocation(program, 'atlas'), 1);
@@ -548,6 +634,7 @@ function linkBlocks(gl: WebGL2RenderingContext, layer: Layer): BlockProgram {
       blockLight: gl.getUniformLocation(program, 'blockLight'),
       sky: gl.getUniformLocation(program, 'sky'),
       order: gl.getUniformLocation(program, 'order'),
+      corner: gl.getUniformLocation(program, 'corner'),
     },
   };
 }

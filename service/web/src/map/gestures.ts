@@ -191,6 +191,18 @@ function listenForPointers(canvas: HTMLCanvasElement, target: GestureTarget) {
   });
 }
 
+// listenForPointing follows a mouse or pen over the canvas, giving where it is from the canvas's
+// middle as it moves, and undefined when it leaves. Fingers aren't followed, as they only touch
+// the screen to move the map.
+export function listenForPointing(
+  canvas: HTMLCanvasElement, follow: (pointer: [right: number, down: number] | undefined) => void,
+) {
+  canvas.addEventListener('pointermove', event => {
+    if (event.pointerType !== 'touch') follow(fromMiddle(canvas, event.clientX, event.clientY));
+  });
+  canvas.addEventListener('pointerleave', () => follow(undefined));
+}
+
 function fromMiddle(canvas: HTMLCanvasElement, x: number, y: number): [right: number, down: number] {
   const box = canvas.getBoundingClientRect();
   return [x - box.left - box.width / 2, y - box.top - box.height / 2];

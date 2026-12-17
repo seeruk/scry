@@ -29,6 +29,7 @@ export function Controls({ map }: { map: WorldMap }) {
   const [showSettings, setShowSettings] = useState(false);
   return <>
     <Message state={state} />
+    <Coordinates map={map} />
     {state.settings.showFrameRate && <FrameRate map={map} />}
     {showSettings && <SettingsPanel map={map} state={state} />}
     <div className="controls">
@@ -80,6 +81,19 @@ function messageFor({ worlds, world, stage, problem }: MapState): string | undef
     case 'waiting': return "This map isn't ready yet. It'll be here once the Minecraft server has sent everything.";
     case 'ready': return undefined;
   }
+}
+
+// Coordinates shows where the block under the pointer is, or only its column if the map's seen from
+// straight above
+function Coordinates({ map }: { map: WorldMap }) {
+  const pointed = useSyncExternalStore(map.subscribeToPointed, map.pointedAt);
+  if (!pointed) return undefined;
+  const { x, y, z } = pointed;
+  return <div className="coordinates" aria-hidden="true">
+    <span>X {x}</span>
+    {y !== undefined && <span>Y {y}</span>}
+    <span>Z {z}</span>
+  </div>;
 }
 
 // FrameRate shows how many frames the map drew in the last second, and how long the graphics chip

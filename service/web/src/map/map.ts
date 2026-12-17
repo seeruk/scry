@@ -4,7 +4,7 @@ import type { Reply, Request } from '../tile/worker';
 import { type Place, readPlace, type Time, type View, writePlace } from './address';
 import { type Angle, Camera, MAX_ZOOM, MIN_ZOOM, nextCorner } from './camera';
 import { type ClockTime, Clocks } from './clocks';
-import { listenForGestures } from './gestures';
+import { listenForGestures, listenForPointing } from './gestures';
 import { type Light, type Lighting, lightAt, mixLight, pinnedTicks } from './lighting';
 import { backgroundOf, type MapDetails, samePlace } from './maps';
 import { isLowOnMemory } from './memory';
@@ -89,6 +89,14 @@ export interface MapState {
   problem: string | undefined;
 }
 
+// Pointed is the block under the pointer, or only its column if the map's seen from straight above,
+// with no Y
+export interface Pointed {
+  x: number;
+  y: number | undefined;
+  z: number;
+}
+
 // Shown is a map that's being shown, with its tiles and reliefs
 interface Shown {
   map: MapDetails;
@@ -138,6 +146,15 @@ export class WorldMap {
   // differ from the time that's shown, as an archived world can't show the time on its server.
   private pickedTime: Time = 'live';
   private addressTimer: ReturnType<typeof setTimeout> | undefined;
+  // pointer is where the mouse is over the map, measured from its middle in CSS pixels, and pointed
+  // is what's under it, if there's anything
+  private pointer: [right: number, down: number] | undefined;
+  private pointed: Pointed | undefined;
+  private readonly pointedListeners = new Set<() => void>();
+  // pickWanted is whether what's under the pointer has to be found again, as it or the map has
+  // moved, and pickFrame is the frame that it's found on, or checked for on the graphics chip
+  private pickWanted = false;
+  private pickFrame: number | undefined;
 
   // Throws if the browser can't draw maps
   constructor(canvas: HTMLCanvasElement) {
@@ -162,6 +179,7 @@ export class WorldMap {
     addEventListener('hashchange', () => this.goTo(readPlace(location.hash)));
     new ResizeObserver(() => this.resize(canvas)).observe(canvas);
     listenForGestures(canvas, this);
+    listenForPointing(canvas, pointer => this.pointAt(pointer));
     // Phones can take the graphics chip away from a page that's in the background. The address has
     // where the map was, so starting again is enough.
     canvas.addEventListener('webglcontextlost', event => event.preventDefault());
@@ -173,6 +191,16 @@ export class WorldMap {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   };
+
+  // subscribeToPointed calls a listener whenever what's under the pointer changes, until the
+  // function it gives is called
+  subscribeToPointed = (listener: () => void): (() => void) => {
+    this.pointedListeners.add(listener);
+    return () => this.pointedListeners.delete(listener);
+  };
+
+  // pointedAt gives what's under the pointer, if there's anything
+  pointedAt = (): Pointed | undefined => this.pointed;
 
   // framesPerSecond gives how many frames were drawn in the last second. The map's only drawn while
   // something on it changes, so it's 0 while it's still.
@@ -564,6 +592,61 @@ export class WorldMap {
     });
   }
 
+  // pointAt follows the mouse to a point on the map, measured from its middle in CSS pixels, or to
+  // undefined once it's left
+  private pointAt(pointer: [right: number, down: number] | undefined) {
+    this.pointer = pointer;
+    if (pointer) this.pickSoon();
+    else this.showPointed(undefined);
+  }
+
+  // Finds what's under the pointer again soon, as it or the map has moved
+  private pickSoon() {
+    this.pickWanted = true;
+    this.pickFrame ??= requestAnimationFrame(() => this.continuePicking());
+  }
+
+  // Finishes the pick on the graphics chip once it's ready, and starts another if one's wanted. It
+  // carries on a frame at a time until there's neither, so it never waits for the graphics chip.
+  private continuePicking() {
+    this.pickFrame = undefined;
+    if (this.renderer.isPicking()) {
+      if (!this.renderer.pickIsReady()) {
+        this.pickFrame = requestAnimationFrame(() => this.continuePicking());
+        return;
+      }
+      const block = this.renderer.finishPick();
+      this.showPointed(this.pointer && block);
+    }
+    if (!this.pickWanted) return;
+    this.pickWanted = false;
+    this.pick();
+    if (this.renderer.isPicking()) this.pickFrame = requestAnimationFrame(() => this.continuePicking());
+  }
+
+  // Finds what's under the pointer, by starting a pick on the graphics chip, or straight away for
+  // only the column when the map's seen from straight above
+  private pick() {
+    if (!this.pointer || !this.shown) {
+      this.showPointed(undefined);
+      return;
+    }
+    const [right, down] = this.pointer;
+    if (this.state.view === 'top-down' || this.camera.isFlat()) {
+      this.showPointed({ ...this.camera.columnAt(right, down), y: undefined });
+      return;
+    }
+    const { tiles } = this.shown;
+    this.renderer.startPick(this.camera, tiles.inView(this.camera), tiles.caves, right, down);
+  }
+
+  private showPointed(pointed: Pointed | undefined) {
+    const before = this.pointed;
+    if (before?.x === pointed?.x && before?.y === pointed?.y && before?.z === pointed?.z) return;
+    this.pointed = pointed;
+    for (const listener of this.pointedListeners) listener();
+  }
+
   private draw(now: number) {
     const sinceLast = now - this.lastDrawn, added = this.addedSinceDrawn;
     this.lastDrawn = now;
@@ -577,6 +660,7 @@ export class WorldMap {
     }
     this.redrawAsDayGoesBy();
     this.renderer.timer.measure(now, () => this.drawShown());
+    if (this.pointer) this.pickSoon();
     // A frame after something was added to the graphics chip can be late from adding it, which
     // doesn't say how long drawing takes, so it isn't timed
     if (added) return;
