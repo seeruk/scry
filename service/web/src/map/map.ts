@@ -207,8 +207,9 @@ export class WorldMap {
 
   // turnToNextCorner swings the camera round to the nearest corner in a direction, so going back
   // from just past a corner goes to that corner. The map turns clockwise on the screen if
-  // `direction` is 1, or anticlockwise if it's -1.
+  // `direction` is 1, or anticlockwise if it's -1. The top-down view doesn't turn.
   turnToNextCorner(direction: 1 | -1) {
+    if (this.state.view === 'top-down') return;
     const from = (this.swing?.to ?? this.camera).yaw;
     this.swingTo({ yaw: nextCorner(from, direction), pitch: ANGLES.isometric.pitch });
     this.updateAfterMove();
@@ -242,7 +243,9 @@ export class WorldMap {
   setView(view: View) {
     if (view === this.state.view) return;
     this.changeState({ view });
-    this.swingTo(ANGLES[view]);
+    // The shortest way round, as it could have been turned more than once
+    const { yaw, pitch } = ANGLES[view];
+    this.swingTo({ yaw: nearestTurnOf(yaw, this.camera.yaw), pitch });
     this.updateAfterMove();
   }
 
@@ -387,11 +390,10 @@ export class WorldMap {
     this.changeState({ resolution });
   }
 
+  // Swings the camera from where it's looking to an angle, turning it as far as their yaws are
+  // apart, even if that's more than half a turn
   private swingTo(to: Angle) {
-    // The shortest way round, as it could have been turned more than once
-    const turn = Math.PI * 2;
-    const yaw = this.camera.yaw - Math.round((this.camera.yaw - to.yaw) / turn) * turn;
-    this.swing = { from: { yaw, pitch: this.camera.pitch }, to, start: performance.now() };
+    this.swing = { from: { yaw: this.camera.yaw, pitch: this.camera.pitch }, to, start: performance.now() };
     this.redraw();
   }
 
@@ -674,6 +676,13 @@ export class WorldMap {
       this.redraw();
     }, DAY_REDRAW_DELAY);
   }
+}
+
+// nearestTurnOf gives the yaw that looks the same way as `yaw`, a whole number of turns from it,
+// that's nearest to `near`
+function nearestTurnOf(yaw: number, near: number): number {
+  const turn = Math.PI * 2;
+  return yaw + Math.round((near - yaw) / turn) * turn;
 }
 
 function reducedMotion(): boolean {

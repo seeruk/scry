@@ -4,6 +4,9 @@ export interface GestureTarget {
   pan(right: number, down: number): void;
   zoomBy(factor: number, right: number, down: number): void;
   turnBy(radians: number): void;
+  // turnToNextCorner turns clockwise on the screen to the next corner if `direction` is 1, or
+  // anticlockwise if it's -1
+  turnToNextCorner(direction: 1 | -1): void;
 }
 
 const KEY_ZOOM = 1.4;
@@ -27,8 +30,9 @@ const PAN_KEYS = new Map<string, [right: number, down: number]>([
   ['KeyS', [0, -1]], ['ArrowDown', [0, -1]],
   ['KeyD', [-1, 0]], ['ArrowRight', [-1, 0]],
 ]);
-// Which way each held key turns the map: clockwise on the screen for 1, or anticlockwise for -1
-const TURN_KEYS = new Map([['KeyQ', -1], ['KeyE', 1]]);
+// Which way each held key turns the map: clockwise on the screen for 1, or anticlockwise for -1.
+// With Shift, each press turns it to the next corner that way instead.
+const TURN_KEYS = new Map<string, 1 | -1>([['KeyQ', -1], ['KeyE', 1]]);
 const FAST_KEYS = new Set(['ShiftLeft', 'ShiftRight']);
 // How much each press of a key zooms in, by the character it types, as that's on different keys in
 // different layouts
@@ -46,6 +50,12 @@ export function listenForGestures(canvas: HTMLCanvasElement, target: GestureTarg
     const speed = event.ctrlKey ? PINCH_ZOOM : WHEEL_ZOOM;
     target.zoomBy(Math.exp(-distance * speed), ...fromMiddle(canvas, event.clientX, event.clientY));
   }, { passive: false });
+}
+
+// cornerTurn gives which way a key turns the map to the next corner, if it does: clockwise on the
+// screen for 1, or anticlockwise for -1
+export function cornerTurn({ code, shiftKey }: Pick<KeyboardEvent, 'code' | 'shiftKey'>): 1 | -1 | undefined {
+  return shiftKey ? TURN_KEYS.get(code) : undefined;
 }
 
 // HeldKeys is which of the keys that move the map are held down, by their codes
@@ -94,7 +104,8 @@ export class HeldKeys {
   }
 }
 
-// Held keys move the map on each frame until they're let go. A key pressed with Ctrl, Alt, or Cmd
+// Held keys move the map on each frame until they're let go, and keys that turn it to the next
+// corner do so once for each press, not again as they're held. A key pressed with Ctrl, Alt, or Cmd
 // is left to the browser, and lets go of every held key, as a Mac doesn't say when keys are let go
 // while Cmd is held.
 function listenForKeys(target: GestureTarget) {
@@ -117,6 +128,12 @@ function listenForKeys(target: GestureTarget) {
     if (zoom) {
       event.preventDefault();
       target.zoomBy(zoom, 0, 0);
+      return;
+    }
+    const corner = cornerTurn(event);
+    if (corner) {
+      event.preventDefault();
+      if (!event.repeat) target.turnToNextCorner(corner);
       return;
     }
     if (!HeldKeys.tracks(event.code)) return;

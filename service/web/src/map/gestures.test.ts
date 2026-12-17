@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { type GestureTarget, HeldKeys } from './gestures';
+import { cornerTurn, type GestureTarget, HeldKeys } from './gestures';
 
 interface Moved {
   right: number;
@@ -14,6 +14,7 @@ function recorder(): { total: Moved; target: GestureTarget } {
     pan: (right, down) => Object.assign(total, { right: total.right + right, down: total.down + down }),
     zoomBy: () => {},
     turnBy: radians => Object.assign(total, { turned: total.turned + radians }),
+    turnToNextCorner: () => {},
   };
   return { total, target };
 }
@@ -56,6 +57,13 @@ test('WASD and the arrow keys pan the same way', () => {
 
 test('Q and E turn opposite ways', () => {
   expect(movedBy('KeyQ').turned).toBeCloseTo(-movedBy('KeyE').turned);
+});
+
+test('Q and E with Shift turn to the next corner, opposite ways', () => {
+  expect(cornerTurn({ code: 'KeyQ', shiftKey: true })).toBe(-1);
+  expect(cornerTurn({ code: 'KeyE', shiftKey: true })).toBe(1);
+  expect(cornerTurn({ code: 'KeyQ', shiftKey: false })).toBeUndefined();
+  expect(cornerTurn({ code: 'KeyW', shiftKey: true })).toBeUndefined();
 });
 
 test("panning diagonally isn't any faster", () => {
