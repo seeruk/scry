@@ -49,13 +49,14 @@ machine, and put it in the service's storage folder as `asset-pack.zip`. Leave t
 
 ```bash
 cd connector
-./gradlew :exporter:jar
-java -jar exporter/build/libs/exporter-0.1.0.jar --game-files run/game-files --accept-eula run/assets.zip
+./gradlew :exporter:26.4:jar
+java -jar exporter/versions/26.4/build/libs/scry-exporter-0.1.0+26.4.jar --game-files run/game-files --accept-eula run/assets.zip
 ```
 
-It needs Java 25, and downloads about 110 MB from Mojang the first time. `--accept-eula` means that
-you accept the [Minecraft EULA](https://aka.ms/MinecraftEULA). Add `--resource-pack <pack>` to use a
-resource pack, or several, with the top one first.
+Use the game version that the server's connector is built for, at the end of its jar's name, in
+place of 26.4. It needs Java 25, and downloads about 110 MB from Mojang the first time.
+`--accept-eula` means that you accept the [Minecraft EULA](https://aka.ms/MinecraftEULA). Add
+`--resource-pack <pack>` to use a resource pack, or several, with the top one first.
 
 The same game and resource packs always make the same file. Nobody else can be given it, as it's
 made from Mojang's files (see [ADR 0002](adr/0002-nothing-of-mojangs-is-published.md)).

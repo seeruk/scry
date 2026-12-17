@@ -9,9 +9,9 @@ if we need to. Their licences depend on what they run with:
 - **`service/` is under the AGPL 3.0**, with the service and the web page it serves. Anyone can run
   it, but if they change it and run it for other people, they have to share their changes.
 
-`main` has the newest version of everything. Connectors are released for each version of the game
-that Scry supports, so worlds on older versions still send the newest formats, though how they're
-built for several versions is still to be decided. The service is only ever released from `main`.
+`main` has the newest version of everything. Connectors are released from it for each version of
+the game that Scry supports (see ADR 0015), so worlds on older versions still send the newest
+formats. The service is only ever released from `main` too.
 
 From the first release on, the service keeps working with older connectors, as servers don't all
 update at once. It converts what they send to the newest formats as it arrives, and upgrades what

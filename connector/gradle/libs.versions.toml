@@ -1,18 +1,16 @@
+# What's the same for every game version. What isn't is in stonecutter.properties.toml.
+
 [versions]
 java = "25"
-minecraft = "26.4"
 fabric-loader = "0.20.1"
-fabric-api = "0.169.3+26.4"
 loom = "1.19-SNAPSHOT"
 gson = "2.15.0"
 junit = "5.10.0"
 snakeyaml-engine = "3.2"
 
 [libraries]
-minecraft = { module = "com.mojang:minecraft", version.ref = "minecraft" }
 fabric-loader = { module = "net.fabricmc:fabric-loader", version.ref = "fabric-loader" }
 fabric-loader-junit = { module = "net.fabricmc:fabric-loader-junit", version.ref = "fabric-loader" }
-fabric-api = { module = "net.fabricmc.fabric-api:fabric-api", version.ref = "fabric-api" }
 gson = { module = "com.google.code.gson:gson", version.ref = "gson" }
 junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junit" }
 junit-launcher = { module = "org.junit.platform:junit-platform-launcher" }

@@ -23,8 +23,10 @@ its first six steps are done.
 
 ## Commands
 
-Run `./gradlew build` in `connector/` to build and test everything in it. The tests use the game
-that Gradle downloads, and the connector's game tests start a server with it.
+Run `./gradlew build` in `connector/` to build and test everything in it, for every game version
+in `settings.gradle.kts`. The tests use the game that Gradle downloads, and the connector's game
+tests start a server with it. To run one version's tasks, name its project, e.g.
+`./gradlew :fabric:26.4.1:build`.
 
 Run `go test -race ./...` and `golangci-lint run ./...` in `service/`.
 
@@ -35,7 +37,8 @@ Run `connector/test-worlds/make.sh` to make the test worlds and import them into
 own. One has every block state, and the other has scenes for fluids, biomes, and light. Look at
 both, in both views, after changing how maps are drawn. Run it with `explore` to make a bigger world
 as the game makes it, in a store of its own, to look around and try the controls in. Run it with
-`world` and a zip of a world someone's played to import that, in a store of its own too.
+`world` and a zip of a world someone's played to import that, in a store of its own too. Put
+`--version` and a game version first to run that version's server.
 
 ## Before changing things
 
@@ -56,4 +59,7 @@ as the game makes it, in a store of its own, to look around and try the controls
 - **What's sent and stored can change freely until the first release** (ADR 0005). Change the
   connector, the service, and the page together, and import everything again, with nothing kept for
   older connectors. After the first release, the service has to keep reading what they send.
+- **Commit with the `vcsVersion` active** (ADR 0015). Stonecutter keeps the connector's code as
+  it is for one game version, and switching versions rewrites it, so run
+  `./gradlew "Reset active project"` in `connector/` before committing.
 - Commit messages have no attribution lines, e.g. no `Co-Authored-By`.

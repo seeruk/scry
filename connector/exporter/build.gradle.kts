@@ -4,8 +4,11 @@ plugins {
     alias(libs.plugins.loom)
 }
 
-group = "dev.seeruk.scry"
-version = "0.1.0"
+version = "0.1.0+${sc.current.version}"
+
+base {
+    archivesName = "scry-exporter"
+}
 
 // Libraries that go in the jar. They're needed before the game's been downloaded, which has its own
 // copies of most things.
@@ -20,7 +23,7 @@ configurations.implementation {
 }
 
 dependencies {
-    minecraft(libs.minecraft)
+    minecraft("com.mojang:minecraft:${sc.current.version}")
     // Loom marks the game's classes with annotations from this, though nothing uses them
     compileOnly(libs.fabric.loader)
 
@@ -40,7 +43,7 @@ tasks.withType<JavaCompile>().configureEach {
 
 // This only works with the version of the game it's built for, so it's told which that is
 tasks.processResources {
-    val versions = mapOf("minecraft" to libs.versions.minecraft.get())
+    val versions = mapOf("minecraft" to sc.current.version)
     inputs.properties(versions)
 
     filesMatching("exporter.properties") {

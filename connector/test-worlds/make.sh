@@ -8,20 +8,35 @@
 # With `explore`, it makes a world to explore instead, in a store of its own, as the game makes it
 # from a fixed seed, in every dimension, and 2,048 blocks across around 0, 0. With `world` and a
 # zip of a world someone's played, it imports that world as it is, in a store of its own too.
+#
+# The server runs the game version in git (`vcsVersion` in settings.gradle.kts). With `--version`
+# first, it runs another of the game versions listed there, e.g. `--version 26.4.1`.
 set -euo pipefail
+
+# usage stops the script with how to run it
+usage() {
+  echo "Usage: $0 [--version <game version>] [explore | world <zip of a world>]" >&2
+  exit 1
+}
 
 connector=$(cd "$(dirname "$0")/.." && pwd)
 run=$connector/fabric/build/test-worlds
+version=$(sed -nE 's/^ *vcsVersion = "(.+)"$/\1/p' "$connector/settings.gradle.kts")
+if [[ ${1:-} == --version ]]; then
+  version=${2:-}
+  grep -E '^val gameVersions = ' "$connector/settings.gradle.kts" | grep -qF "\"$version\"" || usage
+  shift 2
+fi
 worlds=${1:-tests}
 case $worlds in
   tests) store=$run/store world_name="Test worlds" ;;
   explore) store=$run/explore-store world_name="Explore" ;;
   world)
-    [[ -f ${2:-} ]] || { echo "Usage: $0 world <zip of a world>" >&2; exit 1; }
+    [[ -f ${2:-} ]] || usage
     zip=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
     store=$run/world-store world_name=$(basename "$zip" .zip)
     ;;
-  *) echo "Usage: $0 [explore | world <zip of a world>]" >&2; exit 1 ;;
+  *) usage ;;
 esac
 # The service's config, with the store's one world
 service_config=$store.yml
@@ -112,7 +127,7 @@ EOF
   log=$run/$1.log
   rm -f "$run/console"
   mkfifo "$run/console"
-  (cd "$connector" && exec ./gradlew -q :fabric:runTestWorlds) < "$run/console" > "$log" 2>&1 &
+  (cd "$connector" && exec ./gradlew -q ":fabric:$version:runTestWorlds") < "$run/console" > "$log" 2>&1 &
   server=$!
   exec 3> "$run/console"
   rm "$run/console"

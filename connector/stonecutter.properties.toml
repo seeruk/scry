@@ -1,0 +1,11 @@
+# What differs between the game versions in settings.gradle.kts. What doesn't is in
+# gradle/libs.versions.toml.
+
+["26.4"]
+deps.fabric_api = "0.169.3+26.4"
+# The game versions the connector works with
+mod.minecraft = "~26.4"
+
+["26.4.1"]
+deps.fabric_api = "0.169.5+26.4.1"
+mod.minecraft = "~26.4"

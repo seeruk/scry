@@ -22,9 +22,9 @@ and making textures ahead of time made no difference.
 
 ## Worlds
 
-- **Support several game versions,** before the first release. Talk through how first. An
-  up-to-date connector is released for each version that's supported, for Fabric to begin with,
-  and later other platforms, e.g. NeoForge, Quilt, and Paper, as broadly as we can.
+- **Support older game versions and other platforms,** as broadly as we can (ADR 0015), e.g.
+  NeoForge, Quilt, and Paper. A second platform starts by moving what doesn't depend on Fabric to
+  a `common` branch.
 - **Upgrade stores,** from the first change after the first release to what's sent or stored
   (ADR 0005). `store.json` has the layout's version, and each step is tested against older data.
 - **Label archived worlds, and list worlds properly,** when the page is made to feel more like

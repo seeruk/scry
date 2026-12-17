@@ -4,8 +4,7 @@ plugins {
     alias(libs.plugins.loom)
 }
 
-group = "dev.seeruk.scry"
-version = "0.1.0"
+version = "0.1.0+${sc.current.version}"
 
 base {
     archivesName = "scry-fabric"
@@ -21,14 +20,14 @@ val assetExporterJar = configurations.resolvable("assetExporterJar") {
 }
 
 dependencies {
-    minecraft(libs.minecraft)
+    minecraft("com.mojang:minecraft:${sc.current.version}")
     implementation(libs.fabric.loader)
-    implementation(libs.fabric.api)
+    implementation("net.fabricmc.fabric-api:fabric-api:${sc.properties["deps.fabric_api"]}")
 
     implementation(libs.snakeyaml.engine)
     include(libs.snakeyaml.engine)
 
-    assetExporter(project(":exporter"))
+    assetExporter(project(":exporter:${sc.current.project}"))
 
     testImplementation(libs.fabric.loader.junit)
 }
@@ -51,11 +50,14 @@ tasks.withType<JavaCompile>().configureEach {
 }
 
 tasks.withType<ProcessResources>().configureEach {
-    val version = project.version.toString()
-    inputs.property("version", version)
+    val properties = mapOf(
+        "version" to project.version.toString(),
+        "minecraft" to sc.properties["mod.minecraft"],
+    )
+    inputs.properties(properties)
 
     filesMatching("fabric.mod.json") {
-        expand("version" to version)
+        expand(properties)
     }
 }
 
@@ -75,12 +77,13 @@ tasks.test {
     useJUnitPlatform()
 }
 
-// A server for making the test worlds with, apart from the one in run/
+// A server for making the test worlds with, apart from the one in run/. Every game version shares
+// it, as a server would when it's updated.
 loom {
     runs {
         register("testWorlds") {
             server()
-            runDir("build/test-worlds")
+            runDir("../../build/test-worlds")
             ideConfigGenerated(false)
         }
     }
@@ -92,4 +95,5 @@ val deleteGameTestWorld = tasks.register<Delete>("deleteGameTestWorld") {
 }
 tasks.named { it == "runGameTest" }.configureEach {
     dependsOn(deleteGameTestWorld)
+    usesService(gradle.sharedServices.registrations.getByName("gameTestSlots").service)
 }
