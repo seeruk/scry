@@ -14,6 +14,8 @@ export function SettingsPanel({ map, state }: { map: WorldMap; state: MapState }
     <Choice label="Switching maps goes to" value={settings.switchMapsTo}
       onChange={switchMapsTo => set({ switchMapsTo })}
       options={[['last-place', 'Where I was'], ['same-place', 'The same place']]} />
+    <Choice label="Crosshair" value={settings.crosshair} onChange={crosshair => set({ crosshair })}
+      options={[['turning', 'While turning'], ['always', 'Always'], ['never', 'Never']]} />
     <fieldset>
       <legend>Switch to the flat map</legend>
       <Toggle label="Automatically" checked={settings.reliefZoom === 'auto'}

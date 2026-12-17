@@ -73,6 +73,41 @@ test("zooming keeps what's under the pointer there", () => {
   expect(onScreen(camera, { x: 1, z: 0 }).down).toBeCloseTo(pointer.down, 2);
 });
 
+test("zooming out while tipping over keeps what's under the pointer there, at its height", () => {
+  const camera = isometric();
+  camera.zoom = camera.reliefZoom * 2;
+  const peak = onScreen(camera, { x: 1, z: 0 }, 0, 60);
+  camera.zoomBy(0.8, peak.right, peak.down, 63 + 60);
+  expect(camera.isTipping()).toBe(true);
+  expect(onScreen(camera, { x: 1, z: 0 }, 0, 60).right).toBeCloseTo(peak.right, 2);
+  expect(onScreen(camera, { x: 1, z: 0 }, 0, 60).down).toBeCloseTo(peak.down, 2);
+});
+
+test("turning keeps what's at a height in the middle of the screen there", () => {
+  const camera = isometric();
+  // Too close to be tipping over
+  camera.zoom = 12;
+  const peak = { right: 0, down: 0 };
+  // The point 60 blocks above sea level that's in the middle of the screen
+  const along = 60 / Math.tan(Math.PI / 6), sin = Math.sin(Math.PI / 4), cos = Math.cos(Math.PI / 4);
+  const east = along * sin, south = along * cos;
+  expect(onScreen(camera, { x: 0, z: 0 }, east, 60, south).right).toBeCloseTo(peak.right, 2);
+  expect(onScreen(camera, { x: 0, z: 0 }, east, 60, south).down).toBeCloseTo(peak.down, 2);
+  camera.turnTo({ yaw: Math.PI * 3 / 4, pitch: Math.PI / 4 }, 0, 0, 63 + 60);
+  expect(camera.yaw).toBeCloseTo(Math.PI * 3 / 4);
+  expect(onScreen(camera, { x: 0, z: 0 }, east, 60, south).right).toBeCloseTo(peak.right, 2);
+  expect(onScreen(camera, { x: 0, z: 0 }, east, 60, south).down).toBeCloseTo(peak.down, 2);
+});
+
+test("turning around a point keeps what's at a height there", () => {
+  const camera = isometric();
+  camera.zoom = 12;
+  const peak = onScreen(camera, { x: 1, z: 0 }, 0, 60);
+  camera.turnTo({ yaw: Math.PI * 3 / 4, pitch: Math.PI / 6 }, peak.right, peak.down, 63 + 60);
+  expect(onScreen(camera, { x: 1, z: 0 }, 0, 60).right).toBeCloseTo(peak.right, 2);
+  expect(onScreen(camera, { x: 1, z: 0 }, 0, 60).down).toBeCloseTo(peak.down, 2);
+});
+
 test('zooming past the limits leaves the map where it is', () => {
   const camera = topDown(10, 20);
   camera.zoomBy(1000, 0, 0);

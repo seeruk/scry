@@ -6,6 +6,10 @@ export type FrameRate = 60 | 30 | 'screen';
 // Resolution is how many of the screen's pixels are drawn
 export type Resolution = 'full' | 'half';
 
+// Crosshair is when the crosshair in the middle of the screen is shown: while the camera's turning
+// around it, always, or never
+export type Crosshair = 'turning' | 'always' | 'never';
+
 // Settings is how a visitor likes maps drawn on their device, which is kept in their browser
 export interface Settings {
   // frameRate is how many frames a second to aim for, and the most that are drawn
@@ -26,6 +30,7 @@ export interface Settings {
   // switchMapsTo is where switching to a map of another dimension goes: back to where the camera
   // last was in it, or to the same place, as the game links dimensions
   switchMapsTo: 'last-place' | 'same-place';
+  crosshair: Crosshair;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -37,6 +42,7 @@ export const DEFAULT_SETTINGS: Settings = {
   smoothLighting: true,
   showFrameRate: false,
   switchMapsTo: 'last-place',
+  crosshair: 'turning',
 };
 
 // Where the settings are kept in the browser, and the relief zoom and resolution that have been
@@ -63,6 +69,7 @@ export function readSettings(): Settings {
     smoothLighting: typeof kept.smoothLighting === 'boolean' ? kept.smoothLighting : DEFAULT_SETTINGS.smoothLighting,
     showFrameRate: typeof kept.showFrameRate === 'boolean' ? kept.showFrameRate : DEFAULT_SETTINGS.showFrameRate,
     switchMapsTo: kept.switchMapsTo === 'same-place' ? 'same-place' : DEFAULT_SETTINGS.switchMapsTo,
+    crosshair: kept.crosshair === 'always' || kept.crosshair === 'never' ? kept.crosshair : DEFAULT_SETTINGS.crosshair,
   };
 }
 

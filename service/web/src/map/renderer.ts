@@ -15,8 +15,8 @@ import { GpuTimer } from './gpu-timer';
 import type { Colour, Light } from './lighting';
 import type { Resolution, Settings } from './settings';
 import {
-  FACES_WIDTH, fragmentShader, pickFragmentShader, RELIEF_FRAGMENT_SHADER, RELIEF_VERTEX_SHADER, SHAPES_WIDTH,
-  VERTEX_SHADER,
+  FACES_WIDTH, fragmentShader, NOTHING_PICKED, pickFragmentShader, RELIEF_FRAGMENT_SHADER, RELIEF_VERTEX_SHADER,
+  SHAPES_WIDTH, SURFACE_STEPS, VERTEX_SHADER,
 } from './shaders';
 
 // Drawing at more than this many pixels for each CSS pixel is a lot slower, and looks much the same
@@ -84,11 +84,15 @@ interface BlockProgram {
 
 const LAYERS: Layer[] = ['solid', 'cutout', 'translucent'];
 
-// PickedBlock is where a block is in the world
+// MOST_PICKED is the most pixels that can be picked at once
+const MOST_PICKED = 3;
+
+// PickedBlock is where a block is in the world, and how high the surface of it that was picked is
 export interface PickedBlock {
   x: number;
   y: number;
   z: number;
+  surface: number;
 }
 
 const EAST = SIDES.indexOf('east');
@@ -174,7 +178,7 @@ export class Renderer {
       cutout: linkBlocks(gl, pickFragmentShader('cutout')),
       translucent: linkBlocks(gl, pickFragmentShader('translucent')),
     };
-    this.picked = new PixelReader(gl);
+    this.picked = new PixelReader(gl, MOST_PICKED);
 
     this.mostFaces = Math.floor(FACES_WIDTH * (gl.getParameter(gl.MAX_TEXTURE_SIZE) as number) * 4 / FACE_WORDS);
     this.multiDraw = gl.getExtension('WEBGL_multi_draw');
@@ -362,33 +366,25 @@ export class Renderer {
     this.drawLayer(camera, matrix, shown, backToFront, caves, 'translucent');
   }
 
-  // startPick draws the blocks at a pixel, measured from the screen's middle in CSS pixels, off the
-  // screen, to find the one in front, as it's drawn in `draw`. `finishPick` gives it once the
-  // graphics chip has drawn it, and only one pick can be started at a time.
-  startPick(camera: Camera, tiles: DrawnTile[], caves: CaveCulling | undefined, right: number, down: number) {
+  // startPick draws the blocks at up to `MOST_PICKED` pixels, measured from the screen's middle in
+  // CSS pixels, off the screen, to find the one in front at each, as they're drawn in `draw`.
+  // `finishPick` gives them once the graphics chip has drawn them, and only one pick can be started
+  // at a time.
+  startPick(
+    camera: Camera, tiles: DrawnTile[], caves: CaveCulling | undefined, pixels: [right: number, down: number][],
+  ) {
     const { gl } = this;
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.picked.framebuffer);
-    gl.viewport(0, 0, 1, 1);
     gl.enable(gl.DEPTH_TEST);
     gl.depthMask(true);
     gl.disable(gl.BLEND);
-    this.picked.clear();
-    const matrix = camera.pixelMatrix(tiles, right, down);
+    this.picked.clear([0, 0, 0, NOTHING_PICKED]);
     const shown = facingsShown(camera);
-    const atPixel = tiles
-      .map(tile => ({ tile, chunks: chunksOnScreen(camera, tile, [right, down]) }))
-      .filter(({ chunks }) => chunks.some(Boolean));
-    for (const layer of LAYERS) {
-      const { program, uniforms } = this.picks[layer];
-      gl.useProgram(program);
-      gl.uniformMatrix4fv(uniforms.matrix, false, matrix);
-      gl.uniform1i(uniforms.order, orderOf(layer, shown));
-      for (const { tile, chunks } of atPixel) {
-        gl.uniform2i(uniforms.corner, tile.pos.x * TILE_WIDTH, tile.pos.z * TILE_WIDTH);
-        this.drawFaces(camera, tile, layer, findRuns(tile, layer, shown, caves, chunks), uniforms.offset);
-      }
-    }
-    this.picked.startReading();
+    pixels.forEach((pixel, i) => {
+      gl.viewport(i, 0, 1, 1);
+      this.drawPixel(camera, tiles, caves, shown, pixel);
+    });
+    this.picked.startReading(pixels.length);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
   }
@@ -403,11 +399,37 @@ export class Renderer {
     return this.picked.isReady();
   }
 
-  // finishPick gives the block that was picked, if there was one, once it's ready, so another pick
-  // can be started
-  finishPick(): PickedBlock | undefined {
-    const [x, y, z, found] = this.picked.finishReading();
-    return found ? { x: x!, y: y!, z: z! } : undefined;
+  // finishPick gives the block that was picked at each pixel, if there was one, once they're ready,
+  // so another pick can be started
+  finishPick(): (PickedBlock | undefined)[] {
+    const pixels = this.picked.finishReading();
+    return Array.from({ length: pixels.length / 4 }, (_, i) => {
+      const [x, y, z, surface] = pixels.subarray(i * 4, i * 4 + 4);
+      if (surface === NOTHING_PICKED) return undefined;
+      return { x: x!, y: y!, z: z!, surface: surface! / SURFACE_STEPS };
+    });
+  }
+
+  // Draws the blocks at a pixel, so the one in front fills the viewport
+  private drawPixel(
+    camera: Camera, tiles: DrawnTile[], caves: CaveCulling | undefined, shown: boolean[],
+    [right, down]: [right: number, down: number],
+  ) {
+    const { gl } = this;
+    const matrix = camera.pixelMatrix(tiles, right, down);
+    const atPixel = tiles
+      .map(tile => ({ tile, chunks: chunksOnScreen(camera, tile, [right, down]) }))
+      .filter(({ chunks }) => chunks.some(Boolean));
+    for (const layer of LAYERS) {
+      const { program, uniforms } = this.picks[layer];
+      gl.useProgram(program);
+      gl.uniformMatrix4fv(uniforms.matrix, false, matrix);
+      gl.uniform1i(uniforms.order, orderOf(layer, shown));
+      for (const { tile, chunks } of atPixel) {
+        gl.uniform2i(uniforms.corner, tile.pos.x * TILE_WIDTH, tile.pos.z * TILE_WIDTH);
+        this.drawFaces(camera, tile, layer, findRuns(tile, layer, shown, caves, chunks), uniforms.offset);
+      }
+    }
   }
 
   // Gives every program the light, and lights the background with daylight

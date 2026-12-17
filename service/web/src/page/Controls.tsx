@@ -29,6 +29,7 @@ export function Controls({ map }: { map: WorldMap }) {
   const [showSettings, setShowSettings] = useState(false);
   return <>
     <Message state={state} />
+    <Crosshair state={state} />
     <Coordinates map={map} />
     {state.settings.showFrameRate && <FrameRate map={map} />}
     {showSettings && <SettingsPanel map={map} state={state} />}
@@ -83,8 +84,15 @@ function messageFor({ worlds, world, stage, problem }: MapState): string | undef
   }
 }
 
-// Coordinates shows where the block under the pointer is, or only its column if the map's seen from
-// straight above
+// Crosshair marks the middle of the screen, fading in and out as it's shown and hidden
+function Crosshair({ state: { settings, turning } }: { state: MapState }) {
+  if (settings.crosshair === 'never') return undefined;
+  const shown = settings.crosshair === 'always' || turning;
+  return <div className="crosshair" data-shown={shown || undefined} aria-hidden="true" />;
+}
+
+// Coordinates shows where the block under the pointer or the crosshair is, or only its column if the
+// map's seen from straight above
 function Coordinates({ map }: { map: WorldMap }) {
   const pointed = useSyncExternalStore(map.subscribeToPointed, map.pointedAt);
   if (!pointed) return undefined;

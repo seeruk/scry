@@ -118,6 +118,46 @@ button:focus-visible,
   gap: 12px;
 }
 
+.crosshair {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: 20px;
+  height: 20px;
+  translate: -50% -50%;
+  /* An outline, so it shows up on light and dark blocks */
+  filter: drop-shadow(0 0 1px rgb(0 0 0 / 90%));
+  opacity: 0;
+  transition: opacity 300ms;
+  pointer-events: none;
+}
+
+.crosshair[data-shown] {
+  opacity: 1;
+  transition-duration: 100ms;
+}
+
+.crosshair::before,
+.crosshair::after {
+  content: '';
+  position: absolute;
+  background: #fff;
+}
+
+.crosshair::before {
+  top: 0;
+  left: 9px;
+  width: 2px;
+  height: 20px;
+}
+
+.crosshair::after {
+  top: 9px;
+  left: 0;
+  width: 20px;
+  height: 2px;
+}
+
 .message[hidden] {
   display: none;
 }

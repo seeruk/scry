@@ -16,8 +16,8 @@ export const DEFAULT_RELIEF_ZOOM = 2.5;
 // straight down
 const TIP_RANGE = 2.4;
 
-// Sea level, which is the middle of what most maps show
-const GROUND = 63;
+// GROUND is sea level, which is the middle of what most maps show
+export const GROUND = 63;
 
 // The game doesn't let anyone go any further than this
 const FURTHEST = 30_000_000;
@@ -98,14 +98,25 @@ export class Camera {
     this.z = clamp(z, -FURTHEST, FURTHEST);
   }
 
-  // zoomBy zooms in by a factor, or out if it's under 1. What's at sea level at a point on the
-  // screen stays there, even as the camera tips over. The point's measured from the screen's
-  // middle.
-  zoomBy(factor: number, right = 0, down = 0) {
+  // zoomBy zooms in by a factor, or out if it's under 1. What's at the height `around` at a point
+  // on the screen stays there, even as the camera tips over, which is the only time the height
+  // matters. The point's measured from the screen's middle.
+  zoomBy(factor: number, right = 0, down = 0, around = GROUND) {
     const across = right / (this.width / 2), up = -down / (this.height / 2);
-    const before = this.groundAt(across, up, GROUND);
+    const before = this.groundAt(across, up, around);
     this.zoom = clamp(this.zoom * factor, MIN_ZOOM, MAX_ZOOM);
-    const after = this.groundAt(across, up, GROUND);
+    const after = this.groundAt(across, up, around);
+    this.moveTo(this.x + before.x - after.x, this.z + before.z - after.z);
+  }
+
+  // turnTo turns the camera to an angle, around what's at the height `around` at a point on the
+  // screen, so that stays there. The point's measured from the screen's middle.
+  turnTo({ yaw, pitch }: Angle, right = 0, down = 0, around = GROUND) {
+    const across = right / (this.width / 2), up = -down / (this.height / 2);
+    const before = this.groundAt(across, up, around);
+    this.yaw = yaw;
+    this.pitch = pitch;
+    const after = this.groundAt(across, up, around);
     this.moveTo(this.x + before.x - after.x, this.z + before.z - after.z);
   }
 
@@ -219,7 +230,8 @@ export class Camera {
     return this.covers(this.screen(margin), square, bottom, top);
   }
 
-  // Gives the screen, past its edges by `margin`, as a share of the way from its middle to its edges
+  // Gives the screen, past its edges by `margin`, which is a share of the way from its middle to
+  // its edges
   private screen(margin: number): ScreenArea {
     return { right: 0, down: 0, width: this.width * (1 + margin), height: this.height * (1 + margin) };
   }

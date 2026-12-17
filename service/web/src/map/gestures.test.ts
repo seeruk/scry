@@ -55,6 +55,24 @@ test('WASD and the arrow keys pan the same way', () => {
   }
 });
 
+test('holding the turn keys is one turn around the middle, until they are all let go', () => {
+  const turns: [right: number, down: number][] = [];
+  const target = { ...recorder().target, turnBy: (_: number, around: [number, number]) => void turns.push(around) };
+  const keys = new HeldKeys();
+  keys.press('KeyQ');
+  keys.moveBy(target, 0.1);
+  keys.press('KeyE');
+  keys.release('KeyQ');
+  keys.moveBy(target, 0.1);
+  keys.release('KeyE');
+  keys.press('KeyQ');
+  keys.moveBy(target, 0.1);
+  expect(turns[0]).toEqual([0, 0]);
+  expect(turns[1]).toBe(turns[0]);
+  expect(turns[2]).toEqual([0, 0]);
+  expect(turns[2]).not.toBe(turns[0]);
+});
+
 test('Q and E turn opposite ways', () => {
   expect(movedBy('KeyQ').turned).toBeCloseTo(-movedBy('KeyE').turned);
 });

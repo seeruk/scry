@@ -2,7 +2,7 @@ import type { DrawnLooks } from '../looks/looks';
 import type { TilePos } from '../tile/mesh';
 import type { Reply, Request } from '../tile/worker';
 import { type Place, readPlace, type Time, type View, writePlace } from './address';
-import { type Angle, Camera, MAX_ZOOM, MIN_ZOOM, nextCorner } from './camera';
+import { type Angle, Camera, GROUND, MAX_ZOOM, MIN_ZOOM, nextCorner } from './camera';
 import { type ClockTime, Clocks } from './clocks';
 import { listenForGestures, listenForPointing } from './gestures';
 import { type Light, type Lighting, lightAt, mixLight, pinnedTicks } from './lighting';
@@ -11,8 +11,9 @@ import { isLowOnMemory } from './memory';
 import {
   frameAim, FrameCounter, leastFrameTime, measureScreenFrame, ReliefZoomFinder, ResolutionFinder, STILL,
 } from './pace';
+import { easedHeight, type Found, heightNear, type Point, SCREEN_MIDDLE } from './picks';
 import { Reliefs } from './reliefs';
-import { Renderer } from './renderer';
+import { type PickedBlock, Renderer } from './renderer';
 import {
   keepFoundReliefZoom, keepFoundResolution, keepSettings, readFoundReliefZoom, readFoundResolution, readSettings,
   type Resolution, type Settings,
@@ -31,6 +32,13 @@ const DEGREE = Math.PI / 180;
 
 // How long the camera takes to move to another angle, in milliseconds
 const SWING_TIME = 350;
+
+// How long a point the map was zoomed or turned around is picked for after, in milliseconds
+const AROUND_PICK_TIME = 1000;
+
+// How long the camera counts as turning for after it last turned around the middle of the screen,
+// in milliseconds
+const TURNING_TIME = 600;
 
 // How long the map has to keep still for before its place is put in the address, in milliseconds.
 // Safari stops pages from changing theirs too often.
@@ -87,6 +95,8 @@ export interface MapState {
   stage: 'loading' | 'waiting' | 'ready';
   // problem is why something couldn't be loaded, if it's still missing
   problem: string | undefined;
+  // turning is whether the camera's turning around the middle of the screen, or just has
+  turning: boolean;
 }
 
 // Pointed is the block under the pointer, or only its column if the map's seen from straight above,
@@ -95,6 +105,13 @@ export interface Pointed {
   x: number;
   y: number | undefined;
   z: number;
+}
+
+// Spot is a point on the screen that's picked: the pointer, the middle of the screen, or the point
+// the map was last zoomed or turned around
+interface Spot {
+  kind: 'pointer' | 'middle' | 'around';
+  at: Point;
 }
 
 // Shown is a map that's being shown, with its tiles and reliefs
@@ -123,7 +140,9 @@ export class WorldMap {
   private readonly listeners = new Set<() => void>();
   // places has where the camera was in each of the shown world's maps it's left, by the map's ID
   private readonly places = new Map<string, { x: number; z: number }>();
-  private swing: { from: Angle; to: Angle; start: number } | undefined;
+  // swing is the camera swinging round to another angle, around what's at the height `around` in
+  // the middle of the screen
+  private swing: { from: Angle; to: Angle; around: number; start: number } | undefined;
   // clocks has the times on the clocks of the shown world's server
   private clocks = new Clocks();
   private readonly reliefZoomFinder = new ReliefZoomFinder(readFoundReliefZoom());
@@ -146,15 +165,27 @@ export class WorldMap {
   // differ from the time that's shown, as an archived world can't show the time on its server.
   private pickedTime: Time = 'live';
   private addressTimer: ReturnType<typeof setTimeout> | undefined;
-  // pointer is where the mouse is over the map, measured from its middle in CSS pixels, and pointed
-  // is what's under it, if there's anything
-  private pointer: [right: number, down: number] | undefined;
+  // pointer is where the mouse is over the map, and pointed is what's under it, if there's anything
+  private pointer: Point | undefined;
   private pointed: Pointed | undefined;
   private readonly pointedListeners = new Set<() => void>();
-  // pickWanted is whether what's under the pointer has to be found again, as it or the map has
-  // moved, and pickFrame is the frame that it's found on, or checked for on the graphics chip
+  // around is the point the map was last zoomed or turned around, if it's not the middle of the
+  // screen, e.g. between the fingers of a pinch, and when it stops being picked
+  private around: { at: Point; until: number } | undefined;
+  // found is what the last pick found, and picking is the spots that are being picked
+  private found: Found[] = [];
+  private picking: Spot[] = [];
+  // pickWanted is whether the spots have to be picked again, as they or the map have moved, and
+  // pickFrame is the frame that they're picked on, or checked for on the graphics chip
   private pickWanted = false;
   private pickFrame: number | undefined;
+  // turnHeight is the height the camera turns around at the last turn's point on the screen, and
+  // when it was last eased, in milliseconds. It eases towards `target`, the height that was found
+  // at the point when the turn started, or when the map last moved under it.
+  private turnHeight: { height: number; point: Point; at: number; target: number | undefined } = {
+    height: GROUND, point: SCREEN_MIDDLE, at: -Infinity, target: undefined,
+  };
+  private turningTimer: ReturnType<typeof setTimeout> | undefined;
 
   // Throws if the browser can't draw maps
   constructor(canvas: HTMLCanvasElement) {
@@ -163,7 +194,7 @@ export class WorldMap {
       worlds: undefined, world: undefined, map: undefined, view: 'isometric', time: 'live',
       canZoomIn: true, canZoomOut: true,
       settings, reliefZoom: this.reliefZoomFor(settings), resolution: this.resolutionFor(settings),
-      screenFrameRate: undefined, stage: 'loading', problem: undefined,
+      screenFrameRate: undefined, stage: 'loading', problem: undefined, turning: false,
     };
     this.camera.reliefZoom = this.state.reliefZoom;
     void measureScreenFrame().then(time => {
@@ -215,24 +246,34 @@ export class WorldMap {
   }
 
   pan(right: number, down: number) {
+    this.forgetTurnTarget();
     this.camera.pan(right, down);
     this.updateAfterMove();
   }
 
-  // zoomBy zooms in by a factor, or out if it's under 1, around a point from the screen's middle
+  // zoomBy zooms in by a factor, or out if it's under 1, around what's at a point from the screen's
+  // middle
   zoomBy(factor: number, right = 0, down = 0) {
-    this.camera.zoomBy(factor, right, down);
+    this.forgetTurnTarget();
+    const point: Point = [right, down];
+    this.pickAround(point);
+    this.camera.zoomBy(factor, right, down, heightNear(this.found, point));
     this.updateAfterMove();
   }
 
-  // turnBy turns the map around the middle of the screen. The top-down view always has north at the
-  // top, so it doesn't turn.
-  turnBy(radians: number) {
+  // turnBy turns the map around what's at a point from the screen's middle, which is the same array
+  // for the whole of a turn. It goes around the height of what was there when the turn started,
+  // even if that's covered up as it turns. The top-down view always has north at the top, so it
+  // doesn't turn.
+  turnBy(radians: number, around: Point) {
     if (this.state.view === 'top-down') return;
     // It might not have finished tipping over from the top-down view
     this.swing = undefined;
-    this.camera.pitch = ANGLES.isometric.pitch;
-    this.camera.yaw += radians;
+    this.pickAround(around);
+    this.easeTurnHeight(around, performance.now());
+    const angle = { yaw: this.camera.yaw + radians, pitch: ANGLES.isometric.pitch };
+    this.camera.turnTo(angle, ...around, this.turnHeight.height);
+    if (isMiddle(around)) this.markTurning();
     this.updateAfterMove();
   }
 
@@ -425,16 +466,57 @@ export class WorldMap {
     this.changeState({ resolution });
   }
 
-  // Swings the camera from where it's looking to an angle, turning it as far as their yaws are
-  // apart, even if that's more than half a turn
+  // Swings the camera from where it's looking to an angle, around what's in the middle of the
+  // screen, turning it as far as their yaws are apart, even if that's more than half a turn
   private swingTo(to: Angle) {
-    this.swing = { from: { yaw: this.camera.yaw, pitch: this.camera.pitch }, to, start: performance.now() };
+    const now = performance.now();
+    // Each swing is a turn of its own
+    this.easeTurnHeight([0, 0], now);
+    const from = { yaw: this.camera.yaw, pitch: this.camera.pitch };
+    this.swing = { from, to, around: this.turnHeight.height, start: now };
+    this.markTurning();
     this.redraw();
+  }
+
+  // Eases `turnHeight` on to a time, for a turn around a point, which is the same array for the
+  // whole of the turn. A turn of its own starts at the height that's found at its point, rather
+  // than easing to it.
+  private easeTurnHeight(point: Point, now: number) {
+    const { height, point: last, at, target } = this.turnHeight;
+    const isSameTurn = point === last;
+    const to = isSameTurn && target !== undefined ? target : heightNear(this.found, point);
+    const elapsed = isSameTurn ? now - at : Infinity;
+    this.turnHeight = { height: easedHeight(height, to ?? GROUND, elapsed), point, at: now, target: to };
+  }
+
+  // Forgets the height that the turn goes around, as the map's moved under its point, so it's
+  // found again
+  private forgetTurnTarget() {
+    this.turnHeight = { ...this.turnHeight, target: undefined };
+  }
+
+  // Keeps a point the map's zoomed or turned around picked for a moment, unless it's the middle of
+  // the screen, which always is
+  private pickAround(point: Point) {
+    if (!isMiddle(point)) this.around = { at: point, until: performance.now() + AROUND_PICK_TIME };
+  }
+
+  // Says the camera's turning around the middle of the screen, until a moment after it last turns
+  private markTurning() {
+    this.changeState({ turning: true });
+    clearTimeout(this.turningTimer);
+    this.turningTimer = setTimeout(() => this.changeState({ turning: false }), TURNING_TIME);
   }
 
   private updateAfterMove() {
     this.lastMoved = performance.now();
     this.changeState({ canZoomIn: this.camera.zoom < MAX_ZOOM, canZoomOut: this.camera.zoom > MIN_ZOOM });
+    this.writeAddressSoon();
+    this.redraw();
+  }
+
+  // Puts where the camera is in the page's address, once it's kept still for a moment
+  private writeAddressSoon() {
     clearTimeout(this.addressTimer);
     this.addressTimer = setTimeout(() => {
       const { x, z, zoom } = this.camera;
@@ -444,7 +526,6 @@ export class WorldMap {
       const time = this.pickedTime;
       history.replaceState(null, '', writePlace({ world: world?.id, map, x, z, zoom, view, rotation, time }));
     }, ADDRESS_DELAY);
-    this.redraw();
   }
 
   private resize(canvas: HTMLCanvasElement) {
@@ -592,15 +673,13 @@ export class WorldMap {
     });
   }
 
-  // pointAt follows the mouse to a point on the map, measured from its middle in CSS pixels, or to
-  // undefined once it's left
-  private pointAt(pointer: [right: number, down: number] | undefined) {
+  // pointAt follows the mouse to a point on the map, or to undefined once it's left
+  private pointAt(pointer: Point | undefined) {
     this.pointer = pointer;
-    if (pointer) this.pickSoon();
-    else this.showPointed(undefined);
+    this.pickSoon();
   }
 
-  // Finds what's under the pointer again soon, as it or the map has moved
+  // Picks the spots again soon, as they or the map have moved
   private pickSoon() {
     this.pickWanted = true;
     this.pickFrame ??= requestAnimationFrame(() => this.continuePicking());
@@ -615,8 +694,7 @@ export class WorldMap {
         this.pickFrame = requestAnimationFrame(() => this.continuePicking());
         return;
       }
-      const block = this.renderer.finishPick();
-      this.showPointed(this.pointer && block);
+      this.recordPicked(this.renderer.finishPick());
     }
     if (!this.pickWanted) return;
     this.pickWanted = false;
@@ -624,20 +702,51 @@ export class WorldMap {
     if (this.renderer.isPicking()) this.pickFrame = requestAnimationFrame(() => this.continuePicking());
   }
 
-  // Finds what's under the pointer, by starting a pick on the graphics chip, or straight away for
-  // only the column when the map's seen from straight above
+  // Finds what's at each spot, by starting a pick on the graphics chip. Seen from straight above,
+  // only the column under the readout's point is shown, so that's worked out straight away. Nothing
+  // can be picked from the map's reliefs, so what was found before is forgotten.
   private pick() {
-    if (!this.pointer || !this.shown) {
-      this.showPointed(undefined);
+    const fromAbove = this.isFromAbove();
+    const readout = this.readoutPoint();
+    if (!readout) this.showPointed(undefined);
+    else if (fromAbove) this.showPointed({ ...this.camera.columnAt(...readout), y: undefined });
+    if (!this.shown || this.camera.isFlat()) {
+      this.found = [];
       return;
     }
-    const [right, down] = this.pointer;
-    if (this.state.view === 'top-down' || this.camera.isFlat()) {
-      this.showPointed({ ...this.camera.columnAt(right, down), y: undefined });
-      return;
-    }
+    this.picking = this.spotsToPick(fromAbove, performance.now());
     const { tiles } = this.shown;
-    this.renderer.startPick(this.camera, tiles.inView(this.camera), tiles.caves, right, down);
+    this.renderer.startPick(this.camera, tiles.inView(this.camera), tiles.caves, this.picking.map(({ at }) => at));
+  }
+
+  // Gives the spots to pick, which leave out the pointer when only its column is shown
+  private spotsToPick(fromAbove: boolean, now: number): Spot[] {
+    const spots: Spot[] = [{ kind: 'middle', at: SCREEN_MIDDLE }];
+    if (this.pointer && !fromAbove) spots.push({ kind: 'pointer', at: this.pointer });
+    if (this.around && now < this.around.until) spots.push({ kind: 'around', at: this.around.at });
+    return spots;
+  }
+
+  // isFromAbove is whether the map's seen from straight above, so only the columns of blocks can be
+  // told apart
+  private isFromAbove(): boolean {
+    return this.state.view === 'top-down' || this.camera.isFlat();
+  }
+
+  // Gives the point whose coordinates are shown: the pointer, or the middle of the screen if
+  // there's no pointer and the crosshair's always shown
+  private readoutPoint(): Point | undefined {
+    if (this.pointer) return this.pointer;
+    return this.state.settings.crosshair === 'always' ? SCREEN_MIDDLE : undefined;
+  }
+
+  // Keeps what was found at each spot that was picked, and shows what's at the readout's point if
+  // it was one of them, unless only its column is shown
+  private recordPicked(blocks: (PickedBlock | undefined)[]) {
+    this.found = this.picking.map(({ at }, i) => ({ at, block: blocks[i] }));
+    if (!this.readoutPoint() || this.isFromAbove()) return;
+    const readout = this.picking.findIndex(({ kind }) => kind === (this.pointer ? 'pointer' : 'middle'));
+    if (readout >= 0) this.showPointed(blocks[readout]);
   }
 
   private showPointed(pointed: Pointed | undefined) {
@@ -660,7 +769,7 @@ export class WorldMap {
     }
     this.redrawAsDayGoesBy();
     this.renderer.timer.measure(now, () => this.drawShown());
-    if (this.pointer) this.pickSoon();
+    this.pickSoon();
     // A frame after something was added to the graphics chip can be late from adding it, which
     // doesn't say how long drawing takes, so it isn't timed
     if (added) return;
@@ -719,13 +828,19 @@ export class WorldMap {
 
   private continueSwing(now: number) {
     if (!this.swing) return;
-    const { from, to, start } = this.swing;
+    const { from, to, around, start } = this.swing;
     const done = reducedMotion() ? 1 : Math.min(1, Math.max(0, (now - start) / SWING_TIME));
     const eased = done * done * (3 - 2 * done);
-    this.camera.yaw = from.yaw + (to.yaw - from.yaw) * eased;
-    this.camera.pitch = from.pitch + (to.pitch - from.pitch) * eased;
-    if (done < 1) this.redraw();
-    else this.swing = undefined;
+    const angle = { yaw: from.yaw + (to.yaw - from.yaw) * eased, pitch: from.pitch + (to.pitch - from.pitch) * eased };
+    this.camera.turnTo(angle, ...SCREEN_MIDDLE, around);
+    if (done < 1) {
+      this.redraw();
+      return;
+    }
+    this.swing = undefined;
+    this.markTurning();
+    // Swinging round moves the camera too
+    this.writeAddressSoon();
   }
 
   // Fades the light from how it was last drawn to how it is, over `time` milliseconds
@@ -779,4 +894,9 @@ function nearestTurnOf(yaw: number, near: number): number {
 
 function reducedMotion(): boolean {
   return matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+// Finds whether a point is the middle of the screen
+function isMiddle([right, down]: Point): boolean {
+  return right === 0 && down === 0;
 }

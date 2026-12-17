@@ -3,7 +3,9 @@
 export interface GestureTarget {
   pan(right: number, down: number): void;
   zoomBy(factor: number, right: number, down: number): void;
-  turnBy(radians: number): void;
+  // turnBy turns around a point, which is the same array for the whole of a turn, e.g. a drag, or
+  // the time keys are held
+  turnBy(radians: number, around: [right: number, down: number]): void;
   // turnToNextCorner turns clockwise on the screen to the next corner if `direction` is 1, or
   // anticlockwise if it's -1
   turnToNextCorner(direction: 1 | -1): void;
@@ -61,6 +63,9 @@ export function cornerTurn({ code, shiftKey }: Pick<KeyboardEvent, 'code' | 'shi
 // HeldKeys is which of the keys that move the map are held down, by their codes
 export class HeldKeys {
   private readonly held = new Set<string>();
+  // turningAround is the middle of the canvas, as a new array each time keys that turn the map are
+  // held
+  private turningAround: [right: number, down: number] | undefined;
 
   // tracks gives whether a key moves the map while it's held, or speeds it up
   static tracks(code: string): boolean {
@@ -73,10 +78,12 @@ export class HeldKeys {
 
   release(code: string) {
     this.held.delete(code);
+    if (![...this.held].some(held => TURN_KEYS.has(held))) this.turningAround = undefined;
   }
 
   releaseAll() {
     this.held.clear();
+    this.turningAround = undefined;
   }
 
   // isMoving gives whether any key that pans or turns the map is held
@@ -100,7 +107,9 @@ export class HeldKeys {
       const distance = KEY_PAN_SPEED * (fast ? FAST_PAN : 1) * seconds;
       target.pan(right / length * distance, down / length * distance);
     }
-    if (turn !== 0) target.turnBy(Math.sign(turn) * KEY_TURN_SPEED * seconds);
+    if (turn === 0) return;
+    this.turningAround ??= [0, 0];
+    target.turnBy(Math.sign(turn) * KEY_TURN_SPEED * seconds, this.turningAround);
   }
 }
 
@@ -154,16 +163,21 @@ function isTyping(target: EventTarget | null): boolean {
   return target.isContentEditable || ['INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName);
 }
 
-// One pointer pans, or turns with Shift or the right button held, and two also zoom
+// One pointer pans, or turns with Shift or the right button held, around where it started turning,
+// and two also zoom
 function listenForPointers(canvas: HTMLCanvasElement, target: GestureTarget) {
   const pointers = new Map<number, { x: number; y: number }>();
+  let turningAround: [right: number, down: number] | undefined;
 
   canvas.addEventListener('pointerdown', event => {
     canvas.setPointerCapture(event.pointerId);
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
   });
   for (const type of ['pointerup', 'pointercancel'] as const) {
-    canvas.addEventListener(type, event => pointers.delete(event.pointerId));
+    canvas.addEventListener(type, event => {
+      pointers.delete(event.pointerId);
+      turningAround = undefined;
+    });
   }
   canvas.addEventListener('contextmenu', event => event.preventDefault());
 
@@ -184,8 +198,10 @@ function listenForPointers(canvas: HTMLCanvasElement, target: GestureTarget) {
         target.zoomBy(factor, ...fromMiddle(canvas, (after.x + other.x) / 2, (after.y + other.y) / 2));
       }
     } else if (event.shiftKey || event.buttons & 2) {
-      target.turnBy(-right * TURN_SPEED);
+      turningAround ??= fromMiddle(canvas, before.x, before.y);
+      target.turnBy(-right * TURN_SPEED, turningAround);
     } else {
+      turningAround = undefined;
       target.pan(right, down);
     }
   });

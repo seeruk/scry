@@ -19,6 +19,13 @@ export const FACES_WIDTH = 2048;
 // in front of the fluid's.
 const GROWTH = 1 + 1 / 4096;
 
+// SURFACE_STEPS is how many parts of a block high a picked surface is given in. Its height is a
+// whole number of them.
+export const SURFACE_STEPS = 256;
+
+// NOTHING_PICKED is what's picked where there's nothing, in place of the surface's height
+export const NOTHING_PICKED = -(2 ** 31);
+
 // CUT_OFF is how opaque a pixel of a cut-out's texture has to be to be drawn
 const CUT_OFF = 0.4;
 
@@ -76,6 +83,8 @@ out vec3 colour;
 flat out float depth;
 // place is the first of the face's words, which has where its block is in the tile
 flat out uint place;
+// worldY is how high the face is in the world
+out float worldY;
 
 // The face's words
 uvec4 face;
@@ -120,6 +129,7 @@ void main() {
   gl_Position = matrix * vec4(block + grown + offset, 1.0);
   depth = float(face.y >> 26);
   place = face.x;
+  worldY = block.y + grown.y;
 
   int tintIndex = int(face.z >> 28 | face.w >> 28 << 4);
   vec3 tint = texelFetch(tints, ivec2(tintIndex, 0), 0).rgb;
@@ -195,8 +205,9 @@ const MAIN_ENDS: Record<Layer, string> = {
   result = mix(texel, average, tipped) * vec4(colour, 1.0);`,
 };
 
-// pickFragmentShader gives the block that a face in a layer is on, where the face can be seen. A
-// cut-out's holes are left out as they're drawn, and so are the clear parts of a translucent face.
+// pickFragmentShader gives the block that a face in a layer is on, and how high the face is, where
+// the face can be seen. A cut-out's holes are left out as they're drawn, and so are the clear parts
+// of a translucent face.
 export function pickFragmentShader(layer: Layer): string {
   return `#version 300 es
 precision highp float;
@@ -210,6 +221,7 @@ uniform ivec2 corner;
 in vec2 uv;
 flat in vec4 cell;
 flat in uint place;
+in float worldY;
 
 out ivec4 picked;
 
@@ -219,9 +231,11 @@ void main() {
   vec2 at = clamp(uv, cell.xy + halfPixel, cell.xy + cell.z - halfPixel);
   float alpha = texture(atlas, vec3(at, cell.w)).a;
 ${PICK_DISCARDS[layer]}
-  // The last number says there's a block
   picked = ivec4(
-    corner.x + int(place & 127u), int(place >> 14 & 4095u) + ${LOWEST_Y}, corner.y + int(place >> 7 & 127u), 1);
+    corner.x + int(place & 127u),
+    int(place >> 14 & 4095u) + ${LOWEST_Y},
+    corner.y + int(place >> 7 & 127u),
+    int(round(worldY * ${SURFACE_STEPS}.0)));
 }`;
 }
 
