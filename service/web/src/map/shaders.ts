@@ -82,10 +82,13 @@ float fluidHeight(uint at) {
   return float(heights & 255u) / 255.0;
 }
 
+// Each face is 2 triangles, split between its first and third corners
+const int CORNERS[6] = int[6](0, 1, 2, 0, 2, 3);
+
 void main() {
-  int index = gl_VertexID / 4;
+  int index = gl_VertexID / 6;
   face = texelFetch(faces, ivec2(index % ${FACES_WIDTH}, index / ${FACES_WIDTH}), 0);
-  int corner = gl_VertexID % 4;
+  int corner = CORNERS[gl_VertexID % 6];
   vec4 position = shape(corner);
   uv = vec2(position.w, shape(4)[corner]);
   cell = shape(5);

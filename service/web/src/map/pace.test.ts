@@ -1,14 +1,16 @@
 import { expect, test } from 'vitest';
 import { MAX_RELIEF_ZOOM, MIN_RELIEF_ZOOM } from './camera';
-import { FrameCounter, ReliefZoomFinder } from './pace';
-import type { FrameRate } from './settings';
+import { frameAim, FrameCounter, ReliefZoomFinder, ResolutionFinder } from './pace';
 
-// framesOf records frames that each come `sinceLast` milliseconds after the last, aiming for 60 a
-// second unless `frameRate` says otherwise, and says whether any of them moved the zoom
-function framesOf(finder: ReliefZoomFinder, count: number, sinceLast: number, frameRate: FrameRate = 60): boolean {
-  let moved = false;
-  for (let i = 0; i < count; i++) moved = finder.recordFrame(sinceLast, frameRate) || moved;
-  return moved;
+// framesOf records frames that each come `sinceLast` milliseconds after the last, aiming for each
+// to take as long as at 60 frames a second unless `aim` says otherwise, and says whether any of
+// them changed what the finder found
+function framesOf(
+  finder: ReliefZoomFinder | ResolutionFinder, count: number, sinceLast: number, aim = 1000 / 60,
+): boolean {
+  let changed = false;
+  for (let i = 0; i < count; i++) changed = finder.recordFrame(sinceLast, aim) || changed;
+  return changed;
 }
 
 test('blocks are drawn less far out once too many frames are late, and further out when none are', () => {
@@ -21,21 +23,12 @@ test('blocks are drawn less far out once too many frames are late, and further o
   expect(fast.zoom).toBeLessThan(2.5);
 });
 
-test('frames are on time if they come as often as the screen shows them', () => {
+test('frames are aimed to come as often as the screen shows them, if that is less often', () => {
   // A screen that shows 30 frames a second, e.g. on a phone saving its battery
-  const finder = Object.assign(new ReliefZoomFinder(2.5), { screenFrame: 1000 / 30 });
-  framesOf(finder, 60, 34);
-  expect(finder.zoom).toBeLessThan(2.5);
-});
-
-test("aiming for as many frames as the screen shows, frames are late if they miss the screen's", () => {
-  // A screen that shows 120 frames a second, which frames at 60 a second keep up with half of
-  const screen = () => Object.assign(new ReliefZoomFinder(2.5), { screenFrame: 1000 / 120 });
-  const slow = screen(), fast = screen();
-  framesOf(slow, 60, 16.7, 'screen');
-  framesOf(fast, 60, 8.4, 'screen');
-  expect(slow.zoom).toBeGreaterThan(2.5);
-  expect(fast.zoom).toBeLessThan(2.5);
+  expect(frameAim(60, 1000 / 30)).toBe(1000 / 30);
+  // A screen that shows 120 frames a second
+  expect(frameAim(60, 1000 / 120)).toBe(1000 / 60);
+  expect(frameAim('screen', 1000 / 120)).toBe(1000 / 120);
 });
 
 test("frames after the map's still don't count, and the zoom stays within its limits", () => {
@@ -47,6 +40,24 @@ test("frames after the map's still don't count, and the zoom stays within its li
   const slow = new ReliefZoomFinder(MAX_RELIEF_ZOOM);
   framesOf(slow, 60, 40);
   expect(slow.zoom).toBe(MAX_RELIEF_ZOOM);
+});
+
+test('full resolution is tried once no frames are late at half, and kept if few are late', () => {
+  const finder = new ResolutionFinder('half');
+  expect(framesOf(finder, 60, 30)).toBe(false);
+  expect(finder.resolution).toBe('half');
+  expect(framesOf(finder, 60, 16.7)).toBe(true);
+  expect(finder.resolution).toBe('full');
+  expect(framesOf(finder, 5, 30) || framesOf(finder, 55, 16.7)).toBe(false);
+  expect(finder.resolution).toBe('full');
+});
+
+test("half resolution is gone back to if too many frames are late at full, and full isn't tried again", () => {
+  const finder = new ResolutionFinder('full');
+  expect(framesOf(finder, 60, 40)).toBe(true);
+  expect(finder.resolution).toBe('half');
+  expect(framesOf(finder, 60, 16.7)).toBe(false);
+  expect(finder.resolution).toBe('half');
 });
 
 test('only frames drawn in the last second are counted', () => {

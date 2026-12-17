@@ -9,7 +9,7 @@ import type { Camera } from './camera';
 import type { CaveCulling } from './cave-culling';
 import { GpuTimer } from './gpu-timer';
 import type { Colour, Light } from './lighting';
-import type { Settings } from './settings';
+import type { Resolution, Settings } from './settings';
 import {
   FACES_WIDTH, fragmentShader, RELIEF_FRAGMENT_SHADER, RELIEF_VERTEX_SHADER, SHAPES_WIDTH, VERTEX_SHADER,
 } from './shaders';
@@ -36,14 +36,14 @@ interface Faces {
   ends: Uint32Array;
 }
 
-// Runs is what's drawn of a layer of a tile's faces, as the counts and offsets of indices that draw
-// each run. It's kept until the sections cave culling has seen in the tile change, which `changes`
-// counts.
+// Runs is what's drawn of a layer of a tile's faces, as the first vertex of each run, and how many
+// vertices it has. It's kept until the sections cave culling has seen in the tile change, which
+// `changes` counts.
 interface Runs {
   faces: Faces;
   changes: number;
+  firsts: Int32Array;
   counts: Int32Array;
-  offsets: Int32Array;
 }
 
 // The most runs of a layer of a tile's faces that are drawn. In some browsers at least, each run
@@ -54,8 +54,9 @@ const MOST_RUNS = 4;
 const FACES_UNIT = 5;
 const TINTS_UNIT = 6;
 
-// Each face is 2 triangles, split between its first and third corners
-const FACE_TRIANGLES = [0, 1, 2, 0, 2, 3];
+// How many vertices each face is drawn with, as 2 triangles. Faces are drawn without an index
+// buffer, as Safari on an old iPad closed the page after drawing enough different parts of one.
+const FACE_VERTICES = 6;
 
 // BlockProgram draws the faces in one layer
 interface BlockProgram {
@@ -90,12 +91,10 @@ export class Renderer {
   private readonly reliefs: WebGLProgram;
   private readonly multiDraw: WEBGL_multi_draw | null;
   private readonly runs = new WeakMap<Faces, Runs>();
-  // indices has FACE_TRIANGLES for each face, for up to `faces` faces in one draw
-  private readonly indices: { buffer: WebGLBuffer; faces: number };
   private readonly reliefUniforms: Record<'matrix' | 'offset' | 'width' | 'pixels' | 'pixelWidth', WebGLUniformLocation | null>;
   private background: Colour = [0, 0, 0];
   private light: Light = { daylight: [1, 1, 1], blockLight: [1, 1, 1], sky: 0 };
-  private resolution: Settings['resolution'];
+  private resolution: Resolution;
   private smoothEdges: boolean;
   // size is the canvas's size on the page, in CSS pixels
   private size = { width: 1, height: 1 };
@@ -103,7 +102,8 @@ export class Renderer {
   // Throws if the browser can't use WebGL 2. Anti-aliasing can't be changed once it's made.
   constructor(
     private readonly canvas: HTMLCanvasElement,
-    { antialiasing, resolution, smoothEdges }: Pick<Settings, 'antialiasing' | 'resolution' | 'smoothEdges'>,
+    { antialiasing, smoothEdges }: Pick<Settings, 'antialiasing' | 'smoothEdges'>,
+    resolution: Resolution,
   ) {
     const gl = canvas.getContext('webgl2', {
       alpha: false, antialias: antialiasing, powerPreference: 'high-performance',
@@ -130,8 +130,6 @@ export class Renderer {
     };
 
     this.multiDraw = gl.getExtension('WEBGL_multi_draw');
-    this.indices = { buffer: gl.createBuffer(), faces: 0 };
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.indices.buffer);
     gl.enable(gl.CULL_FACE);
     // Some of a model's faces are in the same place, where the later one goes on top
     gl.depthFunc(gl.LEQUAL);
@@ -151,7 +149,7 @@ export class Renderer {
   }
 
   // setResolution draws at another resolution, from the next frame
-  setResolution(resolution: Settings['resolution']) {
+  setResolution(resolution: Resolution) {
     this.resolution = resolution;
     this.resize(this.size.width, this.size.height);
   }
@@ -337,7 +335,6 @@ export class Renderer {
     if (count < words.length / FACE_WORDS) {
       console.warn(`A tile has ${words.length / FACE_WORDS} faces in a layer, so only ${most} of them are drawn`);
     }
-    this.fitIndices(count);
 
     gl.activeTexture(gl.TEXTURE0 + FACES_UNIT);
     const texture = gl.createTexture();
@@ -374,20 +371,6 @@ export class Renderer {
     return texture;
   }
 
-  // Makes sure there are indices for at least `faces` faces, with room to spare
-  private fitIndices(faces: number) {
-    if (faces <= this.indices.faces) return;
-    const { gl } = this;
-    const fit = Math.max(faces, this.indices.faces * 2);
-    const indices = new Uint32Array(fit * FACE_TRIANGLES.length);
-    for (let face = 0; face < fit; face++) {
-      FACE_TRIANGLES.forEach((corner, i) => indices[face * FACE_TRIANGLES.length + i] = face * 4 + corner);
-    }
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.indices.buffer);
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
-    this.indices.faces = fit;
-  }
-
   // Draws every tile's faces in a layer, with the `facing`s that `shown` is true for
   private drawLayer(
     camera: Camera, matrix: Float32Array, shown: boolean[], tiles: DrawnTile[], caves: CaveCulling, layer: Layer,
@@ -404,7 +387,7 @@ export class Renderer {
   }
 
   private drawFaces(camera: Camera, tile: DrawnTile, runs: Runs, offset: WebGLUniformLocation | null) {
-    const { faces, counts, offsets } = runs;
+    const { faces, counts, firsts } = runs;
     if (counts.length === 0) return;
     const { gl } = this;
     gl.uniform3f(offset, ...camera.offset(tile.pos));
@@ -413,10 +396,10 @@ export class Renderer {
     gl.activeTexture(gl.TEXTURE0 + TINTS_UNIT);
     gl.bindTexture(gl.TEXTURE_2D, tile.tints);
     if (this.multiDraw) {
-      this.multiDraw.multiDrawElementsWEBGL(gl.TRIANGLES, counts, 0, gl.UNSIGNED_INT, offsets, 0, counts.length);
+      this.multiDraw.multiDrawArraysWEBGL(gl.TRIANGLES, firsts, 0, counts, 0, counts.length);
       return;
     }
-    counts.forEach((count, i) => gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, offsets[i]!));
+    counts.forEach((count, i) => gl.drawArrays(gl.TRIANGLES, firsts[i]!, count));
   }
 
   // Gives the runs of a layer of a tile's faces to draw, with the `facing`s that `shown` is true
@@ -426,12 +409,11 @@ export class Renderer {
     const kept = this.runs.get(faces);
     if (kept?.changes === changes) return kept;
     const runs = runsShown(faces.ends, shown, caves.seenIn(tile)!, MOST_RUNS);
-    // Each run's indices start where its first face's do, in bytes
     const counted = {
       faces,
       changes,
-      counts: Int32Array.from(runs, ([start, end]) => (end - start) * FACE_TRIANGLES.length),
-      offsets: Int32Array.from(runs, ([start]) => start * FACE_TRIANGLES.length * 4),
+      firsts: Int32Array.from(runs, ([start]) => start * FACE_VERTICES),
+      counts: Int32Array.from(runs, ([start, end]) => (end - start) * FACE_VERTICES),
     };
     this.runs.set(faces, counted);
     return counted;

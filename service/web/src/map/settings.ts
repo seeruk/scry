@@ -3,6 +3,9 @@ import { clamp, DEFAULT_RELIEF_ZOOM, MAX_RELIEF_ZOOM, MIN_RELIEF_ZOOM } from './
 // FrameRate is how many frames a second to aim for, or `screen` for as many as the screen shows
 export type FrameRate = 60 | 30 | 'screen';
 
+// Resolution is how many of the screen's pixels are drawn
+export type Resolution = 'full' | 'half';
+
 // Settings is how a visitor likes maps drawn on their device, which is kept in their browser
 export interface Settings {
   // frameRate is how many frames a second to aim for, and the most that are drawn
@@ -10,8 +13,8 @@ export interface Settings {
   // reliefZoom is how far out blocks are drawn, as a Camera's, or `auto` to find what suits the
   // device
   reliefZoom: number | 'auto';
-  // resolution is how many of the screen's pixels are drawn
-  resolution: 'full' | 'half';
+  // resolution is how many of the screen's pixels are drawn, or `auto` to suit the device
+  resolution: Resolution | 'auto';
   antialiasing: boolean;
   // smoothEdges blends the edges of see-through parts of textures, e.g. leaves, which needs
   // anti-aliasing
@@ -28,7 +31,7 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Settings = {
   frameRate: 60,
   reliefZoom: 'auto',
-  resolution: 'full',
+  resolution: 'auto',
   antialiasing: true,
   smoothEdges: true,
   smoothLighting: true,
@@ -36,9 +39,11 @@ export const DEFAULT_SETTINGS: Settings = {
   switchMapsTo: 'last-place',
 };
 
-// Where the settings are kept in the browser, and the relief zoom that's been found to suit it
+// Where the settings are kept in the browser, and the relief zoom and resolution that have been
+// found to suit it
 const SETTINGS_KEY = 'scry.settings';
 const FOUND_RELIEF_ZOOM_KEY = 'scry.reliefZoom';
+const FOUND_RESOLUTION_KEY = 'scry.resolution';
 
 // readSettings gives the settings kept in the browser, with the defaults for any that are missing
 // or wrong
@@ -50,7 +55,9 @@ export function readSettings(): Settings {
     reliefZoom: typeof reliefZoom === 'number' && Number.isFinite(reliefZoom)
       ? clamp(reliefZoom, MIN_RELIEF_ZOOM, MAX_RELIEF_ZOOM)
       : DEFAULT_SETTINGS.reliefZoom,
-    resolution: kept.resolution === 'half' ? 'half' : DEFAULT_SETTINGS.resolution,
+    resolution: kept.resolution === 'full' || kept.resolution === 'half'
+      ? kept.resolution
+      : DEFAULT_SETTINGS.resolution,
     antialiasing: typeof kept.antialiasing === 'boolean' ? kept.antialiasing : DEFAULT_SETTINGS.antialiasing,
     smoothEdges: typeof kept.smoothEdges === 'boolean' ? kept.smoothEdges : DEFAULT_SETTINGS.smoothEdges,
     smoothLighting: typeof kept.smoothLighting === 'boolean' ? kept.smoothLighting : DEFAULT_SETTINGS.smoothLighting,
@@ -74,6 +81,17 @@ export function readFoundReliefZoom(): number {
 // keepFoundReliefZoom keeps the relief zoom that's been found to suit the device in the browser
 export function keepFoundReliefZoom(zoom: number) {
   writeJson(FOUND_RELIEF_ZOOM_KEY, zoom);
+}
+
+// readFoundResolution gives the resolution that's been found to suit the device, or half if none
+// has been yet
+export function readFoundResolution(): Resolution {
+  return readJson(FOUND_RESOLUTION_KEY) === 'full' ? 'full' : 'half';
+}
+
+// keepFoundResolution keeps the resolution that's been found to suit the device in the browser
+export function keepFoundResolution(resolution: Resolution) {
+  writeJson(FOUND_RESOLUTION_KEY, resolution);
 }
 
 // Browsers can refuse to keep anything, e.g. in private windows, so nothing's kept then

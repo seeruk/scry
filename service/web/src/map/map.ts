@@ -8,10 +8,15 @@ import { listenForGestures } from './gestures';
 import { type Light, lightAt, mixLight, pinnedTicks } from './lighting';
 import { backgroundOf, type MapDetails, samePlace } from './maps';
 import { isLowOnMemory } from './memory';
-import { FrameCounter, leastFrameTime, measureScreenFrame, ReliefZoomFinder, STILL } from './pace';
+import {
+  frameAim, FrameCounter, leastFrameTime, measureScreenFrame, ReliefZoomFinder, ResolutionFinder, STILL,
+} from './pace';
 import { Reliefs } from './reliefs';
 import { Renderer } from './renderer';
-import { keepFoundReliefZoom, keepSettings, readFoundReliefZoom, readSettings, type Settings } from './settings';
+import {
+  keepFoundReliefZoom, keepFoundResolution, keepSettings, readFoundReliefZoom, readFoundResolution, readSettings,
+  type Resolution, type Settings,
+} from './settings';
 import { Tiles } from './tiles';
 import { workerCount, Workers } from './workers';
 
@@ -71,6 +76,9 @@ export interface MapState {
   settings: Settings;
   // reliefZoom is how far out blocks are drawn, which is found for the device if it's set to `auto`
   reliefZoom: number;
+  // resolution is how many of the screen's pixels are drawn, which is found for the device if it's
+  // set to `auto`
+  resolution: Resolution;
   // screenFrameRate is how many frames a second the screen shows, once it's been measured
   screenFrameRate: number | undefined;
   // stage is `waiting` while the service doesn't have what maps are drawn with yet
@@ -108,11 +116,17 @@ export class WorldMap {
   private swing: { from: Angle; to: Angle; start: number } | undefined;
   private readonly clocks = new Clocks();
   private readonly reliefZoomFinder = new ReliefZoomFinder(readFoundReliefZoom());
+  private readonly resolutionFinder = new ResolutionFinder(readFoundResolution());
+  // screenFrame is how long the screen shows each frame for, in milliseconds
+  private screenFrame = 1000 / 60;
   private readonly frames = new FrameCounter();
   // lastDrawn is when the map was last drawn, and lastMoved when the camera was last moved, in
   // milliseconds
   private lastDrawn = -Infinity;
   private lastMoved = -Infinity;
+  // addedSinceDrawn is whether anything's been added to the graphics chip since the map was last
+  // drawn
+  private addedSinceDrawn = false;
   private drawnLight: Light | undefined;
   private fade: { from: Light; start: number; time: number } | undefined;
   private frame: number | undefined;
@@ -124,16 +138,16 @@ export class WorldMap {
     const settings = readSettings();
     this.state = {
       maps: undefined, map: undefined, view: 'isometric', time: 'live', canZoomIn: true, canZoomOut: true,
-      settings, reliefZoom: this.reliefZoomFor(settings), screenFrameRate: undefined, stage: 'loading',
-      problem: undefined,
+      settings, reliefZoom: this.reliefZoomFor(settings), resolution: this.resolutionFor(settings),
+      screenFrameRate: undefined, stage: 'loading', problem: undefined,
     };
     this.camera.reliefZoom = this.state.reliefZoom;
     void measureScreenFrame().then(time => {
       if (time === undefined) return;
-      this.reliefZoomFinder.screenFrame = time;
+      this.screenFrame = time;
       this.changeState({ screenFrameRate: Math.round(1000 / time) });
     });
-    this.renderer = new Renderer(canvas, settings);
+    this.renderer = new Renderer(canvas, settings, this.state.resolution);
     this.ask({ kind: 'maps' });
     this.ask({ kind: 'looks' });
     this.ask({ kind: 'clocks' });
@@ -231,9 +245,9 @@ export class WorldMap {
       return;
     }
     this.changeState({ settings });
-    this.renderer.setResolution(settings.resolution);
     this.renderer.setSmoothEdges(settings.smoothEdges);
     this.useReliefZoom(this.reliefZoomFor(settings));
+    this.useResolution(this.resolutionFor(settings));
     if (settings.smoothLighting !== was.smoothLighting) this.rebuildTiles();
     this.updateAfterMove();
   }
@@ -319,6 +333,16 @@ export class WorldMap {
     this.changeState({ reliefZoom: zoom });
   }
 
+  // The resolution that the settings say, or that's been found for the device
+  private resolutionFor(settings: Settings): Resolution {
+    return settings.resolution === 'auto' ? this.resolutionFinder.resolution : settings.resolution;
+  }
+
+  private useResolution(resolution: Resolution) {
+    this.renderer.setResolution(resolution);
+    this.changeState({ resolution });
+  }
+
   private swingTo(to: Angle) {
     // The shortest way round, as it could have been turned more than once
     const turn = Math.PI * 2;
@@ -370,10 +394,12 @@ export class WorldMap {
         break;
       case 'looks':
         this.receiveLooks(reply.drawn);
+        this.addedSinceDrawn = true;
         break;
       case 'tile':
         if (reply.map !== this.shown?.map.id) return;
         this.shown.tiles.add(reply.pos, reply.tile);
+        this.addedSinceDrawn = true;
         this.changeState({ problem: undefined });
         this.redraw();
         break;
@@ -385,6 +411,7 @@ export class WorldMap {
       case 'relief':
         if (reply.map !== this.shown?.map.id) return;
         this.shown.reliefs.add(reply.pos, reply.relief);
+        this.addedSinceDrawn = true;
         this.changeState({ problem: undefined });
         this.redraw();
         break;
@@ -468,8 +495,9 @@ export class WorldMap {
   }
 
   private draw(now: number) {
-    const sinceLast = now - this.lastDrawn;
+    const sinceLast = now - this.lastDrawn, added = this.addedSinceDrawn;
     this.lastDrawn = now;
+    this.addedSinceDrawn = false;
     this.frames.recordFrame(now);
     this.continueSwing(now);
     this.continueFade(now);
@@ -477,7 +505,11 @@ export class WorldMap {
     this.renderer.setLight(this.drawnLight);
     this.redrawAsDayGoesBy();
     this.renderer.timer.measure(now, () => this.drawShown());
+    // A frame after something was added to the graphics chip can be late from adding it, which
+    // doesn't say how long drawing takes, so it isn't timed
+    if (added) return;
     if (this.camera.isTipping()) this.findReliefZoom(now, sinceLast);
+    else if (!this.camera.isFlat()) this.findResolution(now, sinceLast);
   }
 
   private drawShown() {
@@ -493,9 +525,22 @@ export class WorldMap {
     const { settings } = this.state;
     if (settings.reliefZoom !== 'auto') return;
     if (now - this.lastMoved < STILL) this.redraw();
-    if (!this.reliefZoomFinder.recordFrame(sinceLast, settings.frameRate)) return;
+    if (!this.reliefZoomFinder.recordFrame(sinceLast, frameAim(settings.frameRate, this.screenFrame))) return;
     keepFoundReliefZoom(this.reliefZoomFinder.zoom);
     this.useReliefZoom(this.reliefZoomFinder.zoom);
+    this.redraw();
+  }
+
+  // Changes the resolution to suit the device, if it's set to `auto`, by how late frames of blocks
+  // are while the camera's nearer than where it starts tipping over. Further out, the relief zoom
+  // is found instead, so the two don't both change for the same frames.
+  private findResolution(now: number, sinceLast: number) {
+    const { settings } = this.state;
+    if (settings.resolution !== 'auto') return;
+    if (now - this.lastMoved < STILL) this.redraw();
+    if (!this.resolutionFinder.recordFrame(sinceLast, frameAim(settings.frameRate, this.screenFrame))) return;
+    keepFoundResolution(this.resolutionFinder.resolution);
+    this.useResolution(this.resolutionFinder.resolution);
     this.redraw();
   }
 

@@ -58,8 +58,9 @@ of the isometric view, at twice the CSS resolution, skipping chunks that are off
 
 ## Consequences
 
-- The page relies on the visitor's graphics chip, and I've only tried it on one phone, and a fast
-  one. Slower ones switch to the reliefs sooner, but may need a lower resolution too.
+- The page relies on the visitor's graphics chip. I've tried it on a fast phone, and an old iPad
+  (6th generation), which draws blocks close in at about 20 frames a second, and the flat map at
+  60. Slower devices switch to the reliefs sooner, and draw at half resolution.
 - There's no isometric or 3D view of a large area, only the flat one.
 
 ## Considered Options

@@ -1,7 +1,8 @@
 import { clamp, MAX_RELIEF_ZOOM, MIN_RELIEF_ZOOM } from './camera';
-import type { FrameRate } from './settings';
+import type { FrameRate, Resolution } from './settings';
 
-// How many frames are watched before the relief zoom's moved, and how many of them can be late
+// How many frames are watched before the relief zoom or the resolution's changed, and how many of
+// them can be late
 const FRAMES_WATCHED = 60;
 const MOST_LATE = 6;
 
@@ -20,34 +21,83 @@ const SCREEN_FRAMES = 10;
 const MOVE_IN = 1.2;
 const MOVE_OUT = 1.05;
 
+// LateFrames counts how many frames are late, in runs of `FRAMES_WATCHED`
+class LateFrames {
+  private frames = 0;
+  private late = 0;
+
+  // recordFrame records how long it's been since the last frame, which is late if it's well over
+  // `aim`, both in milliseconds. At the end of each run, it gives how many in the run were late.
+  recordFrame(sinceLast: number, aim: number): number | undefined {
+    if (sinceLast > STILL) return undefined;
+    this.frames++;
+    if (sinceLast > aim * LATE) this.late++;
+    if (this.frames < FRAMES_WATCHED) return undefined;
+
+    const late = this.late;
+    this.frames = 0;
+    this.late = 0;
+    return late;
+  }
+}
+
 // ReliefZoomFinder finds how far out blocks can be drawn on the device, by how often frames are
 // late while the camera's tipping over, near where it switches to reliefs
 export class ReliefZoomFinder {
-  // screenFrame is how long the screen shows each frame for, in milliseconds
-  screenFrame = 1000 / 60;
-  private frames = 0;
-  private late = 0;
+  private readonly frames = new LateFrames();
 
   // `zoom` is the relief zoom to start from
   constructor(public zoom: number) {}
 
-  // recordFrame records how long it's been since the last frame, in milliseconds, aiming for
-  // `frameRate` frames a second, or as many as the screen shows if that's fewer. Once enough have
-  // been watched, it moves the zoom in if too many were late, or out if none were, and says
-  // whether it did.
-  recordFrame(sinceLast: number, frameRate: FrameRate): boolean {
-    if (sinceLast > STILL) return false;
-    this.frames++;
-    if (sinceLast > Math.max(leastFrameTime(frameRate), this.screenFrame) * LATE) this.late++;
-    if (this.frames < FRAMES_WATCHED) return false;
+  // recordFrame records how long it's been since the last frame, aiming for each to take `aim` at
+  // most, both in milliseconds. Once enough have been watched, it moves the zoom in if too many
+  // were late, or out if none were, and says whether it did.
+  recordFrame(sinceLast: number, aim: number): boolean {
+    const late = this.frames.recordFrame(sinceLast, aim);
+    if (late === undefined) return false;
 
     const was = this.zoom;
-    if (this.late > MOST_LATE) this.zoom = Math.min(this.zoom * MOVE_IN, MAX_RELIEF_ZOOM);
-    else if (this.late === 0) this.zoom = clamp(this.zoom / MOVE_OUT, MIN_RELIEF_ZOOM, MAX_RELIEF_ZOOM);
-    this.frames = 0;
-    this.late = 0;
+    if (late > MOST_LATE) this.zoom = Math.min(this.zoom * MOVE_IN, MAX_RELIEF_ZOOM);
+    else if (late === 0) this.zoom = clamp(this.zoom / MOVE_OUT, MIN_RELIEF_ZOOM, MAX_RELIEF_ZOOM);
     return this.zoom !== was;
   }
+}
+
+// ResolutionFinder finds whether blocks can be drawn at full resolution on the device, by how often
+// frames are late at each. Once it's gone back to half, it stays there, so it doesn't keep
+// switching on a device that's only just too slow for full.
+export class ResolutionFinder {
+  private readonly frames = new LateFrames();
+  private tooSlowForFull = false;
+
+  // `resolution` is the resolution to start from
+  constructor(public resolution: Resolution) {}
+
+  // recordFrame records how long it's been since the last frame, aiming for each to take `aim` at
+  // most, both in milliseconds. Once enough have been watched, it moves to full resolution if none
+  // were late, or to half if too many were, and says whether it did.
+  recordFrame(sinceLast: number, aim: number): boolean {
+    const late = this.frames.recordFrame(sinceLast, aim);
+    if (late === undefined) return false;
+
+    if (this.resolution === 'half' && late === 0 && !this.tooSlowForFull) {
+      this.resolution = 'full';
+      return true;
+    }
+    if (this.resolution === 'full' && late > MOST_LATE) {
+      this.resolution = 'half';
+      this.tooSlowForFull = true;
+      return true;
+    }
+    return false;
+  }
+}
+
+// frameAim gives how long each frame should take at most, in milliseconds, aiming for `frameRate`
+// frames a second, or as many as the screen shows if that's fewer, where it shows each for
+// `screenFrame` milliseconds
+export function frameAim(frameRate: FrameRate, screenFrame: number): number {
+  return Math.max(leastFrameTime(frameRate), screenFrame);
 }
 
 // leastFrameTime gives the least time between frames at a frame rate, in milliseconds. It's none
