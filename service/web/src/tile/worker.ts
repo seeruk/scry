@@ -152,7 +152,9 @@ function buildTile(request: TileRequest, { bytes, looks }: FetchedTile) {
     const mesh = buildMesh(message, pos, looks, options);
     const passages = request.passages ? tilePassages(message, pos, mesh.layers) : undefined;
     const { solid, cutout, translucent } = mesh;
-    const moved = [solid.words.buffer, cutout.words.buffer, translucent.words.buffer, mesh.tints.buffer];
+    const moved = [
+      solid.words.buffer, cutout.words.buffer, translucent.words.buffer, mesh.orders.buffer, mesh.tints.buffer,
+    ];
     if (passages) moved.push(passages.buffer);
     send({ kind: 'tile', world, map, pos, tile: { mesh, passages } }, moved);
   } catch (e) {

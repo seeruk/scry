@@ -73,11 +73,19 @@ export function tileKey(world: string, map: string, pos: TilePos): string {
 // Mesh is every face of a tile that can be seen, ready to draw. Every view looks down, so it leaves
 // out faces that point straight down, which none of them see.
 export interface Mesh {
-  // solid has the faces whose textures can't be seen through, cutout those with holes in them, and
-  // translucent those that can be partly seen through, which are drawn after the others
+  // solid has the faces whose textures can't be seen through, and cutout those with holes in them.
+  // Their faces are grouped by their `facing`, then by section, with a group for every `facing` and
+  // section.
   solid: LayerFaces;
   cutout: LayerFaces;
+  // translucent has the faces that can be partly seen through, which are drawn after the others,
+  // from the back to the front. They're grouped by section, chunk by chunk in the order `sectionOf`
+  // gives their lowest sections, with each chunk's sections from the bottom up, as
+  // `groupInChunks` gives. Every `facing` is in the same group.
   translucent: LayerFaces;
+  // orders has the other orders translucent faces can be drawn in, with ORDERS numbers for each
+  // face: which face to draw in its place in each order, as `orderFor` numbers them from 1.
+  orders: Uint32Array;
   // bottom and top are how low and high its blocks go
   bottom: number;
   top: number;
@@ -91,14 +99,15 @@ export interface Mesh {
   tints: Uint32Array;
 }
 
-// LayerFaces is the faces of a tile in one layer, grouped by their `facing`, then by the section
-// their block's in. A tile's sections are numbered from the message's `minY` up, 16 blocks at a
-// time, and then by chunk, along X and then Z, as `sectionOf` gives.
+// LayerFaces is the faces of a tile in one layer, in groups by the section their block's in, as
+// `Mesh` says for each layer. A tile's sections are numbered from the message's `minY` up, 16
+// blocks at a time, and then by chunk, along X and then Z, as `sectionOf` gives. Within a group,
+// faces are in the order of their blocks.
 export interface LayerFaces {
   // words has each face's FACE_WORDS, in the order of their groups
   words: Uint32Array;
-  // ends has where each group of faces ends in `words`, in faces, with a group for every `facing`
-  // and section, up to the tile's highest section with blocks in it
+  // ends has where each group of faces ends in `words`, in faces, with groups up to the tile's
+  // highest section with blocks in it
   ends: Uint32Array;
 }
 
@@ -119,6 +128,24 @@ export function buildMesh(message: Message, pos: TilePos, looks: Looks, options:
 // how many sections up from the message's `minY` it is
 export function sectionOf(x: number, layer: number, z: number): number {
   return (layer * TILE_CHUNKS + z) * TILE_CHUNKS + x;
+}
+
+// ORDERS is how many orders translucent faces can be drawn in, other than the order they're in
+export const ORDERS = 3;
+
+// orderFor gives the order to draw translucent faces in, from 1 to ORDERS, or 0 for the order
+// they're in, from whether the camera's towards the east and the south. A face can only be in front
+// of another, in the same layer of a chunk, if it's nearer along X or Z, so each quarter turn of
+// the camera has an order of its own.
+export function orderFor(towardsEast: boolean, towardsSouth: boolean): number {
+  return (towardsEast ? 0 : 1) | (towardsSouth ? 0 : 2);
+}
+
+// groupInChunks gives the group of a section's translucent faces, from the number `sectionOf` gives
+// the section, and how many sections high its tile is
+function groupInChunks(section: number, layers: number): number {
+  const chunks = TILE_CHUNKS * TILE_CHUNKS;
+  return section % chunks * layers + Math.floor(section / chunks);
 }
 
 // runsShown gives the runs of a layer's faces with the `facing`s that `shown` is true for, in the
@@ -142,6 +169,79 @@ export function runsShown(
     }
   }
   return joinedUpTo(runs, most);
+}
+
+// runsBackToFront gives the runs of a tile's translucent faces, from their `ends`, in the sections
+// that `seen` is nonzero for, a chunk at a time from the furthest to the nearest. `towardsEast` is
+// whether the camera is to the east, so chunks to the west are further, and `towardsSouth` is the
+// same for the south. A chunk's seen sections are one run, with any that aren't seen between them,
+// and it carries on into the run before it when they're side by side.
+export function runsBackToFront(
+  ends: Uint32Array, layers: number, seen: Uint8Array, towardsEast: boolean, towardsSouth: boolean,
+): [start: number, end: number][] {
+  const runs: [start: number, end: number][] = [];
+  const along = (step: number, forwards: boolean) => forwards ? step : TILE_CHUNKS - 1 - step;
+  for (let row = 0; row < TILE_CHUNKS; row++) {
+    const z = along(row, towardsSouth);
+    for (let column = 0; column < TILE_CHUNKS; column++) {
+      const x = along(column, towardsEast);
+      const run = chunkRun(ends, layers, seen, x, z);
+      if (!run) continue;
+      const last = runs.at(-1);
+      if (last?.[1] === run[0]) last[1] = run[1];
+      else runs.push(run);
+    }
+  }
+  return runs;
+}
+
+// chunkRun gives the run of a chunk's translucent faces from its lowest seen section with any to
+// its highest, from its X and Z in the tile, or undefined if they have none
+function chunkRun(
+  ends: Uint32Array, layers: number, seen: Uint8Array, x: number, z: number,
+): [start: number, end: number] | undefined {
+  let run: [start: number, end: number] | undefined;
+  for (let layer = 0; layer < layers; layer++) {
+    const section = sectionOf(x, layer, z), group = groupInChunks(section, layers);
+    const start = group === 0 ? 0 : ends[group - 1]!, end = ends[group]!;
+    if (!seen[section] || start === end) continue;
+    if (run) run[1] = end;
+    else run = [start, end];
+  }
+  return run;
+}
+
+// ordersOf gives a layer's faces' other orders, as Mesh has them. Within each group, faces are put
+// in order of their blocks from the bottom up, then along Z and X from the furthest from the
+// camera, keeping the order of each block's faces.
+function ordersOf({ words, ends }: LayerFaces): Uint32Array {
+  const count = words.length / FACE_WORDS;
+  const orders = new Uint32Array(count * ORDERS);
+  // Each face's key is its block's, with its index under it, so a block's faces stay in order
+  const keys = new Float64Array(count);
+  for (let order = 1; order <= ORDERS; order++) {
+    for (let i = 0; i < count; i++) keys[i] = blockKey(words[i * FACE_WORDS]!, order) * FACES_IN_KEY + i;
+    let start = 0;
+    for (const end of ends) {
+      keys.subarray(start, end).sort();
+      for (let i = start; i < end; i++) orders[i * ORDERS + order - 1] = keys[i]! % FACES_IN_KEY;
+      start = end;
+    }
+  }
+  return orders;
+}
+
+// FACES_IN_KEY is more than the most faces a layer can have, so a face's index fits under its
+// block's in its key
+const FACES_IN_KEY = 2 ** 27;
+
+// blockKey gives a number that puts blocks in an order, from the first of a face's FACE_WORDS: from
+// the bottom up, then along Z and X, going south and east, or north and west for an `order` with
+// the camera that way
+function blockKey(place: number, order: number): number {
+  const x = place & 127, z = place >> 7 & 127, y = place >> 14 & 4095;
+  const alongX = order & 1 ? 127 - x : x, alongZ = order & 2 ? 127 - z : z;
+  return (y << 14 | alongZ << 7 | alongX) >>> 0;
 }
 
 // Joins the runs with the fewest faces between them, until there are at most `most`
@@ -211,8 +311,13 @@ class MeshBuilder {
     const layers = top === -Infinity ? 0 : (top - 1 - this.message.minY >> 4) + 1;
     const sections = layers * TILE_CHUNKS * TILE_CHUNKS;
     const { solid, cutout, translucent } = this.layers;
+    const byFacing = (facing: number, section: number) => facing * sections + section;
+    const translucentFaces = translucent.finish(sections, (_, section) => groupInChunks(section, layers));
     return {
-      solid: solid.finish(sections), cutout: cutout.finish(sections), translucent: translucent.finish(sections),
+      solid: solid.finish(FACINGS * sections, byFacing),
+      cutout: cutout.finish(FACINGS * sections, byFacing),
+      translucent: translucentFaces,
+      orders: ordersOf(translucentFaces),
       bottom,
       top,
       chunkBottoms,
@@ -549,7 +654,7 @@ function scramble(x: number, y: number, z: number): number {
   return (hash ^ hash >>> 15) >>> 0;
 }
 
-// Words collects faces' FACE_WORDS, and groups them by their `facing`, then by section
+// Words collects faces' FACE_WORDS, with the `facing` and section of each
 class Words {
   private words = new Uint32Array(FACE_WORDS * 16384);
   private facings = new Uint8Array(16384);
@@ -579,11 +684,11 @@ class Words {
     this.sections = sections;
   }
 
-  // finish gives the faces grouped by their `facing`, then by section, out of how many sections the
-  // tile has, keeping the order they were added in within each group
-  finish(sections: number): LayerFaces {
-    const group = (i: number) => this.facings[i]! * sections + this.sections[i]!;
-    const ends = new Uint32Array(FACINGS * sections);
+  // finish gives the faces in `groups` groups, putting each in the one `groupOf` gives from its
+  // `facing` and section, and keeping the order they were added in within each group
+  finish(groups: number, groupOf: (facing: number, section: number) => number): LayerFaces {
+    const group = (i: number) => groupOf(this.facings[i]!, this.sections[i]!);
+    const ends = new Uint32Array(groups);
     for (let i = 0; i < this.count; i++) ends[group(i)]!++;
     for (let i = 1; i < ends.length; i++) ends[i]! += ends[i - 1]!;
     // Each group's next face goes where the group before it ends

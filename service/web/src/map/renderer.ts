@@ -1,9 +1,11 @@
-import type { Layer } from '../looks/asset-pack';
+import { type Layer, SIDES } from '../looks/asset-pack';
 import { LAYER_SIZE, SMALLEST_CELL } from '../looks/atlas';
 import { ASKEW, SIDE_STEPS } from '../looks/faces';
 import type { DrawnLooks } from '../looks/looks';
 import { type Relief, RELIEF_WIDTH, type ReliefPos } from '../relief/relief';
-import { FACE_WORDS, type LayerFaces, runsShown, sectionOf, TILE_CHUNKS, type TilePos } from '../tile/mesh';
+import {
+  FACE_WORDS, type LayerFaces, orderFor, ORDERS, runsBackToFront, runsShown, sectionOf, TILE_CHUNKS, type TilePos,
+} from '../tile/mesh';
 import type { BuiltTile } from '../tile/worker';
 import type { Camera } from './camera';
 import type { CaveCulling } from './cave-culling';
@@ -28,6 +30,9 @@ export interface DrawnTile {
   chunkTops: Int16Array;
   bytes: number;
   faces: Record<Layer, Faces>;
+  // orders has the other orders its translucent faces can be drawn in, as the Mesh's `orders` has
+  // them, a texel for each face
+  orders: WebGLTexture;
   // tints has the colours that faces are multiplied by, as a row of texels
   tints: WebGLTexture;
   layers: number;
@@ -56,9 +61,11 @@ interface Runs {
 // costs more than a few faces that can't be seen, so those with the fewest between them are joined.
 const MOST_RUNS = 16;
 
-// The texture units that the faces being drawn are on, and their tile's tints
+// The texture units that the faces being drawn are on, their tile's tints, and the orders of its
+// translucent faces
 const FACES_UNIT = 5;
 const TINTS_UNIT = 6;
+const ORDERS_UNIT = 7;
 
 // How many vertices each face is drawn with, as 2 triangles. Faces are drawn without an index
 // buffer, as Safari on an old iPad closed the page after drawing enough different parts of one.
@@ -68,11 +75,15 @@ const FACE_VERTICES = 6;
 interface BlockProgram {
   program: WebGLProgram;
   uniforms: Record<
-    'matrix' | 'offset' | 'tipped' | 'smoothEdges' | 'daylight' | 'blockLight' | 'sky', WebGLUniformLocation | null
+    'matrix' | 'offset' | 'tipped' | 'smoothEdges' | 'daylight' | 'blockLight' | 'sky' | 'order',
+    WebGLUniformLocation | null
   >;
 }
 
 const LAYERS: Layer[] = ['solid', 'cutout', 'translucent'];
+
+const EAST = SIDES.indexOf('east');
+const SOUTH = SIDES.indexOf('south');
 
 // DrawnRelief is a relief that's ready on the graphics chip
 export interface DrawnRelief {
@@ -221,13 +232,13 @@ export class Renderer {
   // add gives the graphics chip a tile, until it's removed
   add(pos: TilePos, { mesh, passages }: BuiltTile): DrawnTile {
     const bytes = LAYERS.reduce((sum, layer) => sum + mesh[layer].words.byteLength + mesh[layer].ends.byteLength, 0);
+    const translucent = this.upload(mesh.translucent);
     return {
       pos, bottom: mesh.bottom, top: mesh.top, chunkBottoms: mesh.chunkBottoms, chunkTops: mesh.chunkTops,
-      bytes: bytes + mesh.tints.byteLength + mesh.chunkBottoms.byteLength + mesh.chunkTops.byteLength
-        + (passages?.byteLength ?? 0),
-      faces: {
-        solid: this.upload(mesh.solid), cutout: this.upload(mesh.cutout), translucent: this.upload(mesh.translucent),
-      },
+      bytes: bytes + mesh.orders.byteLength + mesh.tints.byteLength + mesh.chunkBottoms.byteLength
+        + mesh.chunkTops.byteLength + (passages?.byteLength ?? 0),
+      faces: { solid: this.upload(mesh.solid), cutout: this.upload(mesh.cutout), translucent },
+      orders: this.texelRows(mesh.orders, translucent.ends.at(-1) ?? 0, ORDERS),
       tints: this.uploadTints(mesh.tints),
       layers: mesh.layers,
     };
@@ -235,6 +246,7 @@ export class Renderer {
 
   remove(tile: DrawnTile) {
     for (const layer of LAYERS) this.gl.deleteTexture(tile.faces[layer].texture);
+    this.gl.deleteTexture(tile.orders);
     this.gl.deleteTexture(tile.tints);
   }
 
@@ -325,10 +337,12 @@ export class Renderer {
     this.drawLayer(camera, matrix, shown, onScreen, caves, 'cutout');
     gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
 
-    // These are drawn over what's behind them, without hiding each other
+    // These are drawn over what's behind them, without hiding each other, so they're drawn from the
+    // back to the front
     gl.enable(gl.BLEND);
     gl.depthMask(false);
-    this.drawLayer(camera, matrix, shown, onScreen, caves, 'translucent');
+    const backToFront = onScreen.toSorted((a, b) => camera.nearness(a.tile.pos) - camera.nearness(b.tile.pos));
+    this.drawLayer(camera, matrix, shown, backToFront, caves, 'translucent');
   }
 
   // Gives every program the light, and lights the background with daylight
@@ -363,30 +377,36 @@ export class Renderer {
   // Gives the graphics chip a layer of a tile's faces, leaving out any past the most a texture can
   // fit, which no tile should come close to
   private upload({ words, ends }: LayerFaces): Faces {
-    const { gl, mostFaces } = this;
+    const { mostFaces } = this;
     const count = Math.min(words.length / FACE_WORDS, mostFaces);
     if (count < words.length / FACE_WORDS) {
       console.warn(`A tile has ${words.length / FACE_WORDS} faces in a layer, so only ${mostFaces} of them are drawn`);
     }
+    return { texture: this.texelRows(words, count, FACE_WORDS), ends: ends.map(end => Math.min(end, count)) };
+  }
 
+  // Gives the graphics chip `count` texels of numbers, with `perTexel` numbers in each, in rows
+  // FACES_WIDTH wide
+  private texelRows(numbers: Uint32Array, count: number, perTexel: 3 | 4): WebGLTexture {
+    const { gl } = this;
+    const [inside, layout] = perTexel === 4 ? [gl.RGBA32UI, gl.RGBA_INTEGER] : [gl.RGB32UI, gl.RGB_INTEGER];
     gl.activeTexture(gl.TEXTURE0 + FACES_UNIT);
     const texture = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, texture);
-    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32UI, FACES_WIDTH, Math.max(1, Math.ceil(count / FACES_WIDTH)));
+    gl.texStorage2D(gl.TEXTURE_2D, 1, inside, FACES_WIDTH, Math.max(1, Math.ceil(count / FACES_WIDTH)));
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    // Whole rows, then what's left in a row of its own. Each face is a texel.
+    // Whole rows, then what's left in a row of its own
     const rows = Math.floor(count / FACES_WIDTH);
-    const inRows = rows * FACES_WIDTH * FACE_WORDS;
+    const inRows = rows * FACES_WIDTH * perTexel;
     if (rows > 0) {
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, FACES_WIDTH, rows, gl.RGBA_INTEGER, gl.UNSIGNED_INT,
-        words.subarray(0, inRows));
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, FACES_WIDTH, rows, layout, gl.UNSIGNED_INT, numbers.subarray(0, inRows));
     }
     if (count > rows * FACES_WIDTH) {
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, rows, count - rows * FACES_WIDTH, 1, gl.RGBA_INTEGER, gl.UNSIGNED_INT,
-        words.subarray(inRows, count * FACE_WORDS));
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, rows, count - rows * FACES_WIDTH, 1, layout, gl.UNSIGNED_INT,
+        numbers.subarray(inRows, count * perTexel));
     }
-    return { texture, ends: ends.map(end => Math.min(end, count)) };
+    return texture;
   }
 
   // Gives the graphics chip a tile's tints, as a row of texels with one for each
@@ -415,8 +435,14 @@ export class Renderer {
     gl.uniformMatrix4fv(uniforms.matrix, false, matrix);
     gl.uniform1f(uniforms.tipped, camera.tipped());
     gl.uniform1i(uniforms.smoothEdges, this.smoothEdges ? 1 : 0);
+    const isTranslucent = layer === 'translucent';
+    gl.uniform1i(uniforms.order, isTranslucent ? orderFor(shown[EAST]!, shown[SOUTH]!) : 0);
     for (const { tile, chunks } of tiles) {
-      this.drawFaces(camera, tile, this.runsOf(tile, tile.faces[layer], shown, caves, chunks), uniforms.offset);
+      if (isTranslucent) {
+        gl.activeTexture(gl.TEXTURE0 + ORDERS_UNIT);
+        gl.bindTexture(gl.TEXTURE_2D, tile.orders);
+      }
+      this.drawFaces(camera, tile, this.runsOf(tile, layer, shown, caves, chunks), uniforms.offset);
     }
   }
 
@@ -438,16 +464,21 @@ export class Renderer {
 
   // Gives the runs of a layer of a tile's faces to draw, with the `facing`s that `shown` is true
   // for, in the sections cave culling has seen, if there's any, in the chunks that `onScreen` is
-  // nonzero for
+  // nonzero for. Translucent faces of every `facing` are drawn, from the back to the front, as the
+  // graphics chip leaves out those that face away.
   private runsOf(
-    tile: DrawnTile, faces: Faces, shown: boolean[], caves: CaveCulling | undefined, onScreen: Uint8Array,
+    tile: DrawnTile, layer: Layer, shown: boolean[], caves: CaveCulling | undefined, onScreen: Uint8Array,
   ): Runs {
+    const faces = tile.faces[layer];
     const facings = shown.reduce((bits, isShown, facing) => isShown ? bits | 1 << facing : bits, 0);
     const changes = caves?.changesTo(tile) ?? 0;
     const kept = this.runs.get(faces);
     if (kept?.facings === facings && kept.changes === changes && sameBytes(kept.onScreen, onScreen)) return kept;
     const seen = caves ? caves.seenIn(tile)! : everySection(tile);
-    const runs = runsShown(faces.ends, shown, sectionsOnScreen(seen, onScreen), MOST_RUNS);
+    const sections = sectionsOnScreen(seen, onScreen);
+    const runs = layer === 'translucent'
+      ? runsBackToFront(faces.ends, tile.layers, sections, shown[EAST]!, shown[SOUTH]!)
+      : runsShown(faces.ends, shown, sections, MOST_RUNS);
     const counted = {
       faces,
       facings,
@@ -505,6 +536,7 @@ function linkBlocks(gl: WebGL2RenderingContext, layer: Layer): BlockProgram {
   gl.uniform1i(gl.getUniformLocation(program, 'atlas'), 1);
   gl.uniform1i(gl.getUniformLocation(program, 'faces'), FACES_UNIT);
   gl.uniform1i(gl.getUniformLocation(program, 'tints'), TINTS_UNIT);
+  gl.uniform1i(gl.getUniformLocation(program, 'orders'), ORDERS_UNIT);
   return {
     program,
     uniforms: {
@@ -515,6 +547,7 @@ function linkBlocks(gl: WebGL2RenderingContext, layer: Layer): BlockProgram {
       daylight: gl.getUniformLocation(program, 'daylight'),
       blockLight: gl.getUniformLocation(program, 'blockLight'),
       sky: gl.getUniformLocation(program, 'sky'),
+      order: gl.getUniformLocation(program, 'order'),
     },
   };
 }

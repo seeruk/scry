@@ -5,8 +5,8 @@ import type { BiomeColours } from '../looks/biomes';
 import { BlockLooks, DARKNESS } from '../looks/block-looks';
 import { FACINGS, FaceList } from '../looks/faces';
 import {
-  buildMesh, FACE_WORDS, LEVEL_HILLSHADE, LIGHT_BITS, LIGHT_STEPS, LOWEST_Y, type Mesh, type MeshOptions, runsShown,
-  sectionOf,
+  buildMesh, FACE_WORDS, LEVEL_HILLSHADE, LIGHT_BITS, LIGHT_STEPS, LOWEST_Y, type Mesh, type MeshOptions, orderFor,
+  ORDERS, runsBackToFront, runsShown, sectionOf, TILE_CHUNKS,
 } from './mesh';
 import { type Chunk, ChunkLight, FACED } from './message';
 
@@ -171,6 +171,56 @@ test('faces are grouped by the way they point, then by section, in the order the
     [SIDES.indexOf('up'), sectionOf(0, 4, 0), 2],
     [SIDES.indexOf('south'), sectionOf(0, 4, 0), 1],
   ]);
+});
+
+test('translucent faces are grouped by section, chunk by chunk, with every way they point together', () => {
+  const mesh = meshOf(
+    { x: 2, y: 20, state: 'minecraft:water', sides: UP | EAST },
+    { x: 1, y: 70, state: 'minecraft:water', sides: UP },
+    { x: 3, y: 70, state: 'minecraft:water', sides: UP | EAST },
+  );
+  expect(facesOf(mesh, 'translucent').map(({ x }) => x)).toEqual([2, 2, 1, 3, 3]);
+  const { ends } = mesh.translucent;
+  expect(ends).toHaveLength(mesh.layers * TILE_CHUNKS * TILE_CHUNKS);
+  // The blocks are 1 and 4 sections up, in the tile's first chunk, whose sections come first
+  expect([...ends.subarray(0, mesh.layers)]).toEqual([0, 2, 2, 2, 5]);
+});
+
+test('translucent faces have an order for each other quarter turn, keeping layers from the bottom up', () => {
+  // The first block's 2 faces are 0 and 1, and the others' are 2, 3, and 4, in the order they're in
+  const mesh = meshOf(
+    { x: 1, y: 70, state: 'minecraft:water', sides: UP | EAST },
+    { x: 2, y: 70, state: 'minecraft:water', sides: UP },
+    { x: 1, y: 70, z: 1, state: 'minecraft:water', sides: UP },
+    { x: 0, y: 71, state: 'minecraft:water', sides: UP },
+  );
+  const inOrder = (order: number) => Array.from({ length: 5 }, (_, i) => mesh.orders[i * ORDERS + order - 1]);
+  expect(orderFor(true, true)).toBe(0);
+  expect(inOrder(orderFor(false, true))).toEqual([2, 0, 1, 3, 4]);
+  expect(inOrder(orderFor(true, false))).toEqual([3, 0, 1, 2, 4]);
+  expect(inOrder(orderFor(false, false))).toEqual([3, 2, 0, 1, 4]);
+});
+
+test('translucent runs go a chunk at a time, from the furthest to the nearest', () => {
+  // Every chunk has one face, in its only section
+  const ends = Uint32Array.from({ length: 64 }, (_, i) => i + 1);
+  const every = new Uint8Array(64).fill(1);
+  expect(runsBackToFront(ends, 1, every, true, true)).toEqual([[0, 64]]);
+  expect(runsBackToFront(ends, 1, every, false, true).slice(0, 3)).toEqual([[7, 8], [6, 7], [5, 6]]);
+  expect(runsBackToFront(ends, 1, every, true, false).slice(0, 2)).toEqual([[56, 64], [48, 56]]);
+});
+
+test("a chunk's translucent run goes from its lowest seen section to its highest, skipping those not seen", () => {
+  // 3 sections high, and only the first chunk has faces, 1 in each section
+  const ends = new Uint32Array(3 * 64).fill(3);
+  ends.set([1, 2, 3]);
+  const seen = new Uint8Array(3 * 64);
+  seen[sectionOf(0, 0, 0)] = 1;
+  seen[sectionOf(0, 2, 0)] = 1;
+  expect(runsBackToFront(ends, 3, seen, true, true)).toEqual([[0, 3]]);
+  seen[sectionOf(0, 0, 0)] = 0;
+  expect(runsBackToFront(ends, 3, seen, true, true)).toEqual([[2, 3]]);
+  expect(runsBackToFront(ends, 3, new Uint8Array(3 * 64), true, true)).toEqual([]);
 });
 
 test('a tile with nothing that can be seen in it has no faces', () => {

@@ -51,6 +51,10 @@ precision highp usampler2D;
 uniform sampler2D shapes;
 // faces has the FACE_WORDS of the faces in one layer of a tile, a texel each
 uniform usampler2D faces;
+// orders has the other orders that the faces can be drawn in, as a Mesh's orders has them, a
+// texel for each face, and order is which to draw them in, or 0 for the order they're in
+uniform usampler2D orders;
+uniform int order;
 // tints has the colours that the tile's faces are multiplied by, in a row
 uniform sampler2D tints;
 uniform mat4 matrix;
@@ -87,6 +91,7 @@ const int CORNERS[6] = int[6](0, 1, 2, 0, 2, 3);
 
 void main() {
   int index = gl_VertexID / 6;
+  if (order > 0) index = int(texelFetch(orders, ivec2(index % ${FACES_WIDTH}, index / ${FACES_WIDTH}), 0)[order - 1]);
   face = texelFetch(faces, ivec2(index % ${FACES_WIDTH}, index / ${FACES_WIDTH}), 0);
   int corner = CORNERS[gl_VertexID % 6];
   vec4 position = shape(corner);

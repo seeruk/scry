@@ -248,6 +248,15 @@ export class Camera {
     return this.distanceTo(squareOfTile(pos));
   }
 
+  // nearness is how far a tile's middle is towards the camera, along the way it looks, so a tile
+  // further away has less
+  nearness(pos: TilePos): number {
+    const { back } = this.axes();
+    const square = squareOfTile(pos);
+    const [x, , z] = this.offsetOf(square);
+    return (x + square.width / 2) * back[0] + (z + square.width / 2) * back[2];
+  }
+
   // reliefDistance is how far a relief's middle is from the camera's position, in blocks
   reliefDistance(pos: ReliefPos): number {
     return this.distanceTo(squareOfRelief(pos));
