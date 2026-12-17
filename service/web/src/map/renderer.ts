@@ -3,7 +3,7 @@ import { LAYER_SIZE, SMALLEST_CELL } from '../looks/atlas';
 import { ASKEW, SIDE_STEPS } from '../looks/faces';
 import type { DrawnLooks } from '../looks/looks';
 import { type Relief, RELIEF_WIDTH, type ReliefPos } from '../relief/relief';
-import { FACE_WORDS, type LayerFaces, runsShown, type TilePos } from '../tile/mesh';
+import { FACE_WORDS, type LayerFaces, runsShown, sectionOf, TILE_CHUNKS, type TilePos } from '../tile/mesh';
 import type { BuiltTile } from '../tile/worker';
 import type { Camera } from './camera';
 import type { CaveCulling } from './cave-culling';
@@ -22,6 +22,10 @@ export interface DrawnTile {
   pos: TilePos;
   bottom: number;
   top: number;
+  // chunkBottoms and chunkTops are how low and high the blocks in each of its chunks go, as a Mesh
+  // has them
+  chunkBottoms: Int16Array;
+  chunkTops: Int16Array;
   bytes: number;
   faces: Record<Layer, Faces>;
   // tints has the colours that faces are multiplied by, as a row of texels
@@ -38,17 +42,18 @@ interface Faces {
 
 // Runs is what's drawn of a layer of a tile's faces, as the first vertex of each run, and how many
 // vertices it has. It's kept until the sections cave culling has seen in the tile change, which
-// `changes` counts.
+// `changes` counts, or its chunks on the screen do, which `onScreen` has.
 interface Runs {
   faces: Faces;
   changes: number;
+  onScreen: Uint8Array;
   firsts: Int32Array;
   counts: Int32Array;
 }
 
-// The most runs of a layer of a tile's faces that are drawn. In some browsers at least, each run
-// costs much more to draw than the faces between them, so those with the fewest between are joined.
-const MOST_RUNS = 4;
+// The most runs of a layer of a tile's faces that are drawn. Each run is a draw of its own, which
+// costs more than a few faces that can't be seen, so those with the fewest between them are joined.
+const MOST_RUNS = 16;
 
 // The texture units that the faces being drawn are on, and their tile's tints
 const FACES_UNIT = 5;
@@ -130,6 +135,11 @@ export class Renderer {
     };
 
     this.multiDraw = gl.getExtension('WEBGL_multi_draw');
+    // Values that are `flat` are the same at every corner of a face, so they can come from the
+    // first, as they do in Metal. Safari on an old iPad slowed down with each draw, and crashed with
+    // many, if they came from the last, as WebGL has them by default.
+    const provokingVertex = gl.getExtension('WEBGL_provoking_vertex');
+    provokingVertex?.provokingVertexWEBGL(provokingVertex.FIRST_VERTEX_CONVENTION_WEBGL);
     gl.enable(gl.CULL_FACE);
     // Some of a model's faces are in the same place, where the later one goes on top
     gl.depthFunc(gl.LEQUAL);
@@ -190,7 +200,9 @@ export class Renderer {
   add(pos: TilePos, { mesh, passages }: BuiltTile): DrawnTile {
     const bytes = LAYERS.reduce((sum, layer) => sum + mesh[layer].words.byteLength + mesh[layer].ends.byteLength, 0);
     return {
-      pos, bottom: mesh.bottom, top: mesh.top, bytes: bytes + mesh.tints.byteLength + passages.byteLength,
+      pos, bottom: mesh.bottom, top: mesh.top, chunkBottoms: mesh.chunkBottoms, chunkTops: mesh.chunkTops,
+      bytes: bytes + mesh.tints.byteLength + mesh.chunkBottoms.byteLength + mesh.chunkTops.byteLength
+        + passages.byteLength,
       faces: {
         solid: this.upload(mesh.solid), cutout: this.upload(mesh.cutout), translucent: this.upload(mesh.translucent),
       },
@@ -283,17 +295,18 @@ export class Renderer {
     // are askew, i.e. that don't point the same way as a side, are always drawn.
     const shown = SIDE_STEPS.map(step => camera.canSeeFacing(step));
     shown[ASKEW] = true;
+    const onScreen = tiles.map(tile => ({ tile, chunks: chunksOnScreen(camera, tile) }));
 
     gl.disable(gl.BLEND);
-    this.drawLayer(camera, matrix, shown, tiles, caves, 'solid');
+    this.drawLayer(camera, matrix, shown, onScreen, caves, 'solid');
     if (this.smoothEdges) gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
-    this.drawLayer(camera, matrix, shown, tiles, caves, 'cutout');
+    this.drawLayer(camera, matrix, shown, onScreen, caves, 'cutout');
     gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
 
     // These are drawn over what's behind them, without hiding each other
     gl.enable(gl.BLEND);
     gl.depthMask(false);
-    this.drawLayer(camera, matrix, shown, tiles, caves, 'translucent');
+    this.drawLayer(camera, matrix, shown, onScreen, caves, 'translucent');
   }
 
   // Gives every program the light, and lights the background with daylight
@@ -373,7 +386,7 @@ export class Renderer {
 
   // Draws every tile's faces in a layer, with the `facing`s that `shown` is true for
   private drawLayer(
-    camera: Camera, matrix: Float32Array, shown: boolean[], tiles: DrawnTile[], caves: CaveCulling, layer: Layer,
+    camera: Camera, matrix: Float32Array, shown: boolean[], tiles: TileOnScreen[], caves: CaveCulling, layer: Layer,
   ) {
     const { gl } = this;
     const { program, uniforms } = this.blocks[layer];
@@ -381,8 +394,8 @@ export class Renderer {
     gl.uniformMatrix4fv(uniforms.matrix, false, matrix);
     gl.uniform1f(uniforms.tipped, camera.tipped());
     gl.uniform1i(uniforms.smoothEdges, this.smoothEdges ? 1 : 0);
-    for (const tile of tiles) {
-      this.drawFaces(camera, tile, this.runsOf(tile, tile.faces[layer], shown, caves), uniforms.offset);
+    for (const { tile, chunks } of tiles) {
+      this.drawFaces(camera, tile, this.runsOf(tile, tile.faces[layer], shown, caves, chunks), uniforms.offset);
     }
   }
 
@@ -403,21 +416,53 @@ export class Renderer {
   }
 
   // Gives the runs of a layer of a tile's faces to draw, with the `facing`s that `shown` is true
-  // for, in the sections cave culling has seen
-  private runsOf(tile: DrawnTile, faces: Faces, shown: boolean[], caves: CaveCulling): Runs {
+  // for, in the sections cave culling has seen, in the chunks that `onScreen` is nonzero for
+  private runsOf(tile: DrawnTile, faces: Faces, shown: boolean[], caves: CaveCulling, onScreen: Uint8Array): Runs {
     const changes = caves.changesTo(tile);
     const kept = this.runs.get(faces);
-    if (kept?.changes === changes) return kept;
-    const runs = runsShown(faces.ends, shown, caves.seenIn(tile)!, MOST_RUNS);
+    if (kept?.changes === changes && sameBytes(kept.onScreen, onScreen)) return kept;
+    const runs = runsShown(faces.ends, shown, sectionsOnScreen(caves.seenIn(tile)!, onScreen), MOST_RUNS);
     const counted = {
       faces,
       changes,
+      onScreen,
       firsts: Int32Array.from(runs, ([start]) => start * FACE_VERTICES),
       counts: Int32Array.from(runs, ([start, end]) => (end - start) * FACE_VERTICES),
     };
     this.runs.set(faces, counted);
     return counted;
   }
+}
+
+// TileOnScreen is a tile that's drawn, with which of its chunks could be on the screen
+interface TileOnScreen {
+  tile: DrawnTile;
+  // chunks is nonzero for each chunk that could be on the screen, by the number `sectionOf` gives
+  // its lowest section
+  chunks: Uint8Array;
+}
+
+// Finds which of a tile's chunks could be on the screen, as nonzero, by the number `sectionOf`
+// gives each one's lowest section
+function chunksOnScreen(camera: Camera, tile: DrawnTile): Uint8Array {
+  const onScreen = new Uint8Array(TILE_CHUNKS * TILE_CHUNKS);
+  for (let x = 0; x < TILE_CHUNKS; x++) {
+    for (let z = 0; z < TILE_CHUNKS; z++) {
+      const chunk = sectionOf(x, 0, z), bottom = tile.chunkBottoms[chunk]!, top = tile.chunkTops[chunk]!;
+      if (bottom !== top && camera.canSeeChunk(tile.pos, x, z, bottom, top)) onScreen[chunk] = 1;
+    }
+  }
+  return onScreen;
+}
+
+// Gives which sections are both seen and in a chunk on the screen, as nonzero, by the number
+// `sectionOf` gives each
+function sectionsOnScreen(seen: Uint8Array, chunks: Uint8Array): Uint8Array {
+  return seen.map((isSeen, section) => isSeen && chunks[section % chunks.length]!);
+}
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  return a.length === b.length && a.every((byte, i) => byte === b[i]);
 }
 
 // Makes the program that draws the faces in a layer

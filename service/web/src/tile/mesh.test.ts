@@ -373,6 +373,14 @@ test('a tile has at most 256 tints, and the faces past them take the closest', (
   expect(facesOf(mesh, 'cutout').at(-1)!.colour).toBe(0x7f7f7f);
 });
 
+test('each chunk has how low and high its blocks go, and chunks without any have none', () => {
+  const mesh = meshOfChunks(chunkWithTops(-8, [1, 1, 15]), chunkWithTops(-6, [2, 2, 15]));
+  const blocks = (x: number) => [mesh.chunkBottoms[sectionOf(x, 0, 0)], mesh.chunkTops[sectionOf(x, 0, 0)]];
+  expect(blocks(0)).toEqual([6, 7]);
+  expect(blocks(2)).toEqual([6, 7]);
+  expect(blocks(1)).toEqual([0, 0]);
+});
+
 function meshOfChunks(...chunks: Chunk[]): Mesh {
   const message = { minY: -64, states: ['minecraft:stone'], biomes: ['minecraft:plains'], chunks };
   return buildMesh(message, { x: -1, z: 0 }, looks, SMOOTH);

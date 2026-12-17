@@ -167,6 +167,17 @@ export class Camera {
     return this.canSeeSquare(squareOfTile(pos), bottom, top, margin);
   }
 
+  // canSeeChunk is whether any of a chunk could be on the screen, if its blocks go from `bottom` to
+  // `top`, with room for models that stick out of them. `x` and `z` are where it is in the tile at
+  // `pos`, in chunks.
+  canSeeChunk(pos: TilePos, x: number, z: number, bottom: number, top: number): boolean {
+    const { west, north } = squareOfTile(pos);
+    const square = {
+      west: west + x * 16 - MODEL_REACH, north: north + z * 16 - MODEL_REACH, width: 16 + 2 * MODEL_REACH,
+    };
+    return this.canSeeSquare(square, bottom - MODEL_REACH, top + MODEL_REACH, 0);
+  }
+
   // canSeeTurned is whether any of a tile could be on the screen, or past its edges by `margin`, if
   // the camera turned round to any yaw, and the tile goes from `bottom` to `top`
   canSeeTurned(pos: TilePos, bottom: number, top: number, margin = 0): boolean {

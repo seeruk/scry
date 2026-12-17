@@ -36,6 +36,18 @@ function hasBlockOnScreen(camera: Camera, tile: { x: number; z: number }, bottom
   return false;
 }
 
+test('a chunk can be seen if any of it is on the screen, or a model in it could be', () => {
+  // From above, 300 blocks wide and 200 high
+  const camera = topDown();
+  expect(camera.canSeeChunk({ x: 0, z: 0 }, 0, 0, 60, 70)).toBe(true);
+  expect(camera.canSeeChunk({ x: -2, z: 0 }, 6, 0, 60, 70)).toBe(true);
+  expect(camera.canSeeChunk({ x: -2, z: 0 }, 5, 0, 60, 70)).toBe(false);
+  expect(camera.canSeeChunk({ x: 1, z: 0 }, 7, 0, 60, 70)).toBe(false);
+  // Its right edge is half a block short of the chunk, where a model could stick out
+  expect(topDown(-6.5).canSeeChunk({ x: 1, z: 0 }, 1, 0, 60, 70)).toBe(true);
+  expect(topDown(-7.5).canSeeChunk({ x: 1, z: 0 }, 1, 0, 60, 70)).toBe(false);
+});
+
 test('from above, east is right and south is down', () => {
   const { right, down } = onScreen(topDown(), { x: 1, z: 1 });
   expect(right).toBeCloseTo(128 * 4);

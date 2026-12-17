@@ -9,11 +9,16 @@ Timed on the HermitCraft store, on an M3 Max, for the 36 tiles around spawn: a w
 50 ms to mesh a tile, 20 ms to find its passages, and 4 ms to read it. Uploading a tile takes 0.3 ms
 of the page's time, and cave culling under 0.2 ms when a tile's added, or the camera turns.
 
-1. **Maybe skip finding passages on surface maps.** Cave culling hides nothing there now, as the
+1. **Find what makes loading slow on slow devices.** The old iPad is smooth once tiles have
+   loaded, but struggles while they're loading. Pan slowly across tiles that aren't loaded on it,
+   and time each frame's uploads, cave culling, and drawing apart, along with how busy the workers
+   are. Then fix the step that's slow, e.g. by spreading uploads over frames, or having fewer
+   workers on devices with few cores.
+2. **Maybe skip finding passages on surface maps.** Cave culling hides nothing there now, as the
    connector already leaves out what no view can see, and finding them is over a quarter of a
    worker's time on a tile. The connector would need to send each map's kind, which it only has in
    its config now. It still matters on cave maps.
-2. **Maybe have the service find the passages,** if they're still costly on cave maps. They don't
+3. **Maybe have the service find the passages,** if they're still costly on cave maps. They don't
    depend on the visitor's settings, and they're a few bits for each section, so the service could
    work them out once, and send them with the tile. Leave meshing in the page, as a tile's faces
    are 10 to 20 times bigger than the tile as it's stored.

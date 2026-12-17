@@ -81,6 +81,10 @@ export interface Mesh {
   // bottom and top are how low and high its blocks go
   bottom: number;
   top: number;
+  // chunkBottoms and chunkTops are how low and high the blocks in each of its chunks go, by the
+  // number `sectionOf` gives the chunk's lowest section. They're both 0 for a chunk with none.
+  chunkBottoms: Int16Array;
+  chunkTops: Int16Array;
   // layers is how many sections high it is, from the message's `minY` up to its highest block
   layers: number;
   // tints has the colours that faces are multiplied by, as 0xRRGGBB, which they pick by their index
@@ -193,11 +197,16 @@ class MeshBuilder {
 
   build(): Mesh {
     let bottom = Infinity, top = -Infinity;
+    const chunkBottoms = new Int16Array(TILE_CHUNKS * TILE_CHUNKS);
+    const chunkTops = new Int16Array(TILE_CHUNKS * TILE_CHUNKS);
     for (const chunk of this.message.chunks) {
       if (chunk.positions.length === 0) continue;
       this.addChunk(chunk);
-      bottom = Math.min(bottom, this.height(chunk.positions[0]!));
-      top = Math.max(top, this.height(chunk.positions.at(-1)!) + 1);
+      const inTile = sectionOf(chunk.x - this.pos.x * TILE_CHUNKS, 0, chunk.z - this.pos.z * TILE_CHUNKS);
+      chunkBottoms[inTile] = this.height(chunk.positions[0]!);
+      chunkTops[inTile] = this.height(chunk.positions.at(-1)!) + 1;
+      bottom = Math.min(bottom, chunkBottoms[inTile]);
+      top = Math.max(top, chunkTops[inTile]);
     }
     const layers = top === -Infinity ? 0 : (top - 1 - this.message.minY >> 4) + 1;
     const sections = layers * TILE_CHUNKS * TILE_CHUNKS;
@@ -206,6 +215,8 @@ class MeshBuilder {
       solid: solid.finish(sections), cutout: cutout.finish(sections), translucent: translucent.finish(sections),
       bottom,
       top,
+      chunkBottoms,
+      chunkTops,
       layers,
       tints: Uint32Array.from(this.tints.colours),
     };
