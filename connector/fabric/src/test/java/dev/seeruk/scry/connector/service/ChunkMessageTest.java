@@ -54,8 +54,8 @@ public class ChunkMessageTest {
         );
 
         final var expected = new ByteArrayOutputStream();
-        // Format 2, and -64
-        expected.writeBytes(new byte[]{2, 127});
+        // Format 3, and -64
+        expected.writeBytes(new byte[]{3, 127});
         expected.writeBytes(new byte[]{2, 15});
         expected.writeBytes("minecraft:stone".getBytes());
         expected.write(18);
@@ -71,6 +71,8 @@ public class ChunkMessageTest {
         expected.writeBytes(new byte[]{(byte) 0xF0, (byte) 0xE4, (byte) 0xF0});
         // The last block's water has its corners at 227, 200, 227, and 255
         expected.writeBytes(new byte[]{1, 2, (byte) 0xE3, (byte) 0xC8, (byte) 0xE3, (byte) 0xFF});
+        // No passages
+        expected.write(0);
 
         assertArrayEquals(expected.toByteArray(), unzip(ChunkMessage.write(List.of(chunk), -64)));
     }

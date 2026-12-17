@@ -109,13 +109,23 @@ func (s *Store) List() ([]Map, error) {
 	return s.maps, nil
 }
 
-// Has returns whether visitors can see a map.
-func (s *Store) Has(id string) (bool, error) {
+// Get returns a map that visitors can see, and whether there is one with that ID.
+func (s *Store) Get(id string) (Map, bool, error) {
 	maps, err := s.List()
 	if err != nil {
-		return false, err
+		return Map{}, false, err
 	}
-	return slices.ContainsFunc(maps, func(m Map) bool { return m.ID == id }), nil
+	index := slices.IndexFunc(maps, func(m Map) bool { return m.ID == id })
+	if index < 0 {
+		return Map{}, false, nil
+	}
+	return maps[index], true, nil
+}
+
+// Has returns whether visitors can see a map.
+func (s *Store) Has(id string) (bool, error) {
+	_, has, err := s.Get(id)
+	return has, err
 }
 
 // Replace stores a list, as the connector sends it, replacing the one that was there. It returns

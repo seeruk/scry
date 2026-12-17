@@ -150,6 +150,12 @@ func storeChunks(from *world.World, r *http.Request, body []byte) (int, error) {
 	}
 
 	mapID := r.PathValue("map")
+	shown, _, err := from.Maps.Get(mapID)
+	if err != nil {
+		return http.StatusInternalServerError, err
+	}
+	setPassages(message, shown.Kind)
+
 	err = from.Tiles.ReplaceChunks(r.Context(), mapID, message)
 	if errors.Is(err, tile.ErrMapID) {
 		return http.StatusNotFound, err
@@ -160,6 +166,17 @@ func storeChunks(from *world.World, r *http.Request, body []byte) (int, error) {
 	from.ReliefBuilder.Outdate(mapID, message.Chunks)
 	slog.DebugContext(r.Context(), "stored chunks", "world", from.ID, "map", mapID, "chunks", len(message.Chunks))
 	return http.StatusNoContent, nil
+}
+
+// setPassages works out the passages through each chunk's sections on cave maps, replacing any that
+// were sent, and leaves them out on any other map, as only cave maps use them
+func setPassages(message chunk.Message, kind maplist.Kind) {
+	for i, c := range message.Chunks {
+		message.Chunks[i].Passages = nil
+		if kind == maplist.Cave {
+			message.Chunks[i].Passages = c.FindPassages(message.MinY)
+		}
+	}
 }
 
 func storeClocks(from *world.World, _ *http.Request, body []byte) (int, error) {

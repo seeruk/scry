@@ -1,7 +1,7 @@
 // Reads tiles in the format that docs/chunk-format.md describes
 
 // The format's version, which is the only one read
-const VERSION = 2;
+const VERSION = 3;
 
 // DOWN and UP are the bits for a block's bottom and top in its visible sides. They're in the order
 // of SIDES, then there's one for the inside.
@@ -45,6 +45,9 @@ export interface Chunk {
   // has a byte for each, with the north-west in the lowest, then the north-east, south-west, and
   // south-east. It's 0 for blocks without a fluid that can be seen.
   fluidCorners: Uint32Array;
+  // passages has which sides of each of its sections open spaces join, from the bottom up, as
+  // docs/chunk-format.md describes. It's empty if they're left out.
+  passages: Uint8Array;
 }
 
 // FACED is the bit of a space in a ChunkLight that says a visible side faces it, so it's open
@@ -112,7 +115,8 @@ function readChunk(reader: Reader): Chunk {
   }
   const light = readLight(reader, positions, sides);
   const fluidCorners = readFluidCorners(reader, count);
-  return { x, z, biomes, positions, states, sides, waterSides, light, fluidCorners };
+  const passages = reader.bytes(reader.number() * 6);
+  return { x, z, biomes, positions, states, sides, waterSides, light, fluidCorners, passages };
 }
 
 function readFluidCorners(reader: Reader, count: number): Uint32Array {

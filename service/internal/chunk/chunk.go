@@ -17,6 +17,9 @@ type Chunk struct {
 	// Light has the light in each space that's faced by a visible side, in the same order as Blocks.
 	// Daylight is in the higher 4 bits, and light from other blocks in the lower 4.
 	Light []byte
+	// Passages has which sides of each of its sections open spaces join, from the bottom up, as
+	// FindPassages returns them. It's nil if they haven't been worked out.
+	Passages []byte
 }
 
 // Block is a block that's at least partly visible.

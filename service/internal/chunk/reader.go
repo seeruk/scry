@@ -75,7 +75,28 @@ func (r *reader) chunk(minY int, states, biomes []string) Chunk {
 	}
 	chunk.Light = r.bytes(spacesFaced(chunk.Blocks))
 	r.fluidCorners(chunk.Blocks)
+	chunk.Passages = r.passages(minY)
 	return chunk
+}
+
+// passages reads a chunk's passages, which are nil if it has none
+func (r *reader) passages(minY int) []byte {
+	count := r.number()
+	if count > (highestY-minY)/width+1 {
+		r.fail("passages for sections above the world")
+	}
+	if r.err != nil || count == 0 {
+		return nil
+	}
+
+	passages := r.bytes(count * passageSides)
+	for _, joined := range passages {
+		if joined > allPassages {
+			r.fail("passages to a side that isn't one")
+			return nil
+		}
+	}
+	return passages
 }
 
 // fluidCorners reads the corners of the blocks' fluids into them

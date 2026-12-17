@@ -1,76 +1,55 @@
 import { expect, test } from 'vitest';
-import { SIDES } from '../looks/asset-pack';
 import { type Chunk, ChunkLight, type Message } from './message';
-import { sectionOf } from './mesh';
-import { findPassages } from './passages';
-
-// Messages here are in the tile at 0, 0, with `minY` at 0. Blocks are given as X, Y, Z in their
-// chunk, and the sides of theirs that are visible.
+import { sectionOf, TILE_CHUNKS } from './mesh';
+import { tilePassages } from './passages';
 
 const ALL = 0b111111;
-const bit = (side: string) => 1 << SIDES.indexOf(side as never);
-const DOWN = bit('down'), UP = bit('up');
 
-function chunkOf(x: number, z: number, blocks: [number, number, number, number][]): Chunk {
-  const sorted = blocks.map(([bx, y, bz, sides]) => ({ position: (y * 16 + bz) * 16 + bx, sides }))
-    .sort((a, b) => a.position - b.position);
+// chunkOf makes a chunk with no blocks, and the passages given for each of its sections
+function chunkOf(x: number, z: number, ...sections: number[][]): Chunk {
   return {
     x, z,
     biomes: new Uint32Array(256),
-    positions: Uint32Array.from(sorted, block => block.position),
-    states: new Uint32Array(sorted.length),
-    sides: Uint8Array.from(sorted, block => block.sides),
-    waterSides: new Uint8Array(sorted.length),
-    light: new ChunkLight(new Uint16Array(0), 0),
-    fluidCorners: new Uint32Array(sorted.length),
+    positions: new Uint32Array(),
+    states: new Uint32Array(),
+    sides: new Uint8Array(),
+    waterSides: new Uint8Array(),
+    light: new ChunkLight(new Uint16Array(), 0),
+    fluidCorners: new Uint32Array(),
+    passages: Uint8Array.from(sections.flat()),
   };
 }
 
 function messageOf(...chunks: Chunk[]): Message {
-  return { minY: 0, states: ['minecraft:stone'], biomes: ['minecraft:plains'], chunks };
+  return { minY: 0, states: [], biomes: ['minecraft:plains'], chunks };
 }
 
-// layerAt gives a block for every column of a chunk at a height, with the sides given
-function layerAt(y: number, sides: number): [number, number, number, number][] {
-  return Array.from({ length: 256 }, (_, i) => [i & 15, y, i >> 4, sides]);
-}
-
-// joinedTo gives the sides that a section's passages join to each side, as names
-function joinedTo(passages: Uint8Array, section: number): Record<string, string[]> {
-  return Object.fromEntries(SIDES.map((side, i) => {
-    const joined = passages[section * 6 + i]!;
-    return [side, SIDES.filter((_, other) => joined >> other & 1)];
-  }));
+// sectionAt gives the passages of one of a tile's sections
+function sectionAt(passages: Uint8Array, x: number, layer: number, z: number): number[] {
+  const at = sectionOf(x, layer, z) * 6;
+  return [...passages.subarray(at, at + 6)];
 }
 
 test("chunks that haven't been explored are open from every side to every other", () => {
-  const passages = findPassages(messageOf(), { x: 0, z: 0 }, 2);
-  expect([...passages]).toEqual(Array(2 * 64 * 6).fill(ALL));
+  const passages = tilePassages(messageOf(), { x: 0, z: 0 }, 2);
+  expect([...passages]).toEqual(Array(2 * TILE_CHUNKS * TILE_CHUNKS * 6).fill(ALL));
 });
 
-test('a floor seen from above and below keeps the space above it apart from the space below', () => {
-  const passages = findPassages(messageOf(chunkOf(0, 0, layerAt(8, UP | DOWN))), { x: 0, z: 0 }, 1);
-  const sides = ['north', 'south', 'west', 'east'];
-  expect(joinedTo(passages, sectionOf(0, 0, 0))).toEqual({
-    down: ['down', ...sides], up: ['up', ...sides],
-    north: SIDES, south: SIDES, west: SIDES, east: SIDES,
-  });
+test("a chunk's sections have its passages, in its place in the tile", () => {
+  const passages = tilePassages(messageOf(chunkOf(3, 5, [1, 2, 3, 4, 5, 6], [6, 5, 4, 3, 2, 1])), { x: 0, z: 0 }, 2);
+  expect(sectionAt(passages, 3, 0, 5)).toEqual([1, 2, 3, 4, 5, 6]);
+  expect(sectionAt(passages, 3, 1, 5)).toEqual([6, 5, 4, 3, 2, 1]);
+  expect(sectionAt(passages, 5, 0, 3)).toEqual(Array(6).fill(ALL));
 });
 
-test('rock under a floor is closed, as no visible side faces it', () => {
-  const passages = findPassages(messageOf(chunkOf(0, 0, layerAt(8, UP))), { x: 0, z: 0 }, 1);
-  const sides = ['north', 'south', 'west', 'east'];
-  expect(joinedTo(passages, sectionOf(0, 0, 0))).toEqual({
-    down: [], up: ['up', ...sides],
-    north: ['up', ...sides], south: ['up', ...sides], west: ['up', ...sides], east: ['up', ...sides],
-  });
+test("sections above a chunk's passages are open from every side to every other", () => {
+  const passages = tilePassages(messageOf(chunkOf(0, 0, [0, 0, 0, 0, 0, 0])), { x: 0, z: 0 }, 3);
+  expect(sectionAt(passages, 0, 0, 0)).toEqual(Array(6).fill(0));
+  expect(sectionAt(passages, 0, 1, 0)).toEqual(Array(6).fill(ALL));
+  expect(sectionAt(passages, 0, 2, 0)).toEqual(Array(6).fill(ALL));
 });
 
-test("a side that faces into the next chunk doesn't open that chunk's rock", () => {
-  // The chunk to the east is rock under a floor at its top, and the block before it shows its east
-  // side, as if there were space there
-  const west = chunkOf(0, 0, [[15, 4, 0, bit('east')], ...layerAt(15, UP)]);
-  const east = chunkOf(1, 0, layerAt(15, UP));
-  const passages = findPassages(messageOf(west, east), { x: 0, z: 0 }, 1);
-  expect(joinedTo(passages, sectionOf(1, 0, 0))).toEqual(Object.fromEntries(SIDES.map(side => [side, []])));
+test("chunks are placed in a tile that isn't at 0, 0", () => {
+  const passages = tilePassages(messageOf(chunkOf(-7, 9, [0, 0, 0, 0, 0, 0])), { x: -1, z: 1 }, 1);
+  expect(sectionAt(passages, 1, 0, 1)).toEqual(Array(6).fill(0));
 });

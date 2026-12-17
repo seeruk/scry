@@ -61,6 +61,19 @@ func TestStore_Replace_lighting(t *testing.T) {
 	}}, maps[0].Lighting)
 }
 
+func TestStore_Get(t *testing.T) {
+	store, _ := newStore(t)
+	must.NoError(t, store.Replace([]byte(nether)))
+
+	shown, has, err := store.Get("nether")
+	must.NoError(t, err)
+	must.True(t, has)
+	must.Eq(t, Cave, shown.Kind)
+	_, has, err = store.Get("overworld")
+	must.NoError(t, err)
+	must.False(t, has)
+}
+
 func TestStore_Has(t *testing.T) {
 	store, _ := newStore(t)
 	must.NoError(t, store.Replace([]byte(nether)))

@@ -3,28 +3,13 @@
 What's next, in order. Scry isn't released yet, so any of these can change what's sent or stored,
 and everything can be imported again.
 
-## Loading tiles
-
-Timed on the HermitCraft store, on an M3 Max, for the 36 tiles around spawn: a worker takes about
-50 ms to mesh a tile, and 4 ms to read it, and uploading it takes 0.3 ms of the page's time. Only
-on cave maps, finding a tile's passages takes a worker about 20 ms more, and cave culling takes the
-page under 0.2 ms when a tile's added, or the camera turns.
-
-On a 6th generation iPad, a tile takes a worker about 250 ms, and the page 2 to 4 ms. Panning across
-tiles that aren't loaded, a few frames in every 20 seconds take 150 to 250 ms, but the page is free
-for most of each, so the wait is in Safari. Adding one tile a frame, using 1 worker instead of 2,
-and making textures ahead of time made no difference.
-
-1. **Maybe have the service find the passages,** if they're still costly on cave maps. They don't
-   depend on the visitor's settings, and they're a few bits for each section, so the service could
-   work them out once, and send them with the tile. Leave meshing in the page, as a tile's faces
-   are 10 to 20 times bigger than the tile as it's stored.
-
 ## Worlds
 
 - **Support older game versions and other platforms,** as broadly as we can (ADR 0015), e.g.
   NeoForge, Quilt, and Paper. A second platform starts by moving what doesn't depend on Fabric to
   a `common` branch.
+- **Start every format at version 1,** just before the first release, and import everything
+  fresh (ADR 0005).
 - **Upgrade stores,** from the first change after the first release to what's sent or stored
   (ADR 0005). `store.json` has the layout's version, and each step is tested against older data.
 - **Label archived worlds, and list worlds properly,** when the page is made to feel more like

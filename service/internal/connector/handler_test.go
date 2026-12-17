@@ -34,6 +34,26 @@ func TestHandler_chunks(t *testing.T) {
 		must.FileExists(t, filepath.Join(folder, stored))
 	})
 
+	t.Run("should work out passages for cave maps, and leave them out for others", func(t *testing.T) {
+		handler, folder := newHandler(t)
+		list := `{"maps":[{"id":"caves","name":"Caves","kind":"cave","scale":1,"lighting":{"block_light_colour":"#ffd88c"}}]}`
+		must.Eq(t, http.StatusNoContent, send(handler, request(http.MethodPut, "maps", []byte(list))).Code)
+		floor := chunk.Chunk{Blocks: []chunk.Block{{X: 0, Y: -64, Z: 0, Sides: chunk.Up}}, Light: []byte{0xF0}}
+		// Passages that are sent aren't kept on either map
+		floor.Passages = []byte{1, 2, 3, 4, 5, 6}
+		sent, err := chunk.Marshal(chunk.Message{MinY: -64, Chunks: []chunk.Chunk{floor}})
+		must.NoError(t, err)
+
+		for _, mapID := range []string{"caves", "overworld"} {
+			r := request(http.MethodPost, "maps/"+mapID+"/chunks", sent)
+			r.Header.Set("Content-Encoding", "gzip")
+			must.Eq(t, http.StatusNoContent, send(handler, r).Code)
+		}
+
+		must.Eq(t, floor.FindPassages(-64), storedChunk(t, folder, "caves").Passages)
+		must.Nil(t, storedChunk(t, folder, "overworld").Passages)
+	})
+
 	t.Run("should reply with an error if the chunks can't be stored", func(t *testing.T) {
 		handler, folder := newHandler(t)
 		must.NoError(t, os.WriteFile(filepath.Join(folder, "worlds/one/maps"), nil, 0o600))
@@ -234,6 +254,18 @@ func newHandler(t *testing.T) (http.Handler, string) {
 	}
 	one, other, old := open("one", "test-key", false), open("other", "other-key", false), open("old", "old-key", true)
 	return NewHandler(world.NewList(one, other, old)), folder
+}
+
+// storedChunk returns the chunk at 0, 0 on one of the world "one"'s maps
+func storedChunk(t *testing.T, folder, mapID string) chunk.Chunk {
+	t.Helper()
+
+	data, err := os.ReadFile(filepath.Join(folder, "worlds/one/maps", mapID, "r.0.0/t.0.0.gz"))
+	must.NoError(t, err)
+	message, err := chunk.Unmarshal(data)
+	must.NoError(t, err)
+	must.SliceLen(t, 1, message.Chunks)
+	return message.Chunks[0]
 }
 
 // filesIn returns the files in a folder, and in the folders in it

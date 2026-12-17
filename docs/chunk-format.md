@@ -3,7 +3,7 @@
 The connector sends the service what can be seen of each explored chunk, several at a time. The
 service stores its [tiles](#tiles) in the same format.
 
-This is how version 2 is sent:
+This is how version 3 is sent:
 
 ```
 POST /connector/worlds/<world>/maps/<map>/chunks
@@ -70,6 +70,7 @@ same place in each list:
 | Which of those sides show water, for each block that has some | A byte each |
 | The light in each space that those sides face | A byte each |
 | The corners of each fluid that can be seen | See [Fluids' corners](#fluids-corners) |
+| How many sections have passages, then each one's | A number, then 6 bytes each |
 
 Indexes start from 0. A chunk with no visible blocks is still sent, as it's been explored.
 
@@ -138,6 +139,23 @@ with a water byte. First there's a number for how many blocks have them, then fo
 number for how far its index is from the last one's (or from 0 for the first), then 4 bytes. Those
 are the heights of the corners at the north-west, north-east, south-west, and south-east, in 255ths
 of a block.
+
+### Passages
+
+Passages say which sides of each of a chunk's sections open spaces join, as the game works out for
+cave culling. Sections are 16 blocks high, from the lowest Y up. Each has a byte for each side, in
+the same order as [sides](#sides), with a bit for each side, in the same order, that open spaces
+join to it. Its own bit is set if any open space touches it.
+
+A visible block's space is open if a visible side faces it. Any other space is open if it's above
+its column's highest visible block, or if open spaces that visible sides face join it without going
+through visible blocks. That leaves out hidden blocks, as no visible side faces them. Only the
+chunk's own blocks count, so open spaces don't join through its sides to the next chunk's.
+
+The connector never sends them, so it always writes 0 sections. The service works them out for each
+chunk of a cave map as it arrives, replacing any that were sent, and leaves them out on surface
+maps, which don't use them. They're only written up to the section of the chunk's highest visible
+block, as every section above that is open, from every side to every other.
 
 ## The list of maps
 

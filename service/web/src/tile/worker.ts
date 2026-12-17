@@ -4,7 +4,7 @@ import { fetchWorlds, type WorldDetails } from '../map/worlds';
 import { readRelief, type Relief, type ReliefPos } from '../relief/relief';
 import { buildMesh, type Mesh, type MeshOptions, tileKey, type TilePos } from './mesh';
 import { readMessage } from './message';
-import { findPassages } from './passages';
+import { tilePassages } from './passages';
 
 // Request asks the worker for the list of worlds, or for one of the worlds' times on its server's
 // clocks, how everything looks, a tile, or a relief, or to drop a tile it was asked for, if it
@@ -35,7 +35,7 @@ export type Reply =
   | { kind: 'failed'; request: Request; reason: string };
 
 // BuiltTile is a tile that's ready to go on the graphics chip: its faces, and the passages through
-// its sections, as `findPassages` gives them, if they were asked for
+// its sections, as `tilePassages` gives them, if they were asked for
 export interface BuiltTile {
   mesh: Mesh;
   passages: Uint8Array | undefined;
@@ -150,7 +150,7 @@ function buildTile(request: TileRequest, { bytes, looks }: FetchedTile) {
   try {
     const message = readMessage(bytes);
     const mesh = buildMesh(message, pos, looks, options);
-    const passages = request.passages ? findPassages(message, pos, mesh.layers) : undefined;
+    const passages = request.passages ? tilePassages(message, pos, mesh.layers) : undefined;
     const { solid, cutout, translucent } = mesh;
     const moved = [solid.words.buffer, cutout.words.buffer, translucent.words.buffer, mesh.tints.buffer];
     if (passages) moved.push(passages.buffer);

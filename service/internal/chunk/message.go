@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	version = 2
+	version = 3
 
 	// maxMessageSize is how big a message can be once it's unzipped. A tile's is about 170 KB, so
 	// it's only to stop a small message from unzipping to more than fits in memory.
@@ -141,6 +141,8 @@ func (w *writer) chunk(chunk Chunk, minY int) {
 	}
 	w.chunks = append(w.chunks, chunk.Light...)
 	w.fluidCorners(chunk.Blocks)
+	w.number(len(chunk.Passages) / passageSides)
+	w.chunks = append(w.chunks, chunk.Passages...)
 }
 
 func (w *writer) fluidCorners(blocks []Block) {

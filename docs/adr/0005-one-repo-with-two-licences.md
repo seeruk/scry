@@ -20,7 +20,8 @@ fills in what an older format didn't have as well as it can, and each one is tes
 older versions stored. Importing a world again gives back anything that it couldn't.
 
 Until then, what's sent and stored changes as decisions are made, and everything's imported again,
-so nothing's kept for older connectors.
+so nothing's kept for older connectors. Just before it, every format's version goes back to 1, and
+everything's imported fresh, so the first release starts at version 1 of each.
 
 ## Consequences
 

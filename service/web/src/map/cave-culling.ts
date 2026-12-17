@@ -16,7 +16,7 @@ export interface CulledTile {
 // Searched is a tile that's in the search
 interface Searched {
   tile: CulledTile;
-  // passages are the passages through each of its sections, as `findPassages` gives them
+  // passages are the passages through each of its sections, as `tilePassages` gives them
   passages: Uint8Array;
   // entered has a bit for each side of each section that the search has come in through
   entered: Uint8Array;
@@ -58,7 +58,7 @@ export class CaveCulling {
   }
 
   // add has the search reach into a tile, from what's around it, through `passages`, as
-  // `findPassages` gives them
+  // `tilePassages` gives them
   add(tile: CulledTile, passages: Uint8Array) {
     const searched: Searched = {
       tile, passages, entered: new Uint8Array(tile.layers * SECTIONS_PER_LAYER), changes: 0, next: [],

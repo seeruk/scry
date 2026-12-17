@@ -1,9 +1,9 @@
 # Tiles are stored as files
 
 The service splits each map into tiles of 8 by 8 chunks, and stores each as its own file, in folders
-for each map and region, much as the game stores its worlds. A tile is stored exactly as it's sent,
-so serving one is only sending a file, and browsers and proxies can cache it. Starting a map again
-just means deleting its folder.
+for each map and region, much as the game stores its worlds. A tile is stored as it's served, so
+serving one is only sending a file, and browsers and proxies can cache it. Starting a map again just
+means deleting its folder.
 
 Browsers check that each tile they've kept is still the same before using it, going by a hash of
 the file. Importing a map again only changes the files of tiles that are different, so nobody has to
@@ -16,6 +16,12 @@ memory than a small one.
 Each file is a message in the format that the connector sends chunks in (see
 `docs/chunk-format.md`), with every chunk that the tile has. That way, there's only one format to
 describe, and for the service and the page to read.
+
+On cave maps, the service also works out the passages through each chunk's sections as it arrives,
+which the page needs for cave culling, and stores them with the chunk. They only depend on the
+chunk, so they're worked out once, not by every visitor's browser for every tile it loads. They
+make tiles under 1% bigger once they're zipped. The connector leaves them out, as it does as little
+as it can (see ADR 0004).
 
 Tiles of that size average 35 to 60 KB, so a changed chunk only means rewriting a small file. It's
 written beside the old one, then swapped in, so nobody's ever sent half a tile.
@@ -31,5 +37,9 @@ written beside the old one, then swapped in, so nobody's ever sent half a tile.
   and send it to everyone looking at it.
 - **A format only for tiles**, with each kind of thing grouped for the whole tile, not for each
   chunk: they'd be 6% smaller, but it'd be another format to keep.
+- **The page finding passages**: it took a worker about 25 ms for each tile, on top of about 50 ms
+  for its mesh, and several times that on an iPad.
+- **A file of passages for each tile**: tiles would be as the connector sends them, but every tile
+  of a cave map would need another request.
 - **Brotli or Zstandard instead of gzip**: tiles would be up to 16% smaller, but browsers only take
   Brotli over HTTPS, and not all of them take Zstandard. Brotli also took about 50 times as long.

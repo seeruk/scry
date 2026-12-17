@@ -102,6 +102,7 @@ function meshAround(options: MeshOptions, unfaced: [number, number, number][], .
     waterSides: Uint8Array.from(placed, block => block.water ?? 0),
     light: new ChunkLight(spaces, 0),
     fluidCorners: Uint32Array.from(placed, block => block.corners ?? 0),
+    passages: new Uint8Array(),
   };
   const message = { minY: -64, states, biomes: ['minecraft:plains'], chunks: [chunk] };
   return buildMesh(message, { x: -1, z: 0 }, looks, options);
@@ -392,6 +393,7 @@ function chunkWithTops(chunkX: number, ...tops: [number, number, number][]): Chu
     waterSides: new Uint8Array(tops.length),
     light: new ChunkLight(spaces, 0),
     fluidCorners: new Uint32Array(tops.length),
+    passages: new Uint8Array(),
   };
 }
 
@@ -409,6 +411,7 @@ function chunkOfGrass(chunkX: number, biomes: number[]): Chunk {
     waterSides: new Uint8Array(biomes.length),
     light: new ChunkLight(spaces, 0),
     fluidCorners: new Uint32Array(biomes.length),
+    passages: new Uint8Array(),
   };
 }
 

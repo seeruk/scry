@@ -12,7 +12,8 @@ import (
 	"github.com/shoenig/test/must"
 )
 
-// The same chunk and bytes as in the connector's own test, ChunkMessageTest, so that the two agree.
+// The same chunk and bytes as in the connector's and the page's own tests, ChunkMessageTest and
+// message.test.ts, so that they all agree.
 var (
 	plainsChunk = Chunk{
 		Pos:    Pos{X: -1, Z: 70},
@@ -28,8 +29,8 @@ var (
 		Light: []byte{0xF0, 0xE4, 0xF0},
 	}
 	plainsBytes = slices.Concat(
-		// Version 2, and -64
-		[]byte{2, 127},
+		// Version 3, and -64
+		[]byte{3, 127},
 		[]byte{2, 15}, []byte("minecraft:stone"), []byte{18}, []byte("minecraft:seagrass"),
 		[]byte{1, 16}, []byte("minecraft:plains"),
 		// One chunk, at -1 and 70, with the first biome in each column
@@ -40,7 +41,16 @@ var (
 		[]byte{0xF0, 0xE4, 0xF0},
 		// The last block's water has its corners at 227, 200, 227, and 255
 		[]byte{1, 2, 0xE3, 0xC8, 0xE3, 0xFF},
+		// No passages
+		[]byte{0},
 	)
+
+	// plainsPassages are the passages that plainsChunk has on a cave map. It's all open but for the
+	// two blocks of stone, which no visible side faces, so its one section is open from every side
+	// to every other.
+	plainsPassages = []byte{0x3F, 0x3F, 0x3F, 0x3F, 0x3F, 0x3F}
+	// plainsCaveBytes is plainsBytes with plainsPassages
+	plainsCaveBytes = slices.Concat(plainsBytes[:len(plainsBytes)-1], []byte{1}, plainsPassages)
 )
 
 func TestMarshal(t *testing.T) {
@@ -73,6 +83,7 @@ func TestMarshal(t *testing.T) {
 			Light: []byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10},
 		}
 		mixed.Biomes[17] = "minecraft:river"
+		mixed.Passages = mixed.FindPassages(-64)
 		empty := Chunk{Pos: Pos{X: 4, Z: -4}, Biomes: allOf("minecraft:the_void"), Light: []byte{}}
 		message := Message{MinY: -64, Chunks: []Chunk{plainsChunk, mixed, empty}}
 
@@ -100,6 +111,12 @@ func TestUnmarshal(t *testing.T) {
 		must.Eq(t, Message{MinY: -64, Chunks: []Chunk{plainsChunk}}, message)
 	})
 
+	t.Run("should read a chunk's passages", func(t *testing.T) {
+		message, err := Unmarshal(zip(t, plainsCaveBytes))
+		must.NoError(t, err)
+		must.Eq(t, plainsPassages, message.Chunks[0].Passages)
+	})
+
 	t.Run("should return ErrVersion for an older or newer version", func(t *testing.T) {
 		for _, other := range []byte{version - 1, version + 1} {
 			data := slices.Clone(plainsBytes)
@@ -125,8 +142,9 @@ func TestUnmarshal(t *testing.T) {
 			state    = position + 5
 			water    = state + 6
 		)
-		// Where the fluids' corners start
-		corners := len(plainsBytes) - 6
+		// Where the fluids' corners start, and the passages
+		corners := len(plainsBytes) - 7
+		passages := len(plainsBytes) - 1
 		tests := map[string]func(data []byte) []byte{
 			"not zipped":         func([]byte) []byte { return nil },
 			"biome out of range": func(data []byte) []byte { data[biome] = 1; return data },
@@ -152,6 +170,13 @@ func TestUnmarshal(t *testing.T) {
 			"two fluids' corners for one block": func(data []byte) []byte {
 				data[corners] = 2
 				return slices.Insert(data, corners+6, 0, 1, 1, 1, 1)
+			},
+			"passages above the world": func(data []byte) []byte {
+				// 257 sections, which go far higher than any world can
+				return slices.Replace(data, passages, passages+1, 0x81, 0x02)
+			},
+			"passages to a side that isn't one": func(data []byte) []byte {
+				return slices.Replace(data, passages, passages+1, 1, 0x40, 0, 0, 0, 0, 0)
 			},
 			"blocks at the same place": func(data []byte) []byte {
 				return slices.Replace(data, position+1, position+3, 0)
@@ -182,6 +207,7 @@ func TestUnmarshal(t *testing.T) {
 
 func FuzzUnmarshal(f *testing.F) {
 	f.Add(plainsBytes)
+	f.Add(plainsCaveBytes)
 	f.Fuzz(func(t *testing.T, data []byte) {
 		message, err := Unmarshal(zip(t, data))
 		if err != nil {
