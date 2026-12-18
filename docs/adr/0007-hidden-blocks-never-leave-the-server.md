@@ -5,8 +5,8 @@ else. Anyone can read what their browser is sent, whether or not the page draws 
 hidden blocks out is what keeps buried ores, deep caves, and sealed bases secret. An owner can still
 add a map that shows them (see ADR 0011).
 
-The same goes for anything else that's hidden, e.g. a player who's chosen not to be shown. What's in
-chests and other containers is never sent either.
+The same goes for anything else that's hidden, e.g. a player that an op's hidden completely (see
+ADR 0017). What's in chests and other containers is never sent either.
 
 It also keeps storage small. On natural terrain, a full region's visible blocks come to 0.7 to
 1.3 MB, where all of its blocks would be about 5 MB.

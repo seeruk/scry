@@ -6,6 +6,7 @@ import { type Angle, Camera, GROUND, MAX_ZOOM, MIN_ZOOM, nextCorner } from './ca
 import { type Change, ChangeStream } from './changes';
 import { type ClockTime, Clocks } from './clocks';
 import { listenForGestures, listenForPointing } from './gestures';
+import { Glides } from './glides';
 import { type Light, type Lighting, lightAt, mixLight, pinnedTicks } from './lighting';
 import { backgroundOf, type MapDetails, samePlace } from './maps';
 import { isLowOnMemory } from './memory';
@@ -14,11 +15,12 @@ import {
 } from './pace';
 import { easedHeight, type Found, heightNear, isMiddle, type Point, SCREEN_MIDDLE } from './picks';
 import { Reliefs } from './reliefs';
-import { type PickedBlock, Renderer } from './renderer';
+import { MOST_PICKED, type PickedBlock, Renderer } from './renderer';
 import {
   keepFoundReliefZoom, keepFoundResolution, keepSettings, readFoundReliefZoom, readFoundResolution, readSettings,
   type Resolution, type Settings,
 } from './settings';
+import type { PlayerPlace, PlayerStatus, WorldStatus } from './status';
 import { Tiles } from './tiles';
 import { workerCount, Workers } from './workers';
 import type { WorldDetails } from './worlds';
@@ -51,9 +53,6 @@ const ADDRESS_DELAY = 250;
 // How long to wait before asking again for the list of worlds, or what maps are drawn with, in ms
 const RETRY_DELAY = 10_000;
 
-// How often to ask for the times on the server's clocks, in milliseconds
-const CLOCKS_DELAY = 30_000;
-
 // How long the light takes to fade when the time jumps on the server, or when it's changed on the
 // page, in milliseconds
 const JUMP_FADE_TIME = 3000;
@@ -68,6 +67,18 @@ const DAY_REDRAW_DELAY = 1000;
 
 // How much earlier than the frame rate a frame can come, in milliseconds
 const EARLY_FRAME = 4;
+
+// How far above a player's feet their marker is, in blocks: as high as their eyes are in the game
+const EYE_HEIGHT = 1.62;
+
+// How far in front of a player a block has to be to cover their marker, in blocks
+const COVERING_GAP = 1;
+
+// How often markers are checked for being covered while they glide, in milliseconds
+const MARKER_PICK_DELAY = 250;
+
+// How close the pointer has to be to a marker to point at it, in CSS pixels
+const MARKER_REACH = 14;
 
 // Where the camera goes in a map it hasn't been to, or in another world, which is its middle
 const MIDDLE = { x: 0, z: 0 };
@@ -105,6 +116,22 @@ export interface MapState {
   turning: boolean;
   turningAround: Point;
   turnIsCovered: boolean;
+  // online is whether the shown world's server is running, which is undefined until it's known, and
+  // for an archived world
+  online: boolean | undefined;
+  // players is who's playing on the shown world's server, which is undefined if they aren't shown
+  players: PlayerStatus[] | undefined;
+  // following is the ID of the player the camera follows, if it follows one
+  following: string | undefined;
+}
+
+// Marker is where a player's marker is on the screen, and whether something's in front of them.
+// Its name is shown if it's pointed at, or followed.
+export interface Marker {
+  id: string;
+  at: Point;
+  covered: boolean;
+  named: boolean;
 }
 
 // Pointed is the block under the pointer, or only its column if the map's seen from straight above,
@@ -115,12 +142,12 @@ export interface Pointed {
   z: number;
 }
 
-// Spot is a point on the screen that's picked: the pointer, the middle of the screen, or the point
-// the map was last zoomed or turned around
-interface Spot {
-  kind: 'pointer' | 'middle' | 'around';
-  at: Point;
-}
+// Spot is a point on the screen that's picked: the pointer, the middle of the screen, the point the
+// map was last zoomed or turned around, or a player's marker, with the player's ID
+type Spot = { kind: 'pointer' | 'middle' | 'around'; at: Point } | { kind: 'player'; at: Point; player: string };
+
+// SPOTS_WITHOUT_PLAYERS is how many spots there can be that aren't players' markers
+const SPOTS_WITHOUT_PLAYERS = 3;
 
 // Shown is a map that's being shown, with its tiles and reliefs
 interface Shown {
@@ -151,8 +178,19 @@ export class WorldMap {
   // swing is the camera swinging round to another angle, around what's at the height `around` in
   // the middle of the screen
   private swing: { from: Angle; to: Angle; around: number; start: number } | undefined;
-  // clocks has the times on the clocks of the shown world's server
+  // clocks has the times on the clocks of the shown world's server, and glides where its players
+  // are drawn
   private clocks = new Clocks();
+  private glides = new Glides();
+  // markers are where the shown map's players are on the screen, and covered has the IDs of those
+  // that something's in front of
+  private markers: Marker[] = [];
+  private covered = new Set<string>();
+  private readonly markerListeners = new Set<() => void>();
+  // markerFrame is the frame that markers are moved on, and lastPick is when the spots, with the
+  // markers on the screen, were last picked, in milliseconds
+  private markerFrame: number | undefined;
+  private lastPick = -Infinity;
   // changes follows the changes to the shown world, unless it's archived
   private changes: ChangeStream | undefined;
   private readonly reliefZoomFinder = new ReliefZoomFinder(readFoundReliefZoom());
@@ -206,6 +244,7 @@ export class WorldMap {
       settings, reliefZoom: this.reliefZoomFor(settings), resolution: this.resolutionFor(settings),
       screenFrameRate: undefined, stage: 'loading', problem: undefined,
       turning: false, turningAround: SCREEN_MIDDLE, turnIsCovered: false,
+      online: undefined, players: undefined, following: undefined,
     };
     this.camera.reliefZoom = this.state.reliefZoom;
     void measureScreenFrame().then(time => {
@@ -215,7 +254,6 @@ export class WorldMap {
     });
     this.renderer = new Renderer(canvas, settings, this.state.resolution);
     this.ask({ kind: 'worlds' });
-    setInterval(() => this.askForClocks(), CLOCKS_DELAY);
 
     this.goTo(readPlace(location.hash));
     addEventListener('hashchange', () => this.goTo(readPlace(location.hash)));
@@ -245,6 +283,16 @@ export class WorldMap {
   // pointedAt gives what's under the pointer, if there's anything
   pointedAt = (): Pointed | undefined => this.pointed;
 
+  // subscribeToMarkers calls a listener whenever the markers move, until the function it gives back
+  // is called
+  subscribeToMarkers = (listener: () => void): (() => void) => {
+    this.markerListeners.add(listener);
+    return () => this.markerListeners.delete(listener);
+  };
+
+  // markersOnMap gives where the shown map's players are on the screen
+  markersOnMap = (): readonly Marker[] => this.markers;
+
   // framesPerSecond gives how many frames were drawn in the last second. The map's only drawn while
   // something on it changes, so it's 0 while it's still.
   framesPerSecond(): number {
@@ -257,7 +305,9 @@ export class WorldMap {
     return this.renderer.timer.averageTime(performance.now());
   }
 
+  // pan moves the map across the screen by some pixels, and stops following a player
   pan(right: number, down: number) {
+    this.follow(undefined);
     this.forgetTurnTarget();
     this.camera.pan(right, down);
     this.updateAfterMove();
@@ -299,9 +349,10 @@ export class WorldMap {
     this.updateAfterMove();
   }
 
-  // setWorld shows another world, at the middle of its first map
+  // setWorld shows another world, at the middle of its first map, and stops following a player
   setWorld(id: string) {
     if (id === this.state.world?.id) return;
+    this.follow(undefined);
     this.showFromList({ world: id, map: undefined });
     this.camera.moveTo(MIDDLE.x, MIDDLE.z);
     this.updateAfterMove();
@@ -309,18 +360,35 @@ export class WorldMap {
 
   // setMap shows another of the world's maps. In a map of the same dimension, the camera's at the
   // same place. In another dimension, it's back where it was last in that map, or at its middle,
-  // unless the settings say to go to the same place.
+  // unless the settings say to go to the same place. It stops following a player.
   setMap(id: string) {
     const { world } = this.state;
     const map = world?.maps.find(map => map.id === id);
     if (!world || !map || map === this.shown?.map) return;
-    if (this.shown) {
-      const from = this.shown.map;
-      this.places.set(from.id, { x: this.camera.x, z: this.camera.z });
-      const { x, z } = this.placeIn(map, from);
-      this.camera.moveTo(x, z);
-    }
-    this.show(world, map);
+    this.follow(undefined);
+    const to = this.shown && this.placeIn(map, this.shown.map);
+    this.switchMap(world, map);
+    if (to) this.camera.moveTo(to.x, to.z);
+    this.updateAfterMove();
+  }
+
+  // follow keeps a player in the middle of the screen, switching to their dimension's map as they
+  // go, until the map's moved or switched by the visitor, or they're no longer on the server. It
+  // stops following if `id` is undefined.
+  follow(id: string | undefined) {
+    if (id === this.state.following) return;
+    this.changeState({ following: id });
+    this.writeAddressSoon();
+    this.redraw();
+  }
+
+  // goToPlayer moves the camera to a player, switching to their dimension's map, and stops
+  // following another
+  goToPlayer(id: string) {
+    const place = this.glides.placeAt(id, performance.now());
+    if (!place) return;
+    if (id !== this.state.following) this.follow(undefined);
+    this.moveToPlace(place);
     this.updateAfterMove();
   }
 
@@ -362,7 +430,8 @@ export class WorldMap {
     this.updateAfterMove();
   }
 
-  private goTo({ world, map, x, z, zoom, view, rotation, time }: Place) {
+  private goTo({ world, map, x, z, zoom, view, rotation, time, follow }: Place) {
+    this.changeState({ following: follow });
     this.showFromList({ world, map });
     this.camera.moveTo(x, z);
     this.camera.zoom = zoom;
@@ -410,14 +479,40 @@ export class WorldMap {
     this.hide();
     this.places.clear();
     this.clocks = new Clocks();
+    this.glides = new Glides();
+    this.covered.clear();
     this.changes?.close();
-    this.changes = world.archived ? undefined : new ChangeStream(world.id, change => this.receiveChange(change));
+    this.changes = world.archived ? undefined : new ChangeStream(
+      world.id, change => this.receiveChange(change), status => this.receiveStatus(status),
+    );
     this.followChangesIfVisible();
     this.renderer.removeLooks();
     const time = this.timeIn(world, this.pickedTime);
-    this.changeState({ world, map: undefined, time, stage: 'loading', problem: undefined });
+    this.changeState({
+      world, map: undefined, time, stage: 'loading', problem: undefined, online: undefined, players: undefined,
+    });
     this.ask({ kind: 'looks', world: world.id });
-    this.askForClocks();
+  }
+
+  // Keeps where the camera is in the shown map, then shows another of the world's maps
+  private switchMap(world: WorldDetails, map: MapDetails) {
+    if (this.shown) this.places.set(this.shown.map.id, { x: this.camera.x, z: this.camera.z });
+    this.show(world, map);
+  }
+
+  // Moves the camera so a place is in the middle of the screen, at the height of a player's eyes,
+  // switching to a map of its dimension if the shown one isn't. A map of the same kind as the shown
+  // one is picked if there is one.
+  private moveToPlace({ dimension, x, y, z }: PlayerPlace) {
+    const { world } = this.state;
+    if (!world) return;
+    if (this.shown?.map.dimension !== dimension) {
+      const maps = world.maps.filter(map => map.dimension === dimension);
+      const map = maps.find(map => map.kind === this.shown?.map.kind) ?? maps[0];
+      if (!map) return;
+      this.switchMap(world, map);
+    }
+    this.camera.centreOn(x, y + EYE_HEIGHT, z);
   }
 
   // Shows a map of a world, forgetting the one that was shown
@@ -538,8 +633,8 @@ export class WorldMap {
       const { world, map, view } = this.state;
       // It's where it'll be once it's swung round
       const rotation = (this.swing?.to ?? this.camera).yaw / DEGREE;
-      const time = this.pickedTime;
-      history.replaceState(null, '', writePlace({ world: world?.id, map, x, z, zoom, view, rotation, time }));
+      const time = this.pickedTime, follow = this.state.following;
+      history.replaceState(null, '', writePlace({ world: world?.id, map, x, z, zoom, view, rotation, time, follow }));
     }, ADDRESS_DELAY);
   }
 
@@ -566,10 +661,6 @@ export class WorldMap {
     switch (reply.kind) {
       case 'worlds':
         this.receiveWorlds(reply.worlds);
-        break;
-      case 'clocks':
-        if (reply.world !== this.state.world?.id) return;
-        this.receiveClocks(reply.times);
         break;
       case 'looks':
         if (reply.world !== this.state.world?.id) return;
@@ -612,8 +703,6 @@ export class WorldMap {
     const { shown } = this;
     switch (request.kind) {
       case 'worlds': setTimeout(() => this.ask({ kind: 'worlds' }), RETRY_DELAY); break;
-      // They're asked for again soon anyway
-      case 'clocks': break;
       case 'looks': this.askForLooksLater(request.world); break;
       case 'tile':
         if (shown && this.isShown(request)) shown.tiles.retryLater(request.pos, () => this.retrySquares());
@@ -626,12 +715,6 @@ export class WorldMap {
   private receiveWorlds(worlds: WorldDetails[]) {
     this.changeState({ worlds, problem: undefined });
     this.showFromList(this.wanted);
-  }
-
-  // Asks for the times on the clocks of the shown world's server, unless it's archived
-  private askForClocks() {
-    const { world } = this.state;
-    if (world && !world.archived) this.ask({ kind: 'clocks', world: world.id });
   }
 
   // Follows the changes to the shown world while the page can be seen. Browsers only have a few
@@ -652,10 +735,20 @@ export class WorldMap {
     this.redraw();
   }
 
+  // Keeps the shown world's status, and stops following a player who's no longer on the server
+  private receiveStatus({ online, clocks, players }: WorldStatus) {
+    const now = performance.now();
+    this.keepClocks(clocks, now);
+    this.glides.set(players ?? [], now);
+    const { following } = this.state;
+    if (following && !players?.some(({ id }) => id === following)) this.follow(undefined);
+    this.changeState({ online, players });
+    this.moveMarkersSoon();
+  }
+
   // Keeps the times on the clocks, fading the light if the shown map's clock isn't where it was
   // thought to be
-  private receiveClocks(times: ClockTime[]) {
-    const now = performance.now();
+  private keepClocks(times: ClockTime[], now: number) {
     const before = this.clockTicks(now);
     this.clocks.set(times, now);
     const after = this.clockTicks(now);
@@ -710,6 +803,34 @@ export class WorldMap {
   private pointAt(pointer: Point | undefined) {
     this.pointer = pointer;
     this.pickSoon();
+    this.moveMarkersSoon();
+  }
+
+  // Moves the markers on the next frame, and on each frame after that while players are gliding
+  private moveMarkersSoon() {
+    this.markerFrame ??= requestAnimationFrame(now => {
+      this.markerFrame = undefined;
+      this.moveMarkers(now);
+      if (this.glides.isGliding(now)) this.moveMarkersSoon();
+    });
+  }
+
+  // Works out where the shown map's players are on the screen, and which is pointed at. While they
+  // move, they're picked again every so often, to find which are covered.
+  private moveMarkers(now: number) {
+    const dimension = this.shown?.map.dimension;
+    const markers: Marker[] = [];
+    for (const { id } of this.state.players ?? []) {
+      const place = this.glides.placeAt(id, now);
+      if (!place || place.dimension !== dimension) continue;
+      const at = this.camera.screenPointOf(place.x, place.y + EYE_HEIGHT, place.z);
+      markers.push({ id, at, covered: this.covered.has(id), named: id === this.state.following });
+    }
+    const pointed = this.pointer && nearestMarker(markers, this.pointer);
+    if (pointed) pointed.named = true;
+    this.markers = markers;
+    for (const listener of this.markerListeners) listener();
+    if (markers.length > 0 && now - this.lastPick >= MARKER_PICK_DELAY) this.pickSoon();
   }
 
   // Picks the spots again soon, as they or the map have moved
@@ -745,18 +866,27 @@ export class WorldMap {
     else if (fromAbove) this.showPointed({ ...this.camera.columnAt(...readout), y: undefined });
     if (!this.shown || this.camera.isFlat()) {
       this.found = [];
+      this.covered.clear();
       return;
     }
-    this.picking = this.spotsToPick(fromAbove, performance.now());
+    const now = performance.now();
+    this.picking = this.spotsToPick(fromAbove, now);
+    this.lastPick = now;
     const { tiles } = this.shown;
     this.renderer.startPick(this.camera, tiles.inView(this.camera), tiles.caves, this.picking.map(({ at }) => at));
   }
 
-  // Gives the spots to pick, which leave out the pointer when only its column is shown
+  // Gives the spots to pick, which leave out the pointer when only its column is shown. Only the
+  // markers on the screen are picked, as many as can be.
   private spotsToPick(fromAbove: boolean, now: number): Spot[] {
     const spots: Spot[] = [{ kind: 'middle', at: SCREEN_MIDDLE }];
     if (this.pointer && !fromAbove) spots.push({ kind: 'pointer', at: this.pointer });
     if (this.around && now < this.around.until) spots.push({ kind: 'around', at: this.around.at });
+    const onScreen = this.markers.filter(({ at: [right, down] }) =>
+      Math.abs(right) <= this.camera.width / 2 && Math.abs(down) <= this.camera.height / 2);
+    for (const { id, at } of onScreen.slice(0, MOST_PICKED - SPOTS_WITHOUT_PLAYERS)) {
+      spots.push({ kind: 'player', at, player: id });
+    }
     return spots;
   }
 
@@ -778,6 +908,7 @@ export class WorldMap {
   private recordPicked(blocks: (PickedBlock | undefined)[]) {
     this.found = this.picking.map(({ at }, i) => ({ at, block: blocks[i] }));
     this.changeState({ turnIsCovered: this.isTurnCovered() });
+    this.recordCovered(blocks);
     if (!this.readoutPoint() || this.isFromAbove()) return;
     const readout = this.picking.findIndex(({ kind }) => kind === (this.pointer ? 'pointer' : 'middle'));
     if (readout >= 0) this.showPointed(blocks[readout]);
@@ -789,6 +920,27 @@ export class WorldMap {
     const { point, target } = this.turnHeight;
     const seen = heightNear(this.found, point);
     return seen !== undefined && target !== undefined && Math.abs(seen - target) > COVERED_GAP;
+  }
+
+  // Keeps which players' markers were covered by what was picked in front of them, and moves the
+  // markers to show it
+  private recordCovered(blocks: (PickedBlock | undefined)[]) {
+    const now = performance.now();
+    this.covered.clear();
+    this.picking.forEach((spot, i) => {
+      if (spot.kind === 'player' && this.isCovered(spot.player, blocks[i], now)) this.covered.add(spot.player);
+    });
+    this.moveMarkersSoon();
+  }
+
+  // Finds whether a block that was picked at a player's marker is far enough in front of them to
+  // cover it
+  private isCovered(player: string, block: PickedBlock | undefined, now: number): boolean {
+    const place = this.glides.placeAt(player, now);
+    if (!block || !place) return false;
+    const { camera } = this;
+    const blockTowards = camera.towards(block.x + 0.5, block.y + 0.5, block.z + 0.5);
+    return blockTowards - camera.towards(place.x, place.y + EYE_HEIGHT, place.z) > COVERING_GAP;
   }
 
   private showPointed(pointed: Pointed | undefined) {
@@ -804,6 +956,7 @@ export class WorldMap {
     this.addedSinceDrawn = false;
     this.frames.recordFrame(now);
     this.continueSwing(now);
+    this.followPlayer(now);
     this.continueFade(now);
     if (this.shown) {
       this.drawnLight = this.lightToDraw(this.shown.map.lighting, now);
@@ -811,6 +964,7 @@ export class WorldMap {
     }
     this.redrawAsDayGoesBy();
     this.renderer.timer.measure(now, () => this.drawShown());
+    this.moveMarkers(now);
     this.pickSoon();
     // A frame after something was added to the graphics chip can be late from adding it, which
     // doesn't say how long drawing takes, so it isn't timed
@@ -885,6 +1039,17 @@ export class WorldMap {
     this.writeAddressSoon();
   }
 
+  // Keeps the player that's followed in the middle of the screen, drawing the map again on the next
+  // frame while they glide. One without a place is waited for where they were last. The address
+  // isn't kept up to date as they go, as it'd never keep still long enough, and has who's followed.
+  private followPlayer(now: number) {
+    const { following } = this.state;
+    const place = following && this.glides.placeAt(following, now);
+    if (!place) return;
+    this.moveToPlace(place);
+    if (this.glides.isGliding(now)) this.redraw();
+  }
+
   // Fades the light from how it was last drawn to how it is, over `time` milliseconds
   private fadeLight(time: number) {
     if (this.drawnLight) this.fade = { from: this.drawnLight, start: performance.now(), time };
@@ -925,6 +1090,18 @@ export class WorldMap {
       this.redraw();
     }, DAY_REDRAW_DELAY);
   }
+}
+
+// nearestMarker gives the marker nearest a point on the screen, if one's near enough to point at
+function nearestMarker(markers: Marker[], [right, down]: Point): Marker | undefined {
+  let nearest: Marker | undefined, nearestDistance = MARKER_REACH;
+  for (const marker of markers) {
+    const distance = Math.hypot(marker.at[0] - right, marker.at[1] - down);
+    if (distance > nearestDistance) continue;
+    nearest = marker;
+    nearestDistance = distance;
+  }
+  return nearest;
 }
 
 // nearestTurnOf gives the yaw that looks the same way as `yaw`, a whole number of turns from it,

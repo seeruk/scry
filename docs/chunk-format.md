@@ -208,25 +208,6 @@ config, in its order:
 Each world's `maps` are as its connector sent them, so there are none until it has. Browsers can
 only get the tiles of maps in it.
 
-## The time
-
-The connector sends the time on each of the server's clocks when the server starts, at least once a
-minute, and whenever a clock isn't where it'd be if it had kept going at its pace, e.g. after the
-time's been set:
-
-```
-PUT /connector/worlds/<world>/clocks
-Authorization: Bearer <key>
-Content-Type: application/json
-
-{"clocks": [{"id": "minecraft:overworld", "ticks": 6000.5, "ticks_per_second": 20}]}
-```
-
-The `ticks` is the time since the clock started, and `ticks_per_second` is how fast it's going,
-which is 0 if it's stopped, e.g. by a game rule. The service keeps them in memory, and visitors'
-browsers get them from `GET /worlds/<world>/clocks`, each moved on by how long it's been since they
-were sent. There are none until the connector has sent them.
-
 ## Tiles
 
 The service stores and serves each tile as [a message](#the-message) with all of its explored

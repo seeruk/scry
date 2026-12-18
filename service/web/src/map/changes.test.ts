@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { type Change, ChangeStream } from './changes';
+import type { WorldStatus } from './status';
 
 // FakeSource stands in for the browser's EventSource, and keeps every one that's made
 class FakeSource extends EventTarget {
@@ -33,10 +34,10 @@ afterEach(() => {
 });
 
 function openStream() {
-  const received: Change[] = [];
-  const stream = new ChangeStream('one', change => received.push(change));
+  const received: Change[] = [], statuses: WorldStatus[] = [];
+  const stream = new ChangeStream('one', change => received.push(change), status => statuses.push(status));
   stream.open();
-  return { stream, received, source: FakeSource.made[0]! };
+  return { stream, received, statuses, source: FakeSource.made[0]! };
 }
 
 test('changes are given as the service sends them', () => {
@@ -47,6 +48,13 @@ test('changes are given as the service sends them', () => {
     { kind: 'tiles', map: 'overworld', positions: [{ x: 1, z: -2 }] },
     { kind: 'reliefs', map: 'overworld', positions: [{ level: 3, x: 0, z: 4 }] },
   ]);
+});
+
+test('statuses are given as the service sends them', () => {
+  const { statuses, source } = openStream();
+  const status = { online: true, clocks: [], players: [{ id: 'a', name: 'SeerUK', colour: '#33d6b4' }] };
+  source.send('status', '', status);
+  expect(statuses).toEqual([status]);
 });
 
 test('reliefs at the bottom level are at level 0', () => {

@@ -74,3 +74,18 @@ changes:
   seconds_between_reads: 10
   # The most tiles to read each time, each of 8 by 8 chunks, from 1 to 16.
   tiles_per_send: 4
+
+# The status is sent every second or so, with whether the server's running, the time on its clocks,
+# and its players.
+status:
+  # How often to send the status, from 0.25 to 10 seconds.
+  seconds_between_sends: 1
+
+# Players are shown on the maps where they are, unless they're spectators, invisible, or in a
+# dimension with no map. Ops can also hide players, from the map with `/scry players hide <player>`,
+# or so that they're not sent at all, with `/scry players hide <player> completely`.
+players:
+  # Whether players are sent at all.
+  show: true
+  # Whether each player's health and armour are sent.
+  show_stats: true

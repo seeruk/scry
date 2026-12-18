@@ -10,6 +10,7 @@ import java.io.StringWriter;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 
@@ -83,6 +84,28 @@ public class ConfigFilesTest {
         assertEquals("secret", config.service().key());
         assertEquals(defaults.imports(), config.imports());
         assertEquals(defaults.changes(), config.changes());
+    }
+
+    @Test
+    void sendsTheStatusEverySecondWithPlayersByDefault() {
+        final var config = ConfigFiles.load(folder);
+
+        assertEquals(Duration.ofSeconds(1), config.status().betweenSends());
+        assertEquals(new ConnectorConfig.Players(true, true), config.players());
+    }
+
+    @Test
+    void readsSecondsBetweenStatusesToTheMillisecond() throws IOException {
+        writeSettings("status:\n  seconds_between_sends: 0.25\n");
+
+        assertEquals(Duration.ofMillis(250), ConfigFiles.load(folder).status().betweenSends());
+    }
+
+    @Test
+    void failsWithStatusesTooOftenForTheService() throws IOException {
+        writeSettings("status:\n  seconds_between_sends: 0.1\n");
+
+        assertThrows(ConfigException.class, () -> ConfigFiles.load(folder));
     }
 
     @Test

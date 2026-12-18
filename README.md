@@ -45,6 +45,8 @@ mods, and connectors for other platforms, might come later.
   and how it's stored.
 - [docs/relief-format.md](docs/relief-format.md) describes how the maps are drawn when they're
   zoomed out.
+- [docs/status-format.md](docs/status-format.md) describes what's live on a server, e.g. its
+  players, as it's sent to the service and on to pages.
 - [docs/adr/](docs/adr) has the decisions behind Scry, and why we made them.
 
 ## Licences

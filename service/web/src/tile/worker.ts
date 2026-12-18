@@ -1,17 +1,14 @@
 import { type DrawnLooks, fetchDrawnLooks, fetchLooks, type Looks } from '../looks/looks';
-import { type ClockTime, fetchClocks } from '../map/clocks';
 import { fetchWorlds, type WorldDetails } from '../map/worlds';
 import { readRelief, type Relief, type ReliefPos } from '../relief/relief';
 import { buildMesh, type Mesh, type MeshOptions, tileKey, type TilePos } from './mesh';
 import { readMessage } from './message';
 import { tilePassages } from './passages';
 
-// Request asks the worker for the list of worlds, or for one of the worlds' times on its server's
-// clocks, how everything looks, a tile, or a relief, or to drop a tile it was asked for, if it
-// hasn't started building it
+// Request asks the worker for the list of worlds, or for how everything looks in one of them, a
+// tile, or a relief, or to drop a tile it was asked for, if it hasn't started building it
 export type Request =
   | { kind: 'worlds' }
-  | { kind: 'clocks'; world: string }
   | { kind: 'looks'; world: string }
   | TileRequest
   | { kind: 'drop'; world: string; map: string; pos: TilePos }
@@ -27,7 +24,6 @@ export type TileRequest = {
 // `dropped`, or built anyway if it was too late.
 export type Reply =
   | { kind: 'worlds'; worlds: WorldDetails[] }
-  | { kind: 'clocks'; world: string; times: ClockTime[] }
   | { kind: 'looks'; world: string; drawn: DrawnLooks | undefined }
   | { kind: 'tile'; world: string; map: string; pos: TilePos; tile: BuiltTile | undefined }
   | { kind: 'dropped'; world: string; map: string; pos: TilePos }
@@ -68,7 +64,6 @@ self.onmessage = async ({ data: request }: MessageEvent<Request>) => {
   try {
     switch (request.kind) {
       case 'worlds': send({ kind: 'worlds', worlds: await fetchWorlds() }); break;
-      case 'clocks': send({ kind: 'clocks', world: request.world, times: await fetchClocks(request.world) }); break;
       case 'looks': await sendLooks(request.world); break;
       case 'tile': await fetchTile(request); break;
       case 'drop': dropTile(request.world, request.map, request.pos); break;

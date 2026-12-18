@@ -9,6 +9,7 @@ game. It's a zip file, and this is version 1 of its format:
 | `blocks.json` | How every block looks |
 | `textures/<number>.png` | The textures that blocks use |
 | `colormaps/<name>.png` | The colours of `grass`, `foliage`, and `dry_foliage` in each climate |
+| `skins/<number>.png` | The default skins that the game gives players, from 0, in the order it picks them from |
 
 Read `pack.json` first, and stop if its `format` isn't one you know:
 
@@ -188,6 +189,12 @@ y = floor((1 - downfall * temperature) * 255)
 
 Some biomes have colours of their own instead, which come from the [server](#biomes), as does the
 colour of their water.
+
+## Skins
+
+The default skins are as the game has them, with any resource packs, and are 64 by 64 pixels. A
+player with no skin of their own gets the one at their UUID's `hashCode()` in Java, modulo how many
+there are, as [their status](status-format.md#faces) says.
 
 ## Biomes
 

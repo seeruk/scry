@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { MAX_LEVEL } from '../relief/relief';
-import { Camera, MAX_ZOOM, MIN_ZOOM, nextCorner } from './camera';
+import { Camera, GROUND, MAX_ZOOM, MIN_ZOOM, nextCorner } from './camera';
 
 function cameraAt(x: number, z: number, yaw: number, pitch: number): Camera {
   const camera = new Camera();
@@ -257,4 +257,30 @@ test('the column at a point is the block it is over, rounding down past 0', () =
   // 4 pixels is a block
   expect(camera.columnAt(4, 0)).toEqual({ x: 11, z: -21 });
   expect(camera.columnAt(0, -4)).toEqual({ x: 10, z: -22 });
+});
+
+test('a point in the world is where the matrix draws it on the screen', () => {
+  const camera = isometric(-300, 200), tile = { x: -3, z: 1 };
+  const [x, , z] = camera.offset(tile);
+  const drawn = onScreen(camera, tile, 37.5, 5, 20.5);
+  const [right, down] = camera.screenPointOf(camera.x + x + 37.5, GROUND + 5, camera.z + z + 20.5);
+  // The matrix is only as exact as 32-bit floats
+  expect(right).toBeCloseTo(drawn.right, 3);
+  expect(down).toBeCloseTo(drawn.down, 3);
+});
+
+test('centring on a point puts it in the middle of the screen, at any height', () => {
+  for (const camera of [isometric(), topDown()]) {
+    camera.centreOn(120.5, 90, -40.5);
+    const [right, down] = camera.screenPointOf(120.5, 90, -40.5);
+    expect(right).toBeCloseTo(0, 6);
+    expect(down).toBeCloseTo(0, 6);
+  }
+});
+
+test("what's nearer the visitor is further towards them", () => {
+  const camera = isometric();
+  expect(camera.towards(0, GROUND + 1, 0)).toBeGreaterThan(camera.towards(0, GROUND, 0));
+  // Looking north-west, so south-east is towards the visitor
+  expect(camera.towards(5, GROUND, 5)).toBeGreaterThan(camera.towards(0, GROUND, 0));
 });

@@ -14,7 +14,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/seeruk/scry/service/internal/clock"
+	"github.com/seeruk/scry/service/internal/face"
 	"github.com/seeruk/scry/service/internal/maplist"
 	"github.com/seeruk/scry/service/internal/relief"
 	"github.com/seeruk/scry/service/internal/tile"
@@ -36,8 +36,8 @@ func NewHandler(worlds *world.List, page fs.FS) http.Handler {
 	mux.HandleFunc("GET /worlds", h.serveWorlds)
 	mux.HandleFunc("GET /worlds/{world}/asset-pack", h.inWorld(serveAssetPack))
 	mux.HandleFunc("GET /worlds/{world}/biomes", h.inWorld(serveBiomes))
-	mux.HandleFunc("GET /worlds/{world}/clocks", h.inWorld(serveClocks))
 	mux.HandleFunc("GET /worlds/{world}/events", h.inWorld(serveEvents))
+	mux.HandleFunc("GET /worlds/{world}/faces/{face}", h.inWorld(serveFace))
 	mux.HandleFunc("GET /worlds/{world}/maps/{map}/tiles/{x}/{z}", h.inWorld(serveTile))
 	mux.HandleFunc("GET /worlds/{world}/maps/{map}/reliefs/{level}/{x}/{z}", h.inWorld(serveRelief))
 	return mux
@@ -112,14 +112,26 @@ func sendFile(w http.ResponseWriter, r *http.Request, file *os.File, err error, 
 	http.ServeContent(w, r, "", info.ModTime(), file)
 }
 
-func serveClocks(w http.ResponseWriter, _ *http.Request, shown *world.World) {
-	// They're the times now, so they're never the same twice
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Content-Type", "application/json")
-	// Encoding plain fields can't fail, and a failed write can't be replied to
-	_ = json.NewEncoder(w).Encode(struct {
-		Clocks []clock.Time `json:"clocks"`
-	}{shown.Clocks.Times()})
+// serveFace sends a player's face, fetching their skin first if it hasn't been yet, and it's of a
+// player in the latest status
+func serveFace(w http.ResponseWriter, r *http.Request, shown *world.World) {
+	key := r.PathValue("face")
+	data, err := shown.Faces.Read(key)
+	if errors.Is(err, fs.ErrNotExist) && shown.Status.HasSkin(key) {
+		data, err = shown.Faces.Fetch(r.Context(), key)
+	}
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, face.ErrNotSkin) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		replyWithError(w, r, err)
+		return
+	}
+	// A skin's face never changes, and default skins only change with the asset pack
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	w.Header().Set("Content-Type", "image/png")
+	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data))
 }
 
 // listedWorld is a world as visitors see it

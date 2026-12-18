@@ -3,10 +3,11 @@ package world
 
 import (
 	"github.com/seeruk/scry/service/internal/change"
-	"github.com/seeruk/scry/service/internal/clock"
+	"github.com/seeruk/scry/service/internal/face"
 	"github.com/seeruk/scry/service/internal/looks"
 	"github.com/seeruk/scry/service/internal/maplist"
 	"github.com/seeruk/scry/service/internal/relief"
+	"github.com/seeruk/scry/service/internal/status"
 	"github.com/seeruk/scry/service/internal/storage"
 	"github.com/seeruk/scry/service/internal/tile"
 )
@@ -22,7 +23,9 @@ type World struct {
 	// Archived is whether the world is no longer played, so its connector is refused.
 	Archived bool
 
-	Clocks  *clock.Store
+	// Status has what's live on the world's server, e.g. its players.
+	Status  *status.Store
+	Faces   *face.Store
 	Maps    *maplist.Store
 	Tiles   *tile.Store
 	Looks   *looks.Store
@@ -33,11 +36,12 @@ type World struct {
 	Changes *change.Feed
 }
 
-// New returns a world with what's stored for it in folder. Its ID, name, key, and whether it's
-// archived are as they are in the service's config.
-func New(id, name, key string, archived bool, folder *storage.Folder) *World {
+// New returns a world with what's stored for it in folder. Its ID, name, key, whether it's
+// archived, and what's shown of its players are as they are in the service's config.
+func New(id, name, key string, archived bool, shown status.Shown, folder *storage.Folder) *World {
 	tileStore := tile.NewStore(folder)
 	looksStore := looks.NewStore(folder)
+	faceStore := face.NewStore(folder, looksStore.OpenAssetPack)
 	reliefStore := relief.NewStore(folder)
 	changes := change.NewFeed(func() (map[change.Spot]int64, error) {
 		return storedTimes(tileStore, reliefStore)
@@ -47,7 +51,8 @@ func New(id, name, key string, archived bool, folder *storage.Folder) *World {
 		Name:          name,
 		Key:           key,
 		Archived:      archived,
-		Clocks:        clock.NewStore(),
+		Status:        status.NewStore(shown, faceStore.DefaultSkins),
+		Faces:         faceStore,
 		Maps:          maplist.NewStore(folder),
 		Tiles:         tileStore,
 		Looks:         looksStore,

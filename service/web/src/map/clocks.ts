@@ -7,13 +7,6 @@ export interface ClockTime {
   ticks_per_second: number;
 }
 
-// fetchClocks gets the times on the clocks of a world's server from the service
-export async function fetchClocks(world: string): Promise<ClockTime[]> {
-  const reply = await fetch(`/worlds/${world}/clocks`);
-  if (!reply.ok) throw new Error(`the service replied with ${reply.status}`);
-  return (await reply.json() as { clocks: ClockTime[] }).clocks;
-}
-
 // Clocks keeps the times on the server's clocks, and works out where they've got to since
 export class Clocks {
   private readonly times = new Map<string, ClockTime & { at: number }>();

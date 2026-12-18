@@ -22,10 +22,13 @@ export interface Place {
   rotation: number;
   // time is the time of day the visitor picked, which is `live` if they haven't
   time: Time;
+  // follow is the ID of the player the camera follows, if it follows one
+  follow: string | undefined;
 }
 
 const START: Place = {
   world: undefined, map: undefined, x: 0, z: 0, zoom: 6, view: 'isometric', rotation: 45, time: 'live',
+  follow: undefined,
 };
 const TIMES: readonly Time[] = ['live', 'day', 'night'];
 
@@ -46,19 +49,21 @@ export function readPlace(hash: string): Place {
     view: values.get('view') === 'top-down' ? 'top-down' : START.view,
     rotation: wholeDegrees(number('rotation')),
     time: TIMES.find(time => time === values.get('time')) ?? START.time,
+    follow: values.get('follow') || START.follow,
   };
 }
 
-// writePlace gives a place as it's written in an address, starting with the #. The rotation and
-// the time are left out if they're as they are at the start, and so is the rotation in the top-down
-// view.
-export function writePlace({ world, map, x, z, zoom, view, rotation, time }: Place): string {
+// writePlace gives a place as it's written in an address, starting with the #. The rotation, the
+// time, and who's followed are left out if they're as they are at the start, and so is the
+// rotation in the top-down view.
+export function writePlace({ world, map, x, z, zoom, view, rotation, time, follow }: Place): string {
   let place = `x=${Math.round(x)}&z=${Math.round(z)}&zoom=${Number(zoom.toPrecision(3))}&view=${view}`;
   if (map !== undefined) place = `map=${encodeURIComponent(map)}&${place}`;
   if (world !== undefined) place = `world=${encodeURIComponent(world)}&${place}`;
   const degrees = wholeDegrees(rotation);
   if (view === 'isometric' && degrees !== START.rotation) place += `&rotation=${degrees}`;
   if (time !== 'live') place += `&time=${time}`;
+  if (follow !== undefined) place += `&follow=${encodeURIComponent(follow)}`;
   return `#${place}`;
 }
 

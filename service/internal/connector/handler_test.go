@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/seeruk/scry/service/internal/chunk"
+	"github.com/seeruk/scry/service/internal/status"
 	"github.com/seeruk/scry/service/internal/storage"
 	"github.com/seeruk/scry/service/internal/world"
 	"github.com/shoenig/test/must"
@@ -219,24 +220,35 @@ func TestHandler_maps(t *testing.T) {
 	}
 }
 
-func TestHandler_clocks(t *testing.T) {
+func TestHandler_status(t *testing.T) {
 	tests := map[string]struct {
 		body string
 		want int
 	}{
-		"times": {
-			body: `{"clocks":[{"id":"minecraft:overworld","ticks":1000,"ticks_per_second":20}]}`,
+		"status": {
+			body: `{"running":true,"clocks":[{"id":"minecraft:overworld","ticks":1000,"ticks_per_second":20}]}`,
 			want: http.StatusNoContent,
 		},
-		"damaged": {body: `{"clocks":[{"ticks":1000}]}`, want: http.StatusBadRequest},
+		"damaged": {body: `{"running":true,"clocks":[{"ticks":1000}]}`, want: http.StatusBadRequest},
 	}
 
 	for name, tt := range tests {
-		t.Run("should only accept times that can be used: "+name, func(t *testing.T) {
+		t.Run("should only accept statuses that can be used: "+name, func(t *testing.T) {
 			handler, _ := newHandler(t)
-			must.Eq(t, tt.want, send(handler, request(http.MethodPut, "clocks", []byte(tt.body))).Code)
+			must.Eq(t, tt.want, send(handler, request(http.MethodPut, "status", []byte(tt.body))).Code)
 		})
 	}
+
+	t.Run("should tell the connector to wait if it sends too often", func(t *testing.T) {
+		handler, _ := newHandler(t)
+		var reply *httptest.ResponseRecorder
+		for range 5 {
+			reply = send(handler, request(http.MethodPut, "status", []byte(`{"running":true}`)))
+		}
+
+		must.Eq(t, http.StatusTooManyRequests, reply.Code)
+		must.Eq(t, "1", reply.Header().Get("Retry-After"))
+	})
 }
 
 // newHandler returns a handler for the worlds "one", with the key "test-key", "other", with
@@ -250,7 +262,7 @@ func newHandler(t *testing.T) (http.Handler, string) {
 	open := func(id, key string, archived bool) *world.World {
 		worldFolder, err := opened.OpenFolder("worlds/" + id)
 		must.NoError(t, err)
-		return world.New(id, id, key, archived, worldFolder)
+		return world.New(id, id, key, archived, status.Shown{Players: true, Stats: true}, worldFolder)
 	}
 	one, other, old := open("one", "test-key", false), open("other", "other-key", false), open("old", "old-key", true)
 	return NewHandler(world.NewList(one, other, old)), folder

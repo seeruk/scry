@@ -17,9 +17,8 @@ import (
 func TestHandler_events(t *testing.T) {
 	t.Run("should send changes as they happen, once it's ready", func(t *testing.T) {
 		handler, one, _ := newHandler(t)
-		events := openEvents(t, handler, "")
+		events, ready := openReadyEvents(t, handler)
 
-		ready := events.next(t)
 		one.Changes.Publish(change.Tiles, "overworld", 0, []change.Pos{{X: 1, Z: -2}})
 		tiles := events.next(t)
 
@@ -32,7 +31,7 @@ func TestHandler_events(t *testing.T) {
 	t.Run("should send what's changed since the page last heard first", func(t *testing.T) {
 		handler, one, _ := newHandler(t)
 		one.Changes.Publish(change.Tiles, "overworld", 0, []change.Pos{{X: 0, Z: 0}})
-		ready := openEvents(t, handler, "").next(t)
+		_, ready := openReadyEvents(t, handler)
 		one.Changes.Publish(change.Reliefs, "overworld", 2, []change.Pos{{X: 3, Z: 4}})
 
 		events := openEvents(t, handler, ready.id)
@@ -42,12 +41,27 @@ func TestHandler_events(t *testing.T) {
 		must.Eq(t, `{"map":"overworld","level":2,"positions":[[3,4]]}`, reliefs.data)
 		must.Eq(t, "", reliefs.id)
 		must.Eq(t, "ready", events.next(t).name)
+		must.Eq(t, "status", events.next(t).name)
+	})
+
+	t.Run("should send the status once it's ready, and whenever it changes", func(t *testing.T) {
+		handler, one, _ := newHandler(t)
+		events := openEvents(t, handler, "")
+		events.next(t)
+
+		offline := events.next(t)
+		must.NoError(t, one.Status.Replace([]byte(`{"running":true,"players":[]}`)))
+		online := events.next(t)
+
+		must.Eq(t, "status", offline.name)
+		must.Eq(t, `{"online":false,"clocks":[]}`, offline.data)
+		must.Eq(t, `{"online":true,"clocks":[],"players":[]}`, online.data)
+		must.Eq(t, "", online.id)
 	})
 
 	t.Run("should leave out maps that visitors can't see", func(t *testing.T) {
 		handler, one, _ := newHandler(t)
-		events := openEvents(t, handler, "")
-		events.next(t)
+		events, _ := openReadyEvents(t, handler)
 
 		one.Changes.Publish(change.Tiles, "hidden", 0, []change.Pos{{X: 0, Z: 0}})
 		one.Changes.Publish(change.Tiles, "overworld", 0, []change.Pos{{X: 5, Z: 5}})
@@ -100,6 +114,18 @@ func openEvents(t *testing.T, handler http.Handler, lastEventID string) *eventSt
 	must.Eq(t, http.StatusOK, reply.StatusCode)
 	must.Eq(t, "text/event-stream", reply.Header.Get("Content-Type"))
 	return &eventStream{lines: bufio.NewScanner(reply.Body)}
+}
+
+// openReadyEvents opens a stream of world one's events, and reads it up to the status after it's
+// ready, returning the ready event
+func openReadyEvents(t *testing.T, handler http.Handler) (*eventStream, event) {
+	t.Helper()
+
+	events := openEvents(t, handler, "")
+	ready := events.next(t)
+	must.Eq(t, "ready", ready.name)
+	must.Eq(t, "status", events.next(t).name)
+	return events, ready
 }
 
 // next returns the next event, skipping anything that isn't one

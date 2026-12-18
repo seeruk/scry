@@ -20,9 +20,12 @@ import java.util.Optional;
  * @param assetPack How the asset pack is made.
  * @param imports How imports are done.
  * @param changes How changes are sent.
+ * @param status How the status is sent.
+ * @param players What's sent about players.
  */
 public record ConnectorConfig(
-    Service service, List<MapSettings> maps, AssetPack assetPack, Imports imports, Changes changes
+    Service service, List<MapSettings> maps, AssetPack assetPack, Imports imports, Changes changes, Status status,
+    Players players
 ) {
     static final Codec<ConnectorConfig> CODEC = RecordCodecBuilder.create(instance -> instance.group(
         Service.CODEC.fieldOf("service").forGetter(ConnectorConfig::service),
@@ -30,7 +33,9 @@ public record ConnectorConfig(
             .forGetter(ConnectorConfig::maps),
         AssetPack.CODEC.fieldOf("asset_pack").forGetter(ConnectorConfig::assetPack),
         Imports.CODEC.fieldOf("import").forGetter(ConnectorConfig::imports),
-        Changes.CODEC.fieldOf("changes").forGetter(ConnectorConfig::changes)
+        Changes.CODEC.fieldOf("changes").forGetter(ConnectorConfig::changes),
+        Status.CODEC.fieldOf("status").forGetter(ConnectorConfig::status),
+        Players.CODEC.fieldOf("players").forGetter(ConnectorConfig::players)
     ).apply(instance, ConnectorConfig::new));
 
     private static DataResult<List<MapSettings>> checkMapIds(List<MapSettings> maps) {
@@ -196,5 +201,32 @@ public record ConnectorConfig(
             SECONDS_CODEC.fieldOf("seconds_between_reads").forGetter(Changes::betweenReads),
             Codec.intRange(1, 16).fieldOf("tiles_per_send").forGetter(Changes::tilesPerSend)
         ).apply(instance, Changes::new));
+    }
+
+    /**
+     * @param betweenSends How long to wait between sending the status.
+     */
+    public record Status(Duration betweenSends) {
+        // The service refuses statuses that come more often than every 250 ms
+        static final Codec<Status> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+            Codec.doubleRange(0.25, 10)
+                .xmap(
+                    seconds -> Duration.ofMillis(Math.round(seconds * 1000)),
+                    duration -> duration.toMillis() / 1000.0
+                )
+                .fieldOf("seconds_between_sends")
+                .forGetter(Status::betweenSends)
+        ).apply(instance, Status::new));
+    }
+
+    /**
+     * @param shown Whether players are sent at all.
+     * @param statsShown Whether each player's stats are sent, e.g. their health.
+     */
+    public record Players(boolean shown, boolean statsShown) {
+        static final Codec<Players> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+            Codec.BOOL.fieldOf("show").forGetter(Players::shown),
+            Codec.BOOL.fieldOf("show_stats").forGetter(Players::statsShown)
+        ).apply(instance, Players::new));
     }
 }

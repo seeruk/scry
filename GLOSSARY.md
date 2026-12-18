@@ -29,6 +29,15 @@ _Avoid_: Mod, plugin, agent
 The program that keeps what the **Connector** sends it, and serves the **Maps** to **Visitors**.
 _Avoid_: Server, backend, map server
 
+**Player**:
+Someone playing on a **Server**, who can be seen on its **Maps** unless they're hidden.
+_Avoid_: User, visitor (for a player)
+
+**Status**:
+What's live on a **Server**: whether it's running, the time on its clocks, and the **Players** who
+can be shown. A **World** whose **Server** hasn't sent one for a while is offline.
+_Avoid_: Heartbeat, presence
+
 **Owner**:
 Whoever runs a **Service**, and the **Servers** that send to it.
 _Avoid_: Admin, user, customer

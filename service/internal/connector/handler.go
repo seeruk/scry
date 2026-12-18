@@ -16,6 +16,7 @@ import (
 	"github.com/seeruk/scry/service/internal/chunk"
 	"github.com/seeruk/scry/service/internal/looks"
 	"github.com/seeruk/scry/service/internal/maplist"
+	"github.com/seeruk/scry/service/internal/status"
 	"github.com/seeruk/scry/service/internal/tile"
 	"github.com/seeruk/scry/service/internal/world"
 )
@@ -30,8 +31,10 @@ const (
 	maxBiomesSize = 4 << 20
 	// A map's details are about 4 KB, most of which is how it's lit through the day
 	maxMapsSize = 1 << 20
-	// A clock's time is about 70 bytes
-	maxClocksSize = 64 << 10
+	// A status is about 300 bytes for each player who's on
+	maxStatusSize = 1 << 20
+	// retryAfter is how many seconds a connector's told to wait after sending statuses too often
+	retryAfter = "1"
 )
 
 type handler struct {
@@ -52,7 +55,7 @@ func NewHandler(worlds *world.List) http.Handler {
 	mux.HandleFunc("PUT /connector/worlds/{world}/asset-pack",
 		h.receive("asset pack", maxAssetPackSize, storeAssetPack))
 	mux.HandleFunc("PUT /connector/worlds/{world}/biomes", h.receive("biomes", maxBiomesSize, storeBiomes))
-	mux.HandleFunc("PUT /connector/worlds/{world}/clocks", h.receive("clocks", maxClocksSize, storeClocks))
+	mux.HandleFunc("PUT /connector/worlds/{world}/status", h.receive("status", maxStatusSize, storeStatus))
 	return mux
 }
 
@@ -99,7 +102,8 @@ func hasKey(r *http.Request, key string) bool {
 }
 
 // receive returns a handler that passes each request's body to store, with the world it's from,
-// then replies with the status that store returns. In the log, the body is called what.
+// then replies with the status that store returns, and how long to wait if it's 429. In the log,
+// the body is called what.
 func (h *handler) receive(
 	what string, maxSize int64, store func(from *world.World, r *http.Request, body []byte) (int, error),
 ) http.HandlerFunc {
@@ -112,6 +116,14 @@ func (h *handler) receive(
 		if r.Context().Err() != nil {
 			slog.DebugContext(r.Context(), "the connector stopped waiting for what it sent to be stored",
 				"world", from.ID, "what", what)
+			return
+		}
+		if status == http.StatusTooManyRequests {
+			// The connector waits for as long as it's told, so this only comes once in a while
+			slog.WarnContext(r.Context(), "refused what the connector sent, as it sends too often",
+				"world", from.ID, "what", what)
+			w.Header().Set("Retry-After", retryAfter)
+			http.Error(w, http.StatusText(status), status)
 			return
 		}
 		if err != nil {
@@ -183,8 +195,12 @@ func setPassages(message chunk.Message, kind maplist.Kind) {
 	}
 }
 
-func storeClocks(from *world.World, _ *http.Request, body []byte) (int, error) {
-	if err := from.Clocks.Replace(body); err != nil {
+func storeStatus(from *world.World, _ *http.Request, body []byte) (int, error) {
+	err := from.Status.Replace(body)
+	if errors.Is(err, status.ErrTooSoon) {
+		return http.StatusTooManyRequests, err
+	}
+	if err != nil {
 		return http.StatusBadRequest, err
 	}
 	return http.StatusNoContent, nil

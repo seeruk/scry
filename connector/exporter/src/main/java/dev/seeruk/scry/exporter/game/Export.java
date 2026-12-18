@@ -56,6 +56,7 @@ public final class Export {
             final var blocks = blocks(resources, packTextures);
 
             final var images = new HashMap<>(colormaps(resources));
+            images.putAll(defaultSkins(resources));
             final var sprites = packTextures.items();
             for (var i = 0; i < sprites.size(); i++) {
                 images.put(imagePath(i), sprites.get(i).frames());
@@ -147,6 +148,17 @@ public final class Export {
 
     private static String imagePath(int texture) {
         return "textures/" + texture + ".png";
+    }
+
+    // In the order that the game picks them from, so a player's is the same as in the game
+    private static Map<String, BufferedImage> defaultSkins(ResourceManager resources) throws IOException {
+        final var skins = new HashMap<String, BufferedImage>();
+        final var defaults = Internals.defaultSkins();
+        for (var i = 0; i < defaults.size(); i++) {
+            final var texture = defaults.get(i).body().texturePath();
+            skins.put("skins/" + i + ".png", Images.read(resources.getResourceOrThrow(texture)));
+        }
+        return skins;
     }
 
     private static Map<String, BufferedImage> colormaps(ResourceManager resources) throws IOException {

@@ -13,6 +13,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.util.HexFormat;
+import java.util.Optional;
 
 /**
  * Sends what's on the maps to the service, and what they're drawn with.
@@ -65,15 +66,30 @@ public final class ServiceClient implements AutoCloseable {
     }
 
     /**
-     * Sends the times on the server's clocks, replacing what the service already has.
+     * Sends the server's status, replacing what the service already has.
      *
-     * @param clocks The clocks' times, as JSON.
-     * @throws IOException if the service can't be reached, or doesn't accept them
+     * @param status The status, as JSON.
+     * @return How long the service asked to wait before sending another, if this one came too soon.
+     * @throws IOException if the service can't be reached, or doesn't accept it
      */
-    public void sendClocks(String clocks) throws IOException, InterruptedException {
-        checkAccepted(send(request("/clocks")
+    public Optional<Duration> sendStatus(String status) throws IOException, InterruptedException {
+        final var response = send(request("/status")
             .header("Content-Type", "application/json")
-            .PUT(HttpRequest.BodyPublishers.ofString(clocks))));
+            .PUT(HttpRequest.BodyPublishers.ofString(status)));
+        if (response.statusCode() == 429) {
+            return Optional.of(retryAfter(response));
+        }
+        checkAccepted(response);
+        return Optional.empty();
+    }
+
+    // A second, unless the service says to wait longer, up to a minute
+    private static Duration retryAfter(HttpResponse<?> response) {
+        final var seconds = response.headers().firstValue("Retry-After")
+            .filter(value -> value.matches("\\d{1,9}"))
+            .map(Long::parseLong)
+            .orElse(1L);
+        return Duration.ofSeconds(Math.clamp(seconds, 1, 60));
     }
 
     /**

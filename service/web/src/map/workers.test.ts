@@ -66,8 +66,8 @@ test("a tile is only dropped by the world it's in", () => {
 
 test("every worker's replies are received", () => {
   const { fakes, received } = poolOf(2);
-  fakes[1]!.reply({ kind: 'clocks', world: 'one', times: [] });
-  expect(received).toEqual([{ kind: 'clocks', world: 'one', times: [] }]);
+  fakes[1]!.reply({ kind: 'worlds', worlds: [] });
+  expect(received).toEqual([{ kind: 'worlds', worlds: [] }]);
 });
 
 test('each worker is given 2 tiles at once', () => {

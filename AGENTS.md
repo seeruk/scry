@@ -2,7 +2,7 @@
 
 Live web maps of a Minecraft server: a connector on the server sends visible blocks to a Go service,
 and the browser draws them with WebGL. The plan in `README.md` is the order to build it in, and
-its first seven steps are done.
+its first eight steps are done.
 
 ## Layout
 
@@ -18,6 +18,8 @@ its first seven steps are done.
   same example, so change them together.
 - `docs/relief-format.md` describes how reliefs are made and stored, which the service's
   `internal/relief` and the page's `src/relief/` have to match. They test the same example too.
+- `docs/status-format.md` describes the status, which the connector's `status` package, the
+  service's `internal/status`, and the page's `src/map/status.ts` have to match.
 - The connector and service share a format, not code. Before moving code between them, check
   ADR 0005, as their licences differ.
 

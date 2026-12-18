@@ -1,18 +1,22 @@
 package dev.seeruk.scry.exporter.game;
 
 import dev.seeruk.scry.exporter.pack.AssetPack;
+import net.minecraft.client.resources.DefaultPlayerSkin;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.Block;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -155,6 +159,25 @@ public class ExportTest {
 
         assertTrue(stone.stream().allMatch(face -> face.light() == 0));
         assertTrue(magma.stream().allMatch(face -> face.light() == 15));
+    }
+
+    @Test
+    void hasTheDefaultSkinsInTheOrderTheGamePicksThemFrom() throws IOException {
+        try (final var resources = GameResources.open(List.of())) {
+            for (var i = 0; i < 3; i++) {
+                // A UUID's hashCode() is its two halves XORed together, so this one's is i
+                final var picked = DefaultPlayerSkin.get(new UUID(0, i)).body().texturePath();
+                final var expected = Images.read(resources.getResourceOrThrow(picked));
+                final var image = pack.images().get("skins/" + i + ".png");
+
+                assertNotNull(image, "skin " + i);
+                assertArrayEquals(pixels(expected), pixels(image), "skin " + i);
+            }
+        }
+    }
+
+    private static int[] pixels(BufferedImage image) {
+        return image.getRGB(0, 0, image.getWidth(), image.getHeight(), null, 0, image.getWidth());
     }
 
     private static Vector3f corner(AssetPack.Face face, int index) {

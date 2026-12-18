@@ -65,8 +65,9 @@ starts. A map that's been taken out of its config keeps its folder, in case it's
 service warns about it then. Delete its folder if it isn't needed. A world that's been taken out of
 the service's config keeps its folder too.
 
-The time on the Minecraft server's clocks is only kept in memory, as the connector sends it at least
-once a minute.
+Each world's status, with the time on the Minecraft server's clocks and its players, is only kept
+in memory, as the connector sends it every second. Players' faces are kept in `faces`, which can be
+deleted at any time, as they're made again from players' skins.
 
 To start a map again, delete its folder, then run `/scry import <map>` on the Minecraft server, e.g.
 `/scry import nether`. `/scry import` on its own imports every map again.

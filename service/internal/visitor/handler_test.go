@@ -12,6 +12,7 @@ import (
 
 	"github.com/seeruk/scry/service/internal/chunk"
 	"github.com/seeruk/scry/service/internal/relief"
+	"github.com/seeruk/scry/service/internal/status"
 	"github.com/seeruk/scry/service/internal/storage"
 	"github.com/seeruk/scry/service/internal/tile"
 	"github.com/seeruk/scry/service/internal/world"
@@ -166,16 +167,26 @@ func TestHandler_worlds(t *testing.T) {
 	})
 }
 
-func TestHandler_clocks(t *testing.T) {
-	t.Run("should serve the times on a world's server's clocks", func(t *testing.T) {
-		handler, one, _ := newHandler(t)
-		must.NoError(t, one.Clocks.Replace([]byte(`{"clocks":[{"id":"minecraft:overworld","ticks":1000}]}`)))
+func TestHandler_faces(t *testing.T) {
+	t.Run("should serve a face that's been made", func(t *testing.T) {
+		handler, _, folder := newHandler(t)
+		must.NoError(t, os.MkdirAll(filepath.Join(folder, "worlds/one/faces"), 0o750))
+		must.NoError(t, os.WriteFile(filepath.Join(folder, "worlds/one/faces/1a4a.png"), []byte("face"), 0o600))
 
-		reply := get(handler, "/worlds/one/clocks", "")
+		reply := get(handler, "/worlds/one/faces/1a4a", "")
 
 		must.Eq(t, http.StatusOK, reply.Code)
-		must.Eq(t, "no-store", reply.Header().Get("Cache-Control"))
-		must.StrContains(t, reply.Body.String(), `"id":"minecraft:overworld","ticks":1000`)
+		must.Eq(t, "image/png", reply.Header().Get("Content-Type"))
+		must.Eq(t, "public, max-age=86400", reply.Header().Get("Cache-Control"))
+		must.Eq(t, "face", reply.Body.String())
+	})
+
+	t.Run("should have no face that hasn't been made, and isn't a player's", func(t *testing.T) {
+		handler, _, _ := newHandler(t)
+
+		for _, face := range []string{"1a4a", "default-0", "NotAHash"} {
+			must.Eq(t, http.StatusNotFound, get(handler, "/worlds/one/faces/"+face, "").Code, must.Sprint(face))
+		}
 	})
 }
 
@@ -258,8 +269,9 @@ func newHandler(t *testing.T) (http.Handler, *world.World, string) {
 	oldFolder, err := opened.OpenFolder("worlds/old")
 	must.NoError(t, err)
 
-	one := world.New("one", "One", "one-key", false, oneFolder)
-	old := world.New("old", "Old", "", true, oldFolder)
+	shown := status.Shown{Players: true, Stats: true}
+	one := world.New("one", "One", "one-key", false, shown, oneFolder)
+	old := world.New("old", "Old", "", true, shown, oldFolder)
 	return NewHandler(world.NewList(one, old), fstest.MapFS{}), one, folder
 }
 

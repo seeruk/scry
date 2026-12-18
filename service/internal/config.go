@@ -18,6 +18,7 @@ import (
 	"github.com/seeruk/go-errslog"
 	"github.com/seeruk/koanfenv"
 	"github.com/seeruk/koanfsecrets"
+	"github.com/seeruk/scry/service/internal/status"
 )
 
 var (
@@ -64,6 +65,22 @@ type WorldConfig struct {
 	Key string `koanf:"key"`
 	// Archived is whether the world is no longer played, so its connector is refused.
 	Archived bool `koanf:"archived"`
+	// ShowPlayers is whether visitors can see the players that the world's connector sends, which
+	// they can if it isn't set.
+	ShowPlayers *bool `koanf:"show_players"`
+	// ShowPlayerStats is whether visitors can see how players are doing, e.g. their health, which
+	// they can if it isn't set.
+	ShowPlayerStats *bool `koanf:"show_player_stats"`
+}
+
+// Shown returns what visitors can see of the world's players.
+func (c WorldConfig) Shown() status.Shown {
+	return status.Shown{Players: orTrue(c.ShowPlayers), Stats: orTrue(c.ShowPlayerStats)}
+}
+
+// orTrue returns a setting, or true if it isn't set
+func orTrue(setting *bool) bool {
+	return setting == nil || *setting
 }
 
 // DefaultConfig returns the default configuration, which has no worlds.

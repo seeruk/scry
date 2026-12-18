@@ -148,6 +148,32 @@ export class Camera {
     return matrix;
   }
 
+  // centreOn moves the camera so that a point in the world is in the middle of the screen
+  centreOn(x: number, y: number, z: number) {
+    const pitch = this.tippedPitch();
+    const along = -Math.cos(pitch) * (y - GROUND) / Math.sin(pitch);
+    this.moveTo(x + along * Math.sin(this.yaw), z + along * Math.cos(this.yaw));
+  }
+
+  // screenPointOf gives where a point in the world is on the screen, measured from its middle in
+  // CSS pixels
+  screenPointOf(x: number, y: number, z: number): [right: number, down: number] {
+    const { right, up } = this.axes();
+    const from = this.fromMiddle(x, y, z);
+    return [dot(right, from) * this.zoom, -dot(up, from) * this.zoom];
+  }
+
+  // towards gives how far a point in the world is towards the visitor, in blocks, from the block
+  // in the middle of the screen at sea level
+  towards(x: number, y: number, z: number): number {
+    return dot(this.axes().back, this.fromMiddle(x, y, z));
+  }
+
+  // Gives how far a point in the world is from the block in the middle of the screen at sea level
+  private fromMiddle(x: number, y: number, z: number): Axis {
+    return [x - this.x, y - GROUND, z - this.z];
+  }
+
   // columnAt gives the column of blocks at a point on the screen, measured from its middle in CSS
   // pixels, when the camera's looking straight down
   columnAt(right: number, down: number): { x: number; z: number } {
@@ -377,6 +403,10 @@ function squareOfTile({ x, z }: TilePos): Square {
 function squareOfRelief({ level, x, z }: ReliefPos): Square {
   const width = RELIEF_WIDTH * 2 ** level;
   return { west: x * width, north: z * width, width };
+}
+
+function dot(a: Axis, b: Axis): number {
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
 
 export function clamp(value: number, lowest: number, highest: number): number {

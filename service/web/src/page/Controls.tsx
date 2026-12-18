@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { Time, View } from '../map/address';
 import type { MapState, WorldMap } from '../map/map';
 import { isMiddle, type Point, SCREEN_MIDDLE } from '../map/picks';
+import { Markers, PlayersButton, PlayersPanel } from './Players';
 import { SettingsPanel } from './SettingsPanel';
 
 const ZOOM_STEP = 1.5;
@@ -28,17 +29,21 @@ export function Controls({ map }: { map: WorldMap }) {
   // An archived world's server isn't running, so it has no time to follow
   const shownTimes = world?.archived ? times.filter(({ time }) => time !== 'live') : times;
   const [showSettings, setShowSettings] = useState(false);
+  const [showPlayers, setShowPlayers] = useState(false);
   return <>
     <Message state={state} />
+    <Markers map={map} state={state} />
     <Crosshairs state={state} />
     <Coordinates map={map} />
     {state.settings.showFrameRate && <FrameRate map={map} />}
     {showSettings && <SettingsPanel map={map} state={state} />}
+    {showPlayers && <PlayersPanel map={map} state={state} />}
     <div className="controls">
       {worlds && worlds.length > 1 && <div className="group" role="group" aria-label="World">
         {worlds.map(({ id, name }) =>
           <button key={id} aria-pressed={world?.id === id} onClick={() => map.setWorld(id)}>{name}</button>)}
       </div>}
+      <PlayersButton state={state} open={showPlayers} onClick={() => setShowPlayers(!showPlayers)} />
       {world && world.maps.length > 1 && <div className="group" role="group" aria-label="Map">
         {world.maps.map(({ id, name }) =>
           <button key={id} aria-pressed={state.map === id} onClick={() => map.setMap(id)}>{name}</button>)}

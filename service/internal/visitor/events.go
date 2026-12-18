@@ -30,11 +30,12 @@ type changedEvent struct {
 	Positions [][2]int `json:"positions"`
 }
 
-// serveEvents sends server-sent events as a world's tiles and reliefs change, for as long as the
-// page keeps the stream open. A page that's reconnecting says when it last heard of a change, with
-// the Last-Event-ID header or a since parameter, and is told about everything that's changed since
-// then first. A ready event comes once it's caught up, with the time of the latest change as its
-// ID, and each change after that has its time as its ID.
+// serveEvents sends server-sent events as a world's tiles, reliefs, and status change, for as long
+// as the page keeps the stream open. A page that's reconnecting says when it last heard of a
+// change, with the Last-Event-ID header or a since parameter, and is told about everything that's
+// changed since then first. A ready event comes once it's caught up, with the time of the latest
+// change as its ID, and each change after that has its time as its ID. The status comes after the
+// ready event, and whenever it changes, with no ID.
 func serveEvents(w http.ResponseWriter, r *http.Request, shown *world.World) {
 	// Nothing changes in an archived world
 	if shown.Archived {
@@ -49,6 +50,8 @@ func serveEvents(w http.ResponseWriter, r *http.Request, shown *world.World) {
 
 	listener, latest := shown.Changes.Listen()
 	defer listener.Close()
+	statusChanged, stopListening := shown.Status.Listen()
+	defer stopListening()
 	var missed []change.Change
 	if hasSince {
 		if missed, err = shown.Changes.Since(since); err != nil {
@@ -71,6 +74,9 @@ func serveEvents(w http.ResponseWriter, r *http.Request, shown *world.World) {
 	w.WriteHeader(http.StatusOK)
 
 	err = sendCaughtUp(w, r, shown, missed, latest)
+	if err == nil {
+		err = sendStatus(w, shown)
+	}
 	keepAlive := time.NewTicker(keepAliveEvery)
 	defer keepAlive.Stop()
 	for err == nil {
@@ -82,6 +88,8 @@ func serveEvents(w http.ResponseWriter, r *http.Request, shown *world.World) {
 			return
 		case <-keepAlive.C:
 			_, err = io.WriteString(w, ": nothing's changed\n\n")
+		case <-statusChanged:
+			err = sendStatus(w, shown)
 		case changed, open := <-listener.C:
 			if !open {
 				// It's fallen behind, or the service is stopping, so the page reconnects and catches up
@@ -104,6 +112,14 @@ func sinceOf(r *http.Request) (int64, bool, error) {
 	}
 	time, err := strconv.ParseInt(since, 10, 64)
 	return time, true, err
+}
+
+// sendStatus sends a world's status as it is now
+func sendStatus(w io.Writer, shown *world.World) error {
+	// Encoding plain fields can't fail
+	data, _ := json.Marshal(shown.Status.Status())
+	_, err := fmt.Fprintf(w, "event: status\ndata: %s\n\n", data)
+	return err
 }
 
 // sendCaughtUp sends the changes that a page missed, then says that it's caught up, as of the time

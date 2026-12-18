@@ -1,5 +1,6 @@
 import type { ReliefPos } from '../relief/relief';
 import type { TilePos } from '../tile/mesh';
+import type { WorldStatus } from './status';
 
 // How long to wait before opening a stream again if the service refused it, in milliseconds
 const RETRY_DELAY = 10_000;
@@ -16,8 +17,8 @@ interface ChangeEvent {
   positions: [number, number][];
 }
 
-// ChangeStream follows the changes to a world's tiles and reliefs, from the service. Once it's
-// opened again after it's closed, it's told what changed in between first.
+// ChangeStream follows the changes to a world's tiles, reliefs, and status, from the service. Once
+// it's opened again after it's closed, it's told what changed in between first.
 export class ChangeStream {
   private source: EventSource | undefined;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -25,8 +26,12 @@ export class ChangeStream {
   // that it's catching up on have none.
   private seen: string | undefined;
 
-  // `receive` is given each change
-  constructor(private readonly world: string, private readonly receive: (change: Change) => void) {}
+  // `receive` is given each change, and `receiveStatus` the status whenever it changes
+  constructor(
+    private readonly world: string,
+    private readonly receive: (change: Change) => void,
+    private readonly receiveStatus: (status: WorldStatus) => void,
+  ) {}
 
   // open starts following the changes, if it isn't already
   open() {
@@ -36,6 +41,7 @@ export class ChangeStream {
     source.addEventListener('ready', event => this.see(event));
     source.addEventListener('tiles', event => this.receive(readChange('tiles', this.see(event))));
     source.addEventListener('reliefs', event => this.receive(readChange('reliefs', this.see(event))));
+    source.addEventListener('status', event => this.receiveStatus(JSON.parse(event.data) as WorldStatus));
     // Browsers reconnect by themselves, unless the service refused it
     source.addEventListener('error', () => {
       if (source.readyState === EventSource.CLOSED) this.openLater();

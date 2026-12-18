@@ -122,7 +122,7 @@ func (c *Container) Worlds() *world.List {
 			if err != nil {
 				c.fatal("couldn't open a world's folder", errslog.Wrap(err, "open folder", "world", config.ID))
 			}
-			worlds = append(worlds, world.New(config.ID, config.Name, config.Key, config.Archived, folder))
+			worlds = append(worlds, world.New(config.ID, config.Name, config.Key, config.Archived, config.Shown(), folder))
 		}
 		if len(worlds) == 0 {
 			c.Logger().Warn("there are no worlds in the config, so nothing can be sent or seen")

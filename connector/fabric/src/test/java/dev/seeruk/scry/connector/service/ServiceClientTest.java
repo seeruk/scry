@@ -16,6 +16,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -32,6 +33,7 @@ public class ServiceClientTest {
     private int headStatus = 200;
     private String etag = "";
     private boolean stalls;
+    private String retryAfter;
     private HttpServer service;
 
     @BeforeEach
@@ -120,6 +122,36 @@ public class ServiceClientTest {
     }
 
     @Test
+    void sendsTheStatus() throws IOException, InterruptedException {
+        status = 204;
+        try (final var client = client("")) {
+            assertEquals(Optional.empty(), client.sendStatus("{}"));
+        }
+
+        final var request = requests.getFirst();
+        assertEquals("PUT", request.method());
+        assertEquals("/connector/worlds/one/status", request.path());
+        assertArrayEquals("{}".getBytes(), request.body());
+    }
+
+    @Test
+    void givesHowLongToWaitIfTheStatusCameTooSoon() throws IOException, InterruptedException {
+        status = 429;
+        retryAfter = "5";
+        try (final var client = client("")) {
+            assertEquals(Optional.of(Duration.ofSeconds(5)), client.sendStatus("{}"));
+        }
+    }
+
+    @Test
+    void waitsASecondIfTheServiceDoesNotSayHowLong() throws IOException, InterruptedException {
+        status = 429;
+        try (final var client = client("")) {
+            assertEquals(Optional.of(Duration.ofSeconds(1)), client.sendStatus("{}"));
+        }
+    }
+
+    @Test
     void failsIfTheServiceIsNotThere() {
         service.stop(0);
 
@@ -156,6 +188,9 @@ public class ServiceClientTest {
             exchange.getResponseBody().write(0);
             exchange.getResponseBody().flush();
             return;
+        }
+        if (retryAfter != null) {
+            exchange.getResponseHeaders().set("Retry-After", retryAfter);
         }
         exchange.sendResponseHeaders(status, -1);
         exchange.close();

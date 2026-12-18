@@ -5,11 +5,11 @@ and whether players are shown. Which worlds there are, and how each is listed, i
 service's, e.g. a world's name, and whether it's archived. An archived world's server may be long
 gone, so the service is the only place left to change anything about it.
 
-Some things can be turned off on both sides, e.g. players, and later areas. The connector decides
-what leaves the server, and each world in the service's config decides which of that the service
-uses. Visitors only see something if both allow it, so either can turn it off, and an owner can
-still hide something in a world whose server is gone. The service's config only has what it needs
-to run, besides its worlds.
+Some things can be turned off on both sides, e.g. players and their stats, and later areas. The
+connector decides what leaves the server, and each world in the service's config decides which of
+that the service uses. Visitors only see something if both allow it, so either can turn it off, and
+an owner can still hide something in a world whose server is gone. The service's config only has
+what it needs to run, besides its worlds.
 
 Anything that's turned off doesn't exist as far as visitors can tell: it isn't sent to them, and the
 page has no button for it. What's left can be shown or hidden on the page, which only changes what

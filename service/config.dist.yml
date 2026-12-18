@@ -22,12 +22,16 @@ storage:
 # path, e.g. `secret://file//run/secrets/scry_key`.
 #
 # A world that's no longer played can be `archived`. Its connector is refused, so it doesn't need a
-# key, and visitors can't see the time on its server. For example:
+# key, and visitors can't see the time on its server.
+#
+# Visitors see the players that a world's connector sends, unless `show_players` is false, and how
+# they're doing (e.g. their health), unless `show_player_stats` is false. For example:
 #
 #   worlds:
 #     - id: cubic-oasis-2
 #       name: "Cubic Oasis: Season 2"
 #       key: "something long and secret"
+#       show_player_stats: false
 #     - id: cubic-oasis-1
 #       name: "Cubic Oasis: Season 1"
 #       archived: true

@@ -85,7 +85,7 @@ interface BlockProgram {
 const LAYERS: Layer[] = ['solid', 'cutout', 'translucent'];
 
 // MOST_PICKED is the most pixels that can be picked at once
-const MOST_PICKED = 3;
+export const MOST_PICKED = 19;
 
 // PickedBlock is where a block is in the world, and how high the surface of it that was picked is
 export interface PickedBlock {

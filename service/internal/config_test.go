@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/seeruk/go-errslog"
+	"github.com/seeruk/scry/service/internal/status"
 	"github.com/shoenig/test/must"
 )
 
@@ -49,6 +50,17 @@ func TestLoadConfig(t *testing.T) {
 			{ID: "two", Name: "Two", Key: "two-key"},
 			{ID: "one", Name: "One", Archived: true},
 		}, config.Worlds)
+	})
+
+	t.Run("should show players and their stats unless they're turned off", func(t *testing.T) {
+		config, err := LoadConfig(writeConfig(t, "worlds: ["+
+			"{id: one, name: One, key: one-key}, "+
+			"{id: two, name: Two, key: two-key, show_player_stats: false}, "+
+			"{id: three, name: Three, key: three-key, show_players: false}]"))
+		must.NoError(t, err)
+		must.Eq(t, status.Shown{Players: true, Stats: true}, config.Worlds[0].Shown())
+		must.Eq(t, status.Shown{Players: true, Stats: false}, config.Worlds[1].Shown())
+		must.Eq(t, status.Shown{Players: false, Stats: true}, config.Worlds[2].Shown())
 	})
 
 	t.Run("should read a world's key from its own file", func(t *testing.T) {
