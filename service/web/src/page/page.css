@@ -340,6 +340,17 @@ svg.small {
   border-radius: 50%;
 }
 
+/* The loading line's icons are drawn from a twelfth of their width in, so they're moved left to
+   start where the dot does. The dot has as much room after it as they do, so both lines' text
+   starts in the same place. */
+.loading svg {
+  margin-left: calc(16px / -12);
+}
+
+.server-status .dot {
+  margin-right: calc(8px - 16px / 12);
+}
+
 .dot[data-state='online'] {
   background: var(--online);
 }
@@ -375,6 +386,11 @@ svg.small {
 @media (prefers-reduced-motion: reduce) {
   .spinner {
     animation: none;
+  }
+
+  .chevron,
+  .world-maps {
+    transition: none;
   }
 }
 
@@ -423,6 +439,82 @@ svg.small {
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+/* Worlds open like an accordion, sliding their maps open below them, indented. The space between a
+   world and its maps is only there while they're open, so a closed world is in the middle of the
+   lines around it. */
+.picker .world {
+  gap: 0;
+}
+
+.world-row[aria-expanded] {
+  background-image: none;
+}
+
+.world-row[aria-current] {
+  color: var(--accent);
+}
+
+.world-row-end {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.chevron {
+  color: var(--muted);
+  transition: rotate 150ms ease;
+}
+
+.world-row[aria-expanded='true'] .chevron {
+  rotate: 180deg;
+}
+
+.world-maps {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 150ms ease;
+}
+
+.world-row[aria-expanded='true'] + .world-maps {
+  grid-template-rows: 1fr;
+}
+
+.world-maps > div {
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* A world's maps start far enough below its name to stay clear of its focus ring, and end as far
+   from the next world, with the gap between worlds */
+.world-row[aria-expanded='true'] + .world-maps > div {
+  padding: 6px 0 2px;
+}
+
+/* A world's maps hang from a line a little in from its name, as long as they are */
+.world-map-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-left: 14px;
+  padding-left: 6px;
+  border-left: 1px solid var(--border);
+}
+
+/* Worlds and their maps are set apart by the line down the side of the open one, so they need no
+   lines between them */
+.picker .world + .world,
+.world-map-list .dimension + .dimension {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.none {
+  margin: 0;
+  padding: 8px;
+  color: var(--muted);
 }
 
 h2,
@@ -493,6 +585,10 @@ button[aria-pressed='true'] .tag {
   opacity: 0.45;
 }
 
+.player-buttons {
+  display: flex;
+}
+
 .player .about {
   display: flex;
   flex: 1;
@@ -504,21 +600,17 @@ button[aria-pressed='true'] .tag {
   overflow: hidden;
   font-weight: 500;
   text-overflow: ellipsis;
-}
-
-.stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 12px;
-  color: var(--muted);
-  font-family: var(--mono);
-  font-size: 12px;
+  white-space: nowrap;
 }
 
 .stat {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 12px;
+  white-space: nowrap;
 }
 
 .stat .heart {
@@ -526,7 +618,7 @@ button[aria-pressed='true'] .tag {
 }
 
 /* The colour of the game's absorption hearts */
-.stats .absorption {
+.stat .absorption {
   color: #ffd42e;
   font-weight: 500;
 }

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { MapState, WorldMap } from '../map/map';
 import type { MapDetails } from '../map/maps';
 import type { WorldDetails } from '../map/worlds';
@@ -75,37 +76,62 @@ function Loading({ state: { stage, problem } }: { state: MapState }) {
   return <div className="loading" role="status"><Loader className="small spinner" aria-hidden="true" />Loading</div>;
 }
 
-// MapPicker lists the worlds, if there's more than one, then the shown world's maps by their
-// dimensions. A dimension with one map only has that map's name, as that's enough to tell it apart.
+// MapPicker lists the worlds' maps by their dimensions. With more than one world, each world opens
+// to show its maps, like an accordion, with only one open at a time, starting with the shown world.
 export function MapPicker({ map, state, onPicked }: { map: WorldMap; state: MapState; onPicked: () => void }) {
   const { worlds, world } = state;
+  const [opened, setOpened] = useState(world?.id);
   if (!world || !worlds) return undefined;
+  const pick = (to: WorldDetails, id: string) => {
+    if (to.id === world.id) map.setMap(id);
+    else map.setWorld(to.id, id);
+    onPicked();
+  };
+  if (worlds.length === 1) {
+    return <div className="picker"><WorldMaps world={world} shown={state.map} onPick={id => pick(world, id)} /></div>;
+  }
   return <div className="picker">
-    {worlds.length > 1 && <section aria-label="Worlds">
-      <h2>Worlds</h2>
-      {worlds.map(each =>
-        <button key={each.id} className="row" aria-pressed={each.id === world.id} onClick={() => map.setWorld(each.id)}>
-          <span className="row-name">{each.name}</span>
-          {each.archived && <span className="tag">Archived</span>}
-        </button>)}
-    </section>}
-    {world.maps.length > 0 && <section aria-label="Maps">
-      {worlds.length > 1 && <h2>Maps</h2>}
-      {dimensionsOf(world).map(({ id, name, maps }) =>
-        <div key={id} className="dimension" role="group" aria-label={name}>
-          {maps.length > 1 && <h3>{name}</h3>}
-          {maps.map(each =>
-            <button key={each.id} className="row" aria-pressed={each.id === state.map}
-              onClick={() => {
-                map.setMap(each.id);
-                onPicked();
-              }}>
-              <span className="row-name">{each.name}</span>
-              <span className="tag">{KINDS[each.kind]}</span>
-            </button>)}
-        </div>)}
-    </section>}
+    {worlds.map(each => {
+      const open = each.id === opened;
+      const isShown = each.id === world.id;
+      return <section key={each.id} className="world" aria-label={each.name}>
+        <button className="row world-row" aria-expanded={open} aria-current={isShown || undefined}
+          onClick={() => setOpened(open ? undefined : each.id)}>
+          <span>{each.name}</span>
+          <span className="world-row-end">
+            {each.archived && <span className="tag">Archived</span>}
+            <ChevronDown className="small chevron" aria-hidden="true" />
+          </span>
+        </button>
+        <div className="world-maps" inert={!open}>
+          <div>
+            <div className="world-map-list">
+              <WorldMaps world={each} shown={isShown ? state.map : undefined} onPick={id => pick(each, id)} />
+            </div>
+          </div>
+        </div>
+      </section>;
+    })}
   </div>;
+}
+
+// WorldMaps lists a world's maps by their dimensions, marking the one that's `shown`. A dimension
+// with one map only has that map's name, as that's enough to tell it apart.
+function WorldMaps({ world, shown, onPick }: {
+  world: WorldDetails;
+  shown: string | undefined;
+  onPick: (id: string) => void;
+}) {
+  if (world.maps.length === 0) return <p className="none">There are no maps yet.</p>;
+  return dimensionsOf(world).map(({ id, name, maps }) =>
+    <div key={id} className="dimension" role="group" aria-label={name}>
+      {maps.length > 1 && <h3>{name}</h3>}
+      {maps.map(each =>
+        <button key={each.id} className="row" aria-pressed={each.id === shown} onClick={() => onPick(each.id)}>
+          <span>{each.name}</span>
+          <span className="tag">{KINDS[each.kind]}</span>
+        </button>)}
+    </div>);
 }
 
 // dimensionsOf gives a world's dimensions, each with its maps, in the order of their first maps

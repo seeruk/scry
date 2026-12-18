@@ -381,11 +381,12 @@ export class WorldMap {
     this.updateAfterMove();
   }
 
-  // setWorld shows another world, at the middle of its first map, and stops following a player
-  setWorld(id: string) {
+  // setWorld shows another world, at the middle of one of its maps, or its first, and stops
+  // following a player
+  setWorld(id: string, mapId?: string) {
     if (id === this.state.world?.id) return;
     this.follow(undefined);
-    this.showFromList({ world: id, map: undefined });
+    this.showFromList({ world: id, map: mapId });
     this.camera.moveTo(MIDDLE.x, MIDDLE.z);
     this.updateAfterMove();
   }

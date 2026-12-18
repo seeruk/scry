@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { MapState, WorldMap } from '../map/map';
 import { faceAddress, type PlayerStatus } from '../map/status';
 import type { WorldDetails } from '../map/worlds';
-import { Close, Gps, Heart, MapPin, Shield, Users } from './icons';
+import { Close, Gps, Heart, MapPin, Users } from './icons';
 
 // Markers show where the players on the shown map are. They're moved as the map draws them, rather
 // than as the state changes, so they keep up with every frame.
@@ -82,16 +82,19 @@ function PlayerRow({ map, state: { world, following }, player }: {
     <Face world={world.id} player={player} />
     <div className="about">
       <span className="player-name">{player.name}</span>
-      <Stats player={player} />
+      <Health player={player} />
     </div>
-    <button className="icon-button" aria-label={`Go to ${player.name}`} title="Go to them"
-      disabled={!player.place} onClick={() => map.goToPlayer(player.id)}>
-      <Gps aria-hidden="true" />
-    </button>
-    <button className="icon-button" aria-label={`Follow ${player.name}`} title="Follow them" aria-pressed={followed}
-      disabled={!player.place && !followed} onClick={() => map.follow(followed ? undefined : player.id)}>
-      <MapPin aria-hidden="true" />
-    </button>
+    <div className="player-buttons">
+      <button className="icon-button" aria-label={`Go to ${player.name}`} title="Go to them"
+        disabled={!player.place} onClick={() => map.goToPlayer(player.id)}>
+        <Gps aria-hidden="true" />
+      </button>
+      <button className="icon-button" aria-label={`Follow ${player.name}`} title="Follow them"
+        aria-pressed={followed} disabled={!player.place && !followed}
+        onClick={() => map.follow(followed ? undefined : player.id)}>
+        <MapPin aria-hidden="true" />
+      </button>
+    </div>
   </div>;
 }
 
@@ -136,26 +139,20 @@ function Face({ world, player: { name, colour, face } }: { world: string; player
   return <img className="face" style={style} src={faceAddress(world, face)} alt="" onError={() => setFailed(true)} />;
 }
 
-// Stats shows a player's health and armour, if they're shown. Absorption hearts are counted in
-// their health, which is then split into their own health and their absorption, in gold, as the
-// game draws it.
-function Stats({ player: { stats } }: { player: PlayerStatus }) {
-  const { health, max_health: maxHealth, absorption = 0, armour } = stats ?? {};
+// Health shows a player's health, if it's shown. Absorption hearts are counted in their health,
+// which is then split into their own health and their absorption, in gold, as the game draws it.
+function Health({ player: { stats } }: { player: PlayerStatus }) {
+  const { health, max_health: maxHealth, absorption = 0 } = stats ?? {};
   if (health === undefined) return undefined;
   const most = maxHealth === undefined ? '' : ` / ${roundStat(maxHealth + absorption)}`;
-  return <span className="stats">
-    <span className="stat" title="Health">
-      <Heart className="small heart" role="img" aria-label="Health" />
-      <span>
-        {roundStat(health + absorption)}{most}
-        {absorption > 0 && <>
-          {` (${roundStat(health)} `}<span className="absorption" title="Absorption">+ {roundStat(absorption)}</span>)
-        </>}
-      </span>
+  return <span className="stat" title="Health">
+    <Heart className="small heart" role="img" aria-label="Health" />
+    <span>
+      {roundStat(health + absorption)}{most}
+      {absorption > 0 && <>
+        {` (${roundStat(health)} `}<span className="absorption" title="Absorption">+ {roundStat(absorption)}</span>)
+      </>}
     </span>
-    {armour ? <span className="stat" title="Armour">
-      <Shield className="small" role="img" aria-label="Armour" />{roundStat(armour)}
-    </span> : undefined}
   </span>;
 }
 

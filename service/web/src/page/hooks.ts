@@ -22,7 +22,7 @@ export function useEvery<Value>(delay: number, read: () => Value): Value {
   return read();
 }
 
-// FOCUSABLE picks the controls that Tab stops at
+// FOCUSABLE picks the controls that Tab stops at, unless they're in something that's `inert`
 const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), '
   + 'textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
 
@@ -82,7 +82,7 @@ function openerOf(): HTMLElement | null {
 function moveFocusOnTab(event: KeyboardEvent, opener: HTMLElement | null, close: () => void) {
   const panel = document.querySelector('[role="dialog"]');
   if (event.key !== 'Tab' || !panel || !opener) return;
-  const stops = [...panel.querySelectorAll<HTMLElement>(FOCUSABLE)];
+  const stops = [...panel.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(stop => !stop.closest('[inert]'));
   const focused = document.activeElement;
   const [first, last] = [stops[0], stops.at(-1)];
   if (!first || !last) return;

@@ -18,7 +18,6 @@ export { Moon } from 'pixelarticons/react/Moon.js';
 export { Plus } from 'pixelarticons/react/Plus.js';
 export { Redo } from 'pixelarticons/react/Redo.js';
 export { SettingsCog } from 'pixelarticons/react/SettingsCog.js';
-export { Shield } from 'pixelarticons/react/Shield.js';
 export { Sun } from 'pixelarticons/react/Sun.js';
 export { Undo } from 'pixelarticons/react/Undo.js';
 export { Users } from 'pixelarticons/react/Users.js';
