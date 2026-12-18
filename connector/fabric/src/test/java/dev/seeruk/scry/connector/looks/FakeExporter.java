@@ -4,9 +4,11 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.List;
 import java.util.jar.Attributes;
 import java.util.jar.JarEntry;
+import java.util.jar.JarFile;
 import java.util.jar.JarOutputStream;
 import java.util.jar.Manifest;
 
@@ -15,6 +17,10 @@ import java.util.jar.Manifest;
  * given as the asset pack, or fails if one of them has "broken" in it.
  */
 public final class FakeExporter {
+    // Entries are written with the time they're made unless they're given one, which would make a
+    // version's jar differ each time it's made, so it'd count as another exporter
+    private static final long ENTRY_TIME = Instant.parse("2026-01-01T00:00:00Z").toEpochMilli();
+
     private FakeExporter() {}
 
     public static void main(String[] args) throws IOException {
@@ -26,7 +32,7 @@ public final class FakeExporter {
     }
 
     /**
-     * Makes a jar that runs this.
+     * Makes a jar that runs this, which is the same each time for the same version.
      *
      * @param version Makes the jar different from other versions'.
      */
@@ -39,12 +45,20 @@ public final class FakeExporter {
         final var bytes = new ByteArrayOutputStream();
         final var path = FakeExporter.class.getName().replace('.', '/') + ".class";
         try (
-            final var jar = new JarOutputStream(bytes, manifest);
+            final var jar = new JarOutputStream(bytes);
             final var code = FakeExporter.class.getClassLoader().getResourceAsStream(path)
         ) {
-            jar.putNextEntry(new JarEntry(path));
+            jar.putNextEntry(entry(JarFile.MANIFEST_NAME));
+            manifest.write(jar);
+            jar.putNextEntry(entry(path));
             code.transferTo(jar);
         }
         return bytes.toByteArray();
+    }
+
+    private static JarEntry entry(String name) {
+        final var entry = new JarEntry(name);
+        entry.setTime(ENTRY_TIME);
+        return entry;
     }
 }
