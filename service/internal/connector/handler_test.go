@@ -262,7 +262,7 @@ func newHandler(t *testing.T) (http.Handler, string) {
 	open := func(id, key string, archived bool) *world.World {
 		worldFolder, err := opened.OpenFolder("worlds/" + id)
 		must.NoError(t, err)
-		return world.New(id, id, key, archived, status.Shown{Players: true, Stats: true}, worldFolder)
+		return world.New(id, id, key, archived, status.Shown{Players: true, Stats: true}, world.Listing{}, worldFolder)
 	}
 	one, other, old := open("one", "test-key", false), open("other", "other-key", false), open("old", "old-key", true)
 	return NewHandler(world.NewList(one, other, old)), folder

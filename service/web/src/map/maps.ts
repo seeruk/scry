@@ -11,6 +11,8 @@ export interface MapDetails {
   // scale, are where the same place is in a dimension with a scale of 1.
   scale: number;
   lighting: Lighting;
+  // accent is the colour of selected controls while it's shown, as `#rrggbb`, if it has its own
+  accent?: string;
 }
 
 // MapKind is which of a dimension's blocks are on a map: what daylight reaches or can be seen from

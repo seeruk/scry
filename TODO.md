@@ -12,8 +12,6 @@ and everything can be imported again.
   fresh (ADR 0005).
 - **Upgrade stores,** from the first change after the first release to what's sent or stored
   (ADR 0005). `store.json` has the layout's version, and each step is tested against older data.
-- **Label archived worlds, and list worlds properly,** when the page is made to feel more like
-  Minecraft (step 9 of the plan). For now, they're a plain row of buttons.
 - **Choose what the service uses from each world** in its config (ADR 0010), as each thing that
   can be turned off comes, and hide maps by their IDs.
 

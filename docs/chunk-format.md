@@ -176,13 +176,16 @@ PUT /connector/worlds/<world>/maps
 Authorization: Bearer <key>
 Content-Type: application/json
 
-{"maps": [{"id": "nether", "name": "Nether", "dimension": "minecraft:the_nether", "kind": "cave", "scale": 8}]}
+{"maps": [{"id": "nether", "name": "Nether", "dimension": "minecraft:the_nether", "kind": "cave", "scale": 8}],
+ "dimensions": [{"id": "minecraft:the_nether", "name": "Hell"}]}
 ```
 
 The `name` is what visitors see. The `kind` is `surface` or `cave`, as in the connector's config
 (see [ADR 0011](adr/0011-surface-maps-and-cave-maps.md)). The `scale` is how far apart things are in
 the dimension, compared to others, as in the game, so a place's X and Z times its `scale` are where
 it is in a dimension with a scale of 1. Maps of dimensions the server doesn't have are left out.
+The `dimensions` are the names that the connector's config gives the maps' dimensions, and only
+those, so a dimension may have no name here.
 
 Each map also has its `lighting`, which is how the game lights its dimension:
 
@@ -202,11 +205,18 @@ Visitors' browsers get every world's list from `GET /worlds`, with the worlds in
 config, in its order:
 
 ```json
-{"worlds": [{"id": "cubic-oasis-2", "name": "Cubic Oasis: Season 2", "archived": false, "maps": []}]}
+{"worlds": [{"id": "cubic-oasis-2", "name": "Cubic Oasis: Season 2", "archived": false, "accent": "#a4cc87",
+  "maps": [], "dimensions": []}]}
 ```
 
-Each world's `maps` are as its connector sent them, so there are none until it has. Browsers can
-only get the tiles of maps in it.
+Each world's `maps` are as its connector sent them, so there are none until it has, except that the
+service's config can give each a different `name`. Each map also has an `accent`, which is the
+colour of selected controls while it's shown: the map's own in the service's config, or else its
+world's. Either `accent` is left out if the config doesn't set it. The `dimensions` have the name of
+each dimension that there's a map of, in the order of its first map. That's the name in the
+service's config, or else the connector's, or else the game's own name for one of its dimensions,
+or else one made from the last part of its ID, e.g. "The Aether" for `aether:the_aether`. Browsers
+can only get the tiles of maps in the list.
 
 ## Tiles
 

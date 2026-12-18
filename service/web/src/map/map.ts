@@ -4,7 +4,7 @@ import type { Reply, Request } from '../tile/worker';
 import { type Place, readPlace, type Time, type View, writePlace } from './address';
 import { type Angle, Camera, GROUND, MAX_ZOOM, MIN_ZOOM, nextCorner } from './camera';
 import { type Change, ChangeStream } from './changes';
-import { type ClockTime, Clocks } from './clocks';
+import { type ClockTime, Clocks, type DayTime, dayTimeOf } from './clocks';
 import { listenForGestures, listenForPointing } from './gestures';
 import { Glides } from './glides';
 import { type Light, type Lighting, lightAt, mixLight, pinnedTicks } from './lighting';
@@ -17,8 +17,8 @@ import { easedHeight, type Found, heightNear, isMiddle, type Point, SCREEN_MIDDL
 import { Reliefs } from './reliefs';
 import { MOST_PICKED, type PickedBlock, Renderer } from './renderer';
 import {
-  keepFoundReliefZoom, keepFoundResolution, keepSettings, readFoundReliefZoom, readFoundResolution, readSettings,
-  type Resolution, type Settings,
+  crosshairOn, keepFoundReliefZoom, keepFoundResolution, keepSettings, readFoundReliefZoom, readFoundResolution,
+  readSettings, type Resolution, type Settings,
 } from './settings';
 import type { PlayerPlace, PlayerStatus, WorldStatus } from './status';
 import { Tiles } from './tiles';
@@ -119,6 +119,9 @@ export interface MapState {
   // online is whether the shown world's server is running, which is undefined until it's known, and
   // for an archived world
   online: boolean | undefined;
+  // connected is whether the page is following the shown world's changes and status, which is
+  // undefined until it's first tried, and for an archived world
+  connected: boolean | undefined;
   // players is who's playing on the shown world's server, which is undefined if they aren't shown
   players: PlayerStatus[] | undefined;
   // following is the ID of the player the camera follows, if it follows one
@@ -132,6 +135,12 @@ export interface Marker {
   at: Point;
   covered: boolean;
   named: boolean;
+}
+
+// TimeOnServer is the day and time on the server, as the game shows it, and whether its clock's
+// stopped
+export interface TimeOnServer extends DayTime {
+  stopped: boolean;
 }
 
 // Pointed is the block under the pointer, or only its column if the map's seen from straight above,
@@ -186,7 +195,7 @@ export class WorldMap {
   // that something's in front of
   private markers: Marker[] = [];
   private covered = new Set<string>();
-  private readonly markerListeners = new Set<() => void>();
+  private readonly moveListeners = new Set<() => void>();
   // markerFrame is the frame that markers are moved on, and lastPick is when the spots, with the
   // markers on the screen, were last picked, in milliseconds
   private markerFrame: number | undefined;
@@ -244,7 +253,7 @@ export class WorldMap {
       settings, reliefZoom: this.reliefZoomFor(settings), resolution: this.resolutionFor(settings),
       screenFrameRate: undefined, stage: 'loading', problem: undefined,
       turning: false, turningAround: SCREEN_MIDDLE, turnIsCovered: false,
-      online: undefined, players: undefined, following: undefined,
+      online: undefined, connected: undefined, players: undefined, following: undefined,
     };
     this.camera.reliefZoom = this.state.reliefZoom;
     void measureScreenFrame().then(time => {
@@ -283,15 +292,31 @@ export class WorldMap {
   // pointedAt gives what's under the pointer, if there's anything
   pointedAt = (): Pointed | undefined => this.pointed;
 
-  // subscribeToMarkers calls a listener whenever the markers move, until the function it gives back
-  // is called
-  subscribeToMarkers = (listener: () => void): (() => void) => {
-    this.markerListeners.add(listener);
-    return () => this.markerListeners.delete(listener);
+  // subscribeToMoves calls a listener whenever the map's drawn, or its markers move, until the
+  // function it gives back is called
+  subscribeToMoves = (listener: () => void): (() => void) => {
+    this.moveListeners.add(listener);
+    return () => this.moveListeners.delete(listener);
   };
 
   // markersOnMap gives where the shown map's players are on the screen
   markersOnMap = (): readonly Marker[] => this.markers;
+
+  // north gives which way north is on the screen, along the ground, in radians clockwise from up
+  north(): number {
+    const { x, z } = this.camera;
+    const [right, down] = this.camera.screenPointOf(x, GROUND, z - 1);
+    return Math.atan2(right, -down);
+  }
+
+  // timeOnServer gives the day and time on the shown world's server, in the shown map's dimension.
+  // It's undefined if the map has no day, or the time on the server isn't known.
+  timeOnServer(): TimeOnServer | undefined {
+    const day = this.shown?.map.lighting.day;
+    const ticks = this.clockTicks(performance.now());
+    if (!day || ticks === undefined) return undefined;
+    return { ...dayTimeOf(ticks, day.ticks), stopped: this.clocks.isStopped(day.clock) };
+  }
 
   // framesPerSecond gives how many frames were drawn in the last second. The map's only drawn while
   // something on it changes, so it's 0 while it's still.
@@ -346,6 +371,13 @@ export class WorldMap {
     if (this.state.view === 'top-down') return;
     const from = (this.swing?.to ?? this.camera).yaw;
     this.swingTo({ yaw: nextCorner(from, direction), pitch: ANGLES.isometric.pitch });
+    this.updateAfterMove();
+  }
+
+  // turnToStart swings the camera round to the corner it starts at. The top-down view doesn't turn.
+  turnToStart() {
+    if (this.state.view === 'top-down') return;
+    this.swingTo({ yaw: nearestTurnOf(ANGLES.isometric.yaw, this.camera.yaw), pitch: ANGLES.isometric.pitch });
     this.updateAfterMove();
   }
 
@@ -484,12 +516,14 @@ export class WorldMap {
     this.changes?.close();
     this.changes = world.archived ? undefined : new ChangeStream(
       world.id, change => this.receiveChange(change), status => this.receiveStatus(status),
+      connected => this.changeState({ connected }),
     );
     this.followChangesIfVisible();
     this.renderer.removeLooks();
     const time = this.timeIn(world, this.pickedTime);
     this.changeState({
-      world, map: undefined, time, stage: 'loading', problem: undefined, online: undefined, players: undefined,
+      world, map: undefined, time, stage: 'loading', problem: undefined, online: undefined, connected: undefined,
+      players: undefined,
     });
     this.ask({ kind: 'looks', world: world.id });
   }
@@ -829,7 +863,7 @@ export class WorldMap {
     const pointed = this.pointer && nearestMarker(markers, this.pointer);
     if (pointed) pointed.named = true;
     this.markers = markers;
-    for (const listener of this.markerListeners) listener();
+    for (const listener of this.moveListeners) listener();
     if (markers.length > 0 && now - this.lastPick >= MARKER_PICK_DELAY) this.pickSoon();
   }
 
@@ -900,7 +934,7 @@ export class WorldMap {
   // there's no pointer and the crosshair's always shown
   private readoutPoint(): Point | undefined {
     if (this.pointer) return this.pointer;
-    return this.state.settings.crosshair === 'always' ? SCREEN_MIDDLE : undefined;
+    return crosshairOn(this.state.settings.crosshair) === 'always' ? SCREEN_MIDDLE : undefined;
   }
 
   // Keeps what was found at each spot that was picked, and whether it shows the turn's covered.

@@ -7,8 +7,9 @@ export type FrameRate = 60 | 30 | 'screen';
 export type Resolution = 'full' | 'half';
 
 // Crosshair is when crosshairs are shown: on what the camera's turning around while it turns, in
-// the middle of the screen at all other times too, or never
-export type Crosshair = 'turning' | 'always' | 'never';
+// the middle of the screen at all other times too, or never. With `auto`, they're always shown on
+// touch screens, where there's no pointer to show the coordinates of, and while turning elsewhere.
+export type Crosshair = 'auto' | 'turning' | 'always' | 'never';
 
 // Settings is how a visitor likes maps drawn on their device, which is kept in their browser
 export interface Settings {
@@ -42,8 +43,10 @@ export const DEFAULT_SETTINGS: Settings = {
   smoothLighting: true,
   showFrameRate: false,
   switchMapsTo: 'last-place',
-  crosshair: 'turning',
+  crosshair: 'auto',
 };
+
+const CROSSHAIRS: readonly Crosshair[] = ['auto', 'turning', 'always', 'never'];
 
 // Where the settings are kept in the browser, and the relief zoom and resolution that have been
 // found to suit it
@@ -69,8 +72,14 @@ export function readSettings(): Settings {
     smoothLighting: typeof kept.smoothLighting === 'boolean' ? kept.smoothLighting : DEFAULT_SETTINGS.smoothLighting,
     showFrameRate: typeof kept.showFrameRate === 'boolean' ? kept.showFrameRate : DEFAULT_SETTINGS.showFrameRate,
     switchMapsTo: kept.switchMapsTo === 'same-place' ? 'same-place' : DEFAULT_SETTINGS.switchMapsTo,
-    crosshair: kept.crosshair === 'always' || kept.crosshair === 'never' ? kept.crosshair : DEFAULT_SETTINGS.crosshair,
+    crosshair: CROSSHAIRS.find(crosshair => crosshair === kept.crosshair) ?? DEFAULT_SETTINGS.crosshair,
   };
+}
+
+// crosshairOn gives when crosshairs are shown, with `auto` as it is on this device
+export function crosshairOn(crosshair: Crosshair): Exclude<Crosshair, 'auto'> {
+  if (crosshair !== 'auto') return crosshair;
+  return matchMedia('(pointer: coarse)').matches ? 'always' : 'turning';
 }
 
 // keepSettings keeps the settings in the browser

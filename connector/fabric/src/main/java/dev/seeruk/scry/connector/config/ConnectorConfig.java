@@ -17,6 +17,7 @@ import java.util.Optional;
 /**
  * @param service How to reach the service.
  * @param maps The maps to show.
+ * @param dimensions The names of dimensions, where they're set.
  * @param assetPack How the asset pack is made.
  * @param imports How imports are done.
  * @param changes How changes are sent.
@@ -24,13 +25,15 @@ import java.util.Optional;
  * @param players What's sent about players.
  */
 public record ConnectorConfig(
-    Service service, List<MapSettings> maps, AssetPack assetPack, Imports imports, Changes changes, Status status,
-    Players players
+    Service service, List<MapSettings> maps, List<DimensionSettings> dimensions, AssetPack assetPack, Imports imports,
+    Changes changes, Status status, Players players
 ) {
     static final Codec<ConnectorConfig> CODEC = RecordCodecBuilder.create(instance -> instance.group(
         Service.CODEC.fieldOf("service").forGetter(ConnectorConfig::service),
         MapSettings.CODEC.listOf().validate(ConnectorConfig::checkMapIds).fieldOf("maps")
             .forGetter(ConnectorConfig::maps),
+        DimensionSettings.CODEC.listOf().validate(ConnectorConfig::checkDimensionIds).fieldOf("dimensions")
+            .forGetter(ConnectorConfig::dimensions),
         AssetPack.CODEC.fieldOf("asset_pack").forGetter(ConnectorConfig::assetPack),
         Imports.CODEC.fieldOf("import").forGetter(ConnectorConfig::imports),
         Changes.CODEC.fieldOf("changes").forGetter(ConnectorConfig::changes),
@@ -46,6 +49,16 @@ public record ConnectorConfig(
             }
         }
         return DataResult.success(maps);
+    }
+
+    private static DataResult<List<DimensionSettings>> checkDimensionIds(List<DimensionSettings> dimensions) {
+        final var ids = new HashSet<Identifier>();
+        for (final var dimension : dimensions) {
+            if (!ids.add(dimension.id())) {
+                return DataResult.error(() -> "The dimension '" + dimension.id() + "' is named more than once");
+            }
+        }
+        return DataResult.success(dimensions);
     }
 
     /**
@@ -164,6 +177,21 @@ public record ConnectorConfig(
                 default -> DataResult.error(() -> "A map's kind should be surface or cave, not '" + kind + "'");
             };
         }
+    }
+
+    /**
+     * @param id The dimension's ID, e.g. {@code aether:the_aether}.
+     * @param name The dimension's name, as visitors see it.
+     */
+    public record DimensionSettings(Identifier id, String name) {
+        private static final Codec<String> NAME_CODEC = Codec.STRING.validate(name -> name.isBlank()
+            ? DataResult.error(() -> "A dimension's name can't be empty")
+            : DataResult.success(name));
+
+        static final Codec<DimensionSettings> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+            Identifier.CODEC.fieldOf("id").forGetter(DimensionSettings::id),
+            NAME_CODEC.fieldOf("name").forGetter(DimensionSettings::name)
+        ).apply(instance, DimensionSettings::new));
     }
 
     /**

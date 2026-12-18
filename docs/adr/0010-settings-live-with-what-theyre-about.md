@@ -5,6 +5,12 @@ and whether players are shown. Which worlds there are, and how each is listed, i
 service's, e.g. a world's name, and whether it's archived. An archived world's server may be long
 gone, so the service is the only place left to change anything about it.
 
+What describes a world can be set on both sides, e.g. the names of its maps and dimensions. The
+connector's config sets them first, and the service's can set them again, which wins. Both find
+them by their IDs, which never change. That way, an archived world's maps can still be renamed, and
+a server and the service can be run by different people. How the service shows a world is only in
+its config, e.g. the colour of its selected controls, which each map can set too.
+
 Some things can be turned off on both sides, e.g. players and their stats, and later areas. The
 connector decides what leaves the server, and each world in the service's config decides which of
 that the service uses. Visitors only see something if both allow it, so either can turn it off, and

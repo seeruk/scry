@@ -1,0 +1,123 @@
+import { type ComponentType, Fragment, type SVGProps, useEffect, useState } from 'react';
+import type { Time, View } from '../map/address';
+import type { MapState, WorldMap } from '../map/map';
+import { Check, Clock, Link, Moon, Sun } from './icons';
+
+// How long a link shows as copied, in milliseconds
+const COPIED_TIME = 2000;
+
+const VIEWS: { view: View; name: string }[] = [
+  { view: 'isometric', name: 'Isometric' },
+  { view: 'top-down', name: 'Top-down' },
+];
+
+const TIMES: { time: Time; name: string; icon: ComponentType<SVGProps<SVGSVGElement>> }[] = [
+  { time: 'live', name: 'Live', icon: Clock },
+  { time: 'day', name: 'Day', icon: Sun },
+  { time: 'night', name: 'Night', icon: Moon },
+];
+
+// The keys and gestures that move the map, as they're listed. Each shortcut's keys are in groups
+// that are held together, e.g. Shift with any of W, A, S, and D. Letters for each way to move or
+// turn are shown as one key, as in games, so each shortcut fits on a line.
+const SHORTCUTS: [keys: string[][], what: string][] = [
+  [[['WASD']], 'Move, or the arrow keys'],
+  [[['Shift'], ['WASD']], 'Move faster'],
+  [[['QE']], 'Turn'],
+  [[['Shift'], ['QE']], 'Turn to the next corner'],
+  [[['+', '−']], 'Zoom in and out'],
+  [[['Esc']], "Close what's open"],
+];
+
+const GESTURES: [string, string][] = [
+  ['Drag', 'Move'],
+  ['Right-drag', 'Turn, or Shift-drag'],
+  ['Scroll, or pinch', 'Zoom'],
+];
+
+// ViewPicker switches between the isometric and top-down views
+export function ViewPicker({ map, state }: { map: WorldMap; state: MapState }) {
+  return <div className="segmented" role="group" aria-label="View">
+    {VIEWS.map(({ view, name }) =>
+      <button key={view} aria-pressed={state.view === view} onClick={() => map.setView(view)}>{name}</button>)}
+  </div>;
+}
+
+// shownTimes gives the times of day that can be picked for the shown map, which are none if it has
+// no day. An archived world's server isn't running, so it has no live time to follow.
+export function shownTimes({ world, map }: MapState): typeof TIMES {
+  const hasDay = world?.maps.find(({ id }) => id === map)?.lighting.day !== undefined;
+  if (!hasDay) return [];
+  return world?.archived ? TIMES.filter(({ time }) => time !== 'live') : TIMES;
+}
+
+// TimeButton shows the time of day that the map's drawn at, and opens the times to pick from
+export function TimeButton({ state, open, onClick }: { state: MapState; open: boolean; onClick: () => void }) {
+  const picked = shownTimes(state).find(({ time }) => time === state.time);
+  if (!picked) return undefined;
+  const { icon: Icon, name } = picked;
+  return <button className="with-icon" aria-expanded={open} aria-label={`Time: ${name}`} title="Time of day"
+    onClick={onClick}>
+    <Icon className="small" aria-hidden="true" />{name}
+  </button>;
+}
+
+// TimePicker lists the times of day that the map can be drawn at
+export function TimePicker({ map, state, onPicked }: { map: WorldMap; state: MapState; onPicked?: () => void }) {
+  return <div className="segmented" role="group" aria-label="Time">
+    {shownTimes(state).map(({ time, name, icon: Icon }) =>
+      <button key={time} className="with-icon" aria-pressed={state.time === time} onClick={() => {
+        map.setTime(time);
+        onPicked?.();
+      }}>
+        <Icon className="small" aria-hidden="true" />{name}
+      </button>)}
+  </div>;
+}
+
+// CopyLink copies the page's address, which has where the camera is, to send to someone. For a
+// moment after, it says whether it was copied, as the browser can refuse.
+export function CopyLink({ labelled = false }: { labelled?: boolean }) {
+  const [copied, setCopied] = useState<boolean | undefined>();
+  useEffect(() => {
+    if (copied === undefined) return;
+    const timer = setTimeout(() => setCopied(undefined), COPIED_TIME);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  const copy = () => navigator.clipboard.writeText(location.href).then(() => setCopied(true), () => setCopied(false));
+  const said = copied ? 'Link copied' : "Couldn't copy the link";
+  const label = copied === undefined ? 'Copy a link to here' : said;
+  // Icons beside text are smaller
+  const icon = labelled ? 'small' : undefined;
+  return <>
+    <button className={labelled ? 'with-icon' : 'icon-button'} aria-label={labelled ? undefined : label}
+      title={label} onClick={() => void copy()}>
+      {copied ? <Check className={icon} aria-hidden="true" /> : <Link className={icon} aria-hidden="true" />}
+      {labelled && label}
+    </button>
+    <span className="visually-hidden" role="status">{copied === undefined ? '' : said}</span>
+  </>;
+}
+
+// Shortcuts lists the keys and gestures that move the map
+export function Shortcuts() {
+  return <div className="shortcuts">
+    <h2>Keys</h2>
+    <dl>
+      {SHORTCUTS.map(([keys, what]) => <div key={what}>
+        <dt>{keys.map((group, at) => <Fragment key={at}>
+          {at > 0 && '+'}
+          <span className="keys">{group.map(key => <kbd key={key}>{key}</kbd>)}</span>
+        </Fragment>)}</dt>
+        <dd>{what}</dd>
+      </div>)}
+    </dl>
+    <h2>Mouse and touch</h2>
+    <dl>
+      {GESTURES.map(([gesture, what]) => <div key={gesture}>
+        <dt>{gesture}</dt>
+        <dd>{what}</dd>
+      </div>)}
+    </dl>
+  </div>;
+}

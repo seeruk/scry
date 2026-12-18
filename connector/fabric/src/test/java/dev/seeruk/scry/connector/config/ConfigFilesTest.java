@@ -1,6 +1,7 @@
 package dev.seeruk.scry.connector.config;
 
 import dev.seeruk.scry.connector.world.MapKind;
+import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -64,6 +65,32 @@ public class ConfigFilesTest {
 
         final var error = assertThrows(ConfigException.class, () -> ConfigFiles.load(folder));
         assertTrue(error.getMessage().contains("'The/Caves'"), error.getMessage());
+    }
+
+    @Test
+    void namesDimensions() throws IOException {
+        writeSettings("dimensions: [{id: 'aether:the_aether', name: The Aether}]\n");
+
+        final var dimension = new ConnectorConfig.DimensionSettings(
+            Identifier.fromNamespaceAndPath("aether", "the_aether"), "The Aether"
+        );
+        assertEquals(List.of(dimension), ConfigFiles.load(folder).dimensions());
+    }
+
+    @Test
+    void failsWithADimensionNamedTwice() throws IOException {
+        writeSettings("dimensions: [{id: 'aether:the_aether', name: A}, {id: 'aether:the_aether', name: B}]\n");
+
+        final var error = assertThrows(ConfigException.class, () -> ConfigFiles.load(folder));
+        assertTrue(error.getMessage().contains("'aether:the_aether' is named more than once"), error.getMessage());
+    }
+
+    @Test
+    void failsWithADimensionWithNoName() throws IOException {
+        writeSettings("dimensions: [{id: 'aether:the_aether', name: ''}]\n");
+
+        final var error = assertThrows(ConfigException.class, () -> ConfigFiles.load(folder));
+        assertTrue(error.getMessage().contains("name can't be empty"), error.getMessage());
     }
 
     @Test

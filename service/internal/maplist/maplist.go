@@ -1,5 +1,5 @@
 // Package maplist keeps the list of maps that the connector sends, which are the ones that
-// visitors can see.
+// visitors can see, with the names of their dimensions.
 package maplist
 
 import (
@@ -36,6 +36,14 @@ type Map struct {
 	Scale float64 `json:"scale"`
 	// Lighting is how the map is lit.
 	Lighting Lighting `json:"lighting"`
+}
+
+// Dimension is the name of a dimension that the connector's config names.
+type Dimension struct {
+	// ID identifies the dimension, e.g. "minecraft:the_nether".
+	ID string `json:"id"`
+	// Name is the dimension's name, as visitors see it.
+	Name string `json:"name"`
 }
 
 // Kind is which of a dimension's blocks are on a map.
@@ -78,8 +86,16 @@ type Store struct {
 
 	// Held while the list is read or changed
 	mu sync.Mutex
-	// maps is nil until the list is first needed
-	maps []Map
+	// list is nil until it's first needed
+	list *list
+}
+
+// list is the list of maps as the connector sends it
+type list struct {
+	Maps []Map `json:"maps"`
+	// Dimensions is the names of the maps' dimensions that the connector's config names, which
+	// connectors didn't always send.
+	Dimensions []Dimension `json:"dimensions"`
 }
 
 // NewStore returns a store that keeps the list in folder.
@@ -90,23 +106,46 @@ func NewStore(folder *storage.Folder) *Store {
 // List returns the maps that visitors can see, in the order the connector sent them, which is none
 // until it's sent them.
 func (s *Store) List() ([]Map, error) {
+	stored, err := s.stored()
+	if err != nil {
+		return nil, err
+	}
+	return stored.Maps, nil
+}
+
+// DimensionNames returns the names of the maps' dimensions that the connector's config names, by
+// their IDs.
+func (s *Store) DimensionNames() (map[string]string, error) {
+	stored, err := s.stored()
+	if err != nil {
+		return nil, err
+	}
+	names := make(map[string]string, len(stored.Dimensions))
+	for _, dimension := range stored.Dimensions {
+		names[dimension.ID] = dimension.Name
+	}
+	return names, nil
+}
+
+// stored returns the list, reading it the first time it's needed
+func (s *Store) stored() (*list, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if s.maps != nil {
-		return s.maps, nil
+	if s.list != nil {
+		return s.list, nil
 	}
 	data, err := s.folder.Read(listFile)
 	if errors.Is(err, fs.ErrNotExist) {
-		return []Map{}, nil
+		return &list{Maps: []Map{}}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	if s.maps, err = parse(data); err != nil {
+	if s.list, err = parse(data); err != nil {
 		return nil, err
 	}
-	return s.maps, nil
+	return s.list, nil
 }
 
 // Get returns a map that visitors can see, and whether there is one with that ID.
@@ -131,7 +170,7 @@ func (s *Store) Has(id string) (bool, error) {
 // Replace stores a list, as the connector sends it, replacing the one that was there. It returns
 // ErrDamaged if it's not a list of maps.
 func (s *Store) Replace(data []byte) error {
-	maps, err := parse(data)
+	parsed, err := parse(data)
 	if err != nil {
 		return err
 	}
@@ -141,21 +180,24 @@ func (s *Store) Replace(data []byte) error {
 	if err := s.folder.Replace(listFile, data); err != nil {
 		return err
 	}
-	s.maps = maps
+	s.list = parsed
 	return nil
 }
 
-func parse(data []byte) ([]Map, error) {
-	var list struct {
-		Maps []Map `json:"maps"`
-	}
-	if err := json.Unmarshal(data, &list); err != nil {
+func parse(data []byte) (*list, error) {
+	var parsed list
+	if err := json.Unmarshal(data, &parsed); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrDamaged, err)
 	}
-	if list.Maps == nil {
+	if parsed.Maps == nil {
 		return nil, fmt.Errorf("%w: it has no maps field", ErrDamaged)
 	}
-	for _, m := range list.Maps {
+	for _, d := range parsed.Dimensions {
+		if d.ID == "" || d.Name == "" {
+			return nil, fmt.Errorf("%w: a dimension has no ID or name", ErrDamaged)
+		}
+	}
+	for _, m := range parsed.Maps {
 		if _, err := tile.MapFolder(m.ID); err != nil {
 			return nil, fmt.Errorf("%w: %w", ErrDamaged, err)
 		}
@@ -169,7 +211,7 @@ func parse(data []byte) ([]Map, error) {
 			return nil, fmt.Errorf("%w: %q has no lighting, or lighting that can't be used", ErrDamaged, m.ID)
 		}
 	}
-	return list.Maps, nil
+	return &parsed, nil
 }
 
 func isLighting(l Lighting) bool {

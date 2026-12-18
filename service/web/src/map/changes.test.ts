@@ -34,10 +34,12 @@ afterEach(() => {
 });
 
 function openStream() {
-  const received: Change[] = [], statuses: WorldStatus[] = [];
-  const stream = new ChangeStream('one', change => received.push(change), status => statuses.push(status));
+  const received: Change[] = [], statuses: WorldStatus[] = [], connected: boolean[] = [];
+  const stream = new ChangeStream(
+    'one', change => received.push(change), status => statuses.push(status), is => connected.push(is),
+  );
   stream.open();
-  return { stream, received, statuses, source: FakeSource.made[0]! };
+  return { stream, received, statuses, connected, source: FakeSource.made[0]! };
 }
 
 test('changes are given as the service sends them', () => {
@@ -55,6 +57,14 @@ test('statuses are given as the service sends them', () => {
   const status = { online: true, clocks: [], players: [{ id: 'a', name: 'SeerUK', colour: '#33d6b4' }] };
   source.send('status', '', status);
   expect(statuses).toEqual([status]);
+});
+
+test("it says when it's connected, and when it's lost the connection", () => {
+  const { connected, source } = openStream();
+  source.dispatchEvent(new Event('open'));
+  source.dispatchEvent(new Event('error'));
+  source.dispatchEvent(new Event('open'));
+  expect(connected).toEqual([true, false, true]);
 });
 
 test('reliefs at the bottom level are at level 0', () => {

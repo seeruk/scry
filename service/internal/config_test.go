@@ -9,6 +9,7 @@ import (
 
 	"github.com/seeruk/go-errslog"
 	"github.com/seeruk/scry/service/internal/status"
+	"github.com/seeruk/scry/service/internal/world"
 	"github.com/shoenig/test/must"
 )
 
@@ -63,6 +64,21 @@ func TestLoadConfig(t *testing.T) {
 		must.Eq(t, status.Shown{Players: false, Stats: true}, config.Worlds[2].Shown())
 	})
 
+	t.Run("should list a world's maps as its config says", func(t *testing.T) {
+		config, err := LoadConfig(writeConfig(t, "worlds: [{id: one, name: One, key: one-key, accent: '#A4CC87', "+
+			"maps: [{id: nether, name: The Nether, accent: '#d97878'}, {id: end, name: The End}], "+
+			"dimensions: [{id: aether:the_aether, name: The Aether}]}]"))
+		must.NoError(t, err)
+		must.Eq(t, world.Listing{
+			Accent: "#a4cc87",
+			Maps: map[string]world.MapListing{
+				"nether": {Name: "The Nether", Accent: "#d97878"},
+				"end":    {Name: "The End"},
+			},
+			DimensionNames: map[string]string{"aether:the_aether": "The Aether"},
+		}, config.Worlds[0].Listing())
+	})
+
 	t.Run("should read a world's key from its own file", func(t *testing.T) {
 		keyFile := filepath.Join(t.TempDir(), "key")
 		must.NoError(t, os.WriteFile(keyFile, []byte("test-key\n"), 0o600))
@@ -81,6 +97,16 @@ func TestLoadConfig(t *testing.T) {
 			"the same ID":      "worlds: [{id: one, name: One, key: test-key}, {id: one, name: Two, key: two-key}]",
 			"unknown setting":  "worlds: [{id: one, name: One, key: test-key, colour: red}]",
 			"archived is text": "worlds: [{id: one, name: One, archived: 'yes'}]",
+			"accent is a name": "worlds: [{id: one, name: One, key: test-key, accent: green}]",
+			"map with no ID":   "worlds: [{id: one, name: One, key: test-key, maps: [{name: Nether}]}]",
+			"the same map":     "worlds: [{id: one, name: One, key: test-key, maps: [{id: end}, {id: end}]}]",
+			"map accent is short": "worlds: [{id: one, name: One, key: test-key, " +
+				"maps: [{id: end, accent: '#fff'}]}]",
+			"dimension ID": "worlds: [{id: one, name: One, key: test-key, " +
+				"dimensions: [{id: the_aether, name: The Aether}]}]",
+			"the same dimension": "worlds: [{id: one, name: One, key: test-key, " +
+				"dimensions: [{id: 'a:b', name: B}, {id: 'a:b', name: C}]}]",
+			"unnamed dimension": "worlds: [{id: one, name: One, key: test-key, dimensions: [{id: 'a:b'}]}]",
 		}
 
 		for name, contents := range tests {

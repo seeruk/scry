@@ -46,6 +46,15 @@ maps:
     dimension: minecraft:the_end
     kind: surface
 
+# Visitors see maps grouped by their dimensions, with the game's names for its own dimensions, and
+# names made from the IDs of others, e.g. "The Aether" for `aether:the_aether`. To name one
+# yourself, add it here, e.g.:
+#
+#   dimensions:
+#     - id: aether:the_aether
+#       name: Aether
+dimensions: []
+
 # Maps are drawn with an asset pack, which has the game's models and textures. It's made when the
 # server starts, if the game or any of these settings have changed, then sent to the service.
 asset_pack:

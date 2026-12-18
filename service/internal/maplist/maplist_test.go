@@ -47,6 +47,31 @@ func TestStore_Replace(t *testing.T) {
 	must.Eq(t, want, maps)
 }
 
+func TestStore_DimensionNames(t *testing.T) {
+	store, folder := newStore(t)
+	list := `{"maps":[],"dimensions":[{"id":"aether:the_aether","name":"The Aether"}]}`
+	must.NoError(t, store.Replace([]byte(list)))
+
+	want := map[string]string{"aether:the_aether": "The Aether"}
+	names, err := store.DimensionNames()
+	must.NoError(t, err)
+	must.Eq(t, want, names)
+
+	// They're kept for next time
+	names, err = NewStore(folder).DimensionNames()
+	must.NoError(t, err)
+	must.Eq(t, want, names)
+}
+
+func TestStore_DimensionNames_noneSent(t *testing.T) {
+	store, _ := newStore(t)
+	must.NoError(t, store.Replace([]byte(nether)))
+
+	names, err := store.DimensionNames()
+	must.NoError(t, err)
+	must.MapEmpty(t, names)
+}
+
 func TestStore_Replace_lighting(t *testing.T) {
 	store, _ := newStore(t)
 	list := `{"maps":[{"id":"overworld","name":"Overworld","kind":"surface","scale":1,` +
@@ -100,6 +125,8 @@ func TestStore_Replace_damaged(t *testing.T) {
 		`{"maps":[{"id":"grey","name":"Grey","kind":"surface","scale":1,"lighting":{"block_light_colour":"grey"}}]}`,
 		`{"maps":[{"id":"short","name":"Short","kind":"surface","scale":1,"lighting":{"block_light_colour":"#ffd88c",` +
 			`"day":{"clock":"minecraft:overworld","ticks":24000,"strengths":[1,0.24],"colours":["#ffffff"]}}}]}`,
+		`{"maps":[],"dimensions":[{"id":"aether:the_aether"}]}`,
+		`{"maps":[],"dimensions":[{"name":"The Aether"}]}`,
 	} {
 		must.ErrorIs(t, store.Replace([]byte(data)), ErrDamaged, must.Sprint(data))
 	}

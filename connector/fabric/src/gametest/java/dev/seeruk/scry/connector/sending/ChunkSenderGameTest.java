@@ -56,6 +56,10 @@ public class ChunkSenderGameTest {
         final var config = new ConnectorConfig(
             new ConnectorConfig.Service(Optional.of(address), "one", "key"),
             List.of(OVERWORLD),
+            List.of(
+                new ConnectorConfig.DimensionSettings(Identifier.withDefaultNamespace("overworld"), "The Surface"),
+                new ConnectorConfig.DimensionSettings(Identifier.withDefaultNamespace("the_nether"), "Hell")
+            ),
             new ConnectorConfig.AssetPack(false, List.of()),
             new ConnectorConfig.Imports(100_000),
             new ConnectorConfig.Changes(Duration.ofSeconds(2), Duration.ofSeconds(10), 4),
@@ -70,6 +74,9 @@ public class ChunkSenderGameTest {
             helper.assertTrue(isFinished(progress), "Still importing");
             helper.assertTrue(requests.get() > REFUSED, "Didn't send anything");
             helper.assertTrue(list.get().contains("\"id\":\"overworld\""), "Didn't send the list of maps");
+            helper.assertTrue(list.get().contains("\"The Surface\""), "Didn't send the Overworld's name");
+            // The Nether has no map, so it isn't named
+            helper.assertFalse(list.get().contains("Hell"), "Sent the Nether's name");
             sender.stop();
             client.close();
             service.stop(0);

@@ -1,6 +1,8 @@
-import { beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { MAX_RELIEF_ZOOM } from './camera';
-import { DEFAULT_SETTINGS, keepFoundResolution, keepSettings, readFoundResolution, readSettings } from './settings';
+import {
+  crosshairOn, DEFAULT_SETTINGS, keepFoundResolution, keepSettings, readFoundResolution, readSettings,
+} from './settings';
 
 // A stand-in for the browser's storage, which tests don't have
 beforeEach(() => {
@@ -9,6 +11,10 @@ beforeEach(() => {
     getItem: (key: string) => kept.get(key) ?? null,
     setItem: (key: string, value: string) => void kept.set(key, value),
   } as Partial<Storage> as Storage;
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 test("the settings that were kept are read back, and they're the defaults until then", () => {
@@ -34,4 +40,13 @@ test("the resolution that's been found is read back, and it's half until one has
   expect(readFoundResolution()).toBe('half');
   keepFoundResolution('full');
   expect(readFoundResolution()).toBe('full');
+});
+
+test('crosshairs are always shown on touch screens if they show by themselves, and while turning elsewhere', () => {
+  const touch = (matches: boolean) => vi.stubGlobal('matchMedia', () => ({ matches }));
+  touch(true);
+  expect(crosshairOn('auto')).toBe('always');
+  expect(crosshairOn('never')).toBe('never');
+  touch(false);
+  expect(crosshairOn('auto')).toBe('turning');
 });

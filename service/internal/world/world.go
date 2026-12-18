@@ -22,6 +22,8 @@ type World struct {
 	Key string
 	// Archived is whether the world is no longer played, so its connector is refused.
 	Archived bool
+	// Listing is how visitors see the world's maps, where it differs from what its connector sends.
+	Listing Listing
 
 	// Status has what's live on the world's server, e.g. its players.
 	Status  *status.Store
@@ -36,9 +38,30 @@ type World struct {
 	Changes *change.Feed
 }
 
+// Listing is how visitors see a world's maps, from the service's config, over what its connector
+// sends.
+type Listing struct {
+	// Accent is the colour of selected controls, e.g. "#a4cc87", which is empty for the page's own.
+	Accent string
+	// Maps has the names and accents of maps, by their IDs.
+	Maps map[string]MapListing
+	// DimensionNames has the names of dimensions, by their IDs.
+	DimensionNames map[string]string
+}
+
+// MapListing is how visitors see one of a world's maps. Anything that's empty is left as it is.
+type MapListing struct {
+	// Name is the map's name.
+	Name string
+	// Accent is the colour of selected controls while it's shown, e.g. "#d97878".
+	Accent string
+}
+
 // New returns a world with what's stored for it in folder. Its ID, name, key, whether it's
-// archived, and what's shown of its players are as they are in the service's config.
-func New(id, name, key string, archived bool, shown status.Shown, folder *storage.Folder) *World {
+// archived, what's shown of its players, and its listing are as they are in the service's config.
+func New(
+	id, name, key string, archived bool, shown status.Shown, listing Listing, folder *storage.Folder,
+) *World {
 	tileStore := tile.NewStore(folder)
 	looksStore := looks.NewStore(folder)
 	faceStore := face.NewStore(folder, looksStore.OpenAssetPack)
@@ -51,6 +74,7 @@ func New(id, name, key string, archived bool, shown status.Shown, folder *storag
 		Name:          name,
 		Key:           key,
 		Archived:      archived,
+		Listing:       listing,
 		Status:        status.NewStore(shown, faceStore.DefaultSkins),
 		Faces:         faceStore,
 		Maps:          maplist.NewStore(folder),

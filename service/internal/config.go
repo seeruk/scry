@@ -19,14 +19,18 @@ import (
 	"github.com/seeruk/koanfenv"
 	"github.com/seeruk/koanfsecrets"
 	"github.com/seeruk/scry/service/internal/status"
+	"github.com/seeruk/scry/service/internal/world"
 )
 
 var (
 	// The connector only allows keys like this too, as they're sent in a header
 	connectorKey = regexp.MustCompile(`^[!-~]+$`)
 	// The same as for map IDs, as both name folders
-	worldID  = regexp.MustCompile(`^[a-z0-9_-]+$`)
-	yamlLine = regexp.MustCompile(`line \d+`)
+	worldID = regexp.MustCompile(`^[a-z0-9_-]+$`)
+	// As the game allows them
+	dimensionID = regexp.MustCompile(`^[a-z0-9_.-]+:[a-z0-9_./-]+$`)
+	colour      = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+	yamlLine    = regexp.MustCompile(`line \d+`)
 )
 
 // Config holds all of the service's configuration.
@@ -71,11 +75,51 @@ type WorldConfig struct {
 	// ShowPlayerStats is whether visitors can see how players are doing, e.g. their health, which
 	// they can if it isn't set.
 	ShowPlayerStats *bool `koanf:"show_player_stats"`
+	// Accent is the colour of selected controls in the world, e.g. "#a4cc87", which is the page's
+	// own if it isn't set.
+	Accent string `koanf:"accent"`
+	// Maps has how visitors see the world's maps, where it differs from what its connector sends.
+	Maps []MapConfig `koanf:"maps"`
+	// Dimensions has the names of the world's dimensions, where they differ from what its connector
+	// sends.
+	Dimensions []DimensionConfig `koanf:"dimensions"`
+}
+
+// MapConfig holds how visitors see one of a world's maps.
+type MapConfig struct {
+	// ID identifies the map, as in the connector's config.
+	ID string `koanf:"id"`
+	// Name is the map's name, as visitors see it, which is the connector's if it isn't set.
+	Name string `koanf:"name"`
+	// Accent is the colour of selected controls while the map's shown, which is the world's if it
+	// isn't set.
+	Accent string `koanf:"accent"`
+}
+
+// DimensionConfig holds the name of one of a world's dimensions.
+type DimensionConfig struct {
+	// ID identifies the dimension, e.g. "minecraft:the_nether".
+	ID string `koanf:"id"`
+	// Name is the dimension's name, as visitors see it.
+	Name string `koanf:"name"`
 }
 
 // Shown returns what visitors can see of the world's players.
 func (c WorldConfig) Shown() status.Shown {
 	return status.Shown{Players: orTrue(c.ShowPlayers), Stats: orTrue(c.ShowPlayerStats)}
+}
+
+// Listing returns how visitors see the world's maps.
+func (c WorldConfig) Listing() world.Listing {
+	maps := make(map[string]world.MapListing, len(c.Maps))
+	for _, m := range c.Maps {
+		maps[m.ID] = world.MapListing{Name: m.Name, Accent: strings.ToLower(m.Accent)}
+	}
+	names := make(map[string]string, len(c.Dimensions))
+	for _, dimension := range c.Dimensions {
+		names[dimension.ID] = dimension.Name
+	}
+	return world.Listing{Accent: strings.ToLower(c.Accent), Maps: maps, DimensionNames: names}
 }
 
 // orTrue returns a setting, or true if it isn't set
@@ -163,6 +207,45 @@ func checkWorld(i int, world WorldConfig) error {
 		return fmt.Errorf("world %q needs a key, the same as in its connector's config", world.ID)
 	case world.Key != "" && !connectorKey.MatchString(world.Key):
 		return fmt.Errorf("world %q's key can't have spaces in it, or anything that isn't ASCII", world.ID)
+	case world.Accent != "" && !colour.MatchString(world.Accent):
+		return fmt.Errorf("world %q's accent should be a colour like #a4cc87", world.ID)
+	}
+	if err := checkMaps(world); err != nil {
+		return err
+	}
+	return checkDimensions(world)
+}
+
+// checkMaps returns an error for the first of a world's maps that can't be used
+func checkMaps(world WorldConfig) error {
+	ids := map[string]bool{}
+	for i, m := range world.Maps {
+		switch {
+		case !worldID.MatchString(m.ID):
+			return fmt.Errorf("world %q's maps[%d] needs an id, the same as in its connector's config", world.ID, i)
+		case ids[m.ID]:
+			return fmt.Errorf("world %q has two maps with the id %q", world.ID, m.ID)
+		case m.Accent != "" && !colour.MatchString(m.Accent):
+			return fmt.Errorf("world %q's map %q has an accent that isn't a colour like #a4cc87", world.ID, m.ID)
+		}
+		ids[m.ID] = true
+	}
+	return nil
+}
+
+// checkDimensions returns an error for the first of a world's dimensions that can't be used
+func checkDimensions(world WorldConfig) error {
+	ids := map[string]bool{}
+	for i, dimension := range world.Dimensions {
+		switch {
+		case !dimensionID.MatchString(dimension.ID):
+			return fmt.Errorf("world %q's dimensions[%d] needs an id, like minecraft:the_nether", world.ID, i)
+		case ids[dimension.ID]:
+			return fmt.Errorf("world %q has two dimensions with the id %q", world.ID, dimension.ID)
+		case dimension.Name == "":
+			return fmt.Errorf("world %q's dimension %q needs a name", world.ID, dimension.ID)
+		}
+		ids[dimension.ID] = true
 	}
 	return nil
 }

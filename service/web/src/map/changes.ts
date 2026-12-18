@@ -26,11 +26,13 @@ export class ChangeStream {
   // that it's catching up on have none.
   private seen: string | undefined;
 
-  // `receive` is given each change, and `receiveStatus` the status whenever it changes
+  // `receive` is given each change, and `receiveStatus` the status whenever it changes.
+  // `receiveConnected` is told when it's connected to the service, and when it's lost the connection.
   constructor(
     private readonly world: string,
     private readonly receive: (change: Change) => void,
     private readonly receiveStatus: (status: WorldStatus) => void,
+    private readonly receiveConnected: (connected: boolean) => void,
   ) {}
 
   // open starts following the changes, if it isn't already
@@ -42,8 +44,10 @@ export class ChangeStream {
     source.addEventListener('tiles', event => this.receive(readChange('tiles', this.see(event))));
     source.addEventListener('reliefs', event => this.receive(readChange('reliefs', this.see(event))));
     source.addEventListener('status', event => this.receiveStatus(JSON.parse(event.data) as WorldStatus));
+    source.addEventListener('open', () => this.receiveConnected(true));
     // Browsers reconnect by themselves, unless the service refused it
     source.addEventListener('error', () => {
+      this.receiveConnected(false);
       if (source.readyState === EventSource.CLOSED) this.openLater();
     });
     this.source = source;

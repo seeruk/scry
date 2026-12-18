@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/seeruk/scry/service/internal/face"
-	"github.com/seeruk/scry/service/internal/maplist"
 	"github.com/seeruk/scry/service/internal/relief"
 	"github.com/seeruk/scry/service/internal/tile"
 	"github.com/seeruk/scry/service/internal/world"
@@ -134,23 +133,15 @@ func serveFace(w http.ResponseWriter, r *http.Request, shown *world.World) {
 	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data))
 }
 
-// listedWorld is a world as visitors see it
-type listedWorld struct {
-	ID       string        `json:"id"`
-	Name     string        `json:"name"`
-	Archived bool          `json:"archived"`
-	Maps     []maplist.Map `json:"maps"`
-}
-
 func (h *handler) serveWorlds(w http.ResponseWriter, r *http.Request) {
 	listed := make([]listedWorld, 0, len(h.worlds.All()))
 	for _, each := range h.worlds.All() {
-		maps, err := each.Maps.List()
+		one, err := listWorld(each)
 		if err != nil {
 			replyWithError(w, r, err)
 			return
 		}
-		listed = append(listed, listedWorld{ID: each.ID, Name: each.Name, Archived: each.Archived, Maps: maps})
+		listed = append(listed, one)
 	}
 	// Each connector sends its list when its server starts, so it can change at any time
 	w.Header().Set("Cache-Control", "no-cache")

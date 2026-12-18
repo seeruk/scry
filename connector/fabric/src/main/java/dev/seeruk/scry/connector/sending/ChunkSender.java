@@ -42,6 +42,7 @@ public final class ChunkSender {
     private final Pace pace;
     // Only the maps of dimensions that the server has, in the config's order
     private final Map<ConnectorConfig.MapSettings, SentMap> maps = new LinkedHashMap<>();
+    private final List<ConnectorConfig.DimensionSettings> dimensions;
     private final ChangeSender changes;
     // With only one thread, sending can't start again until it's stopped
     private final ExecutorService background = Executors.newSingleThreadExecutor(
@@ -60,6 +61,7 @@ public final class ChunkSender {
         this.server = server;
         this.service = service;
         this.pace = new Pace(config.imports().chunksPerSecond());
+        this.dimensions = config.dimensions();
         final var caughtUpFile = server.getWorldPath(LevelResource.ROOT).resolve("scry/changes.json");
         this.changes = new ChangeSender(server, service, changed, config.changes(), caughtUpFile);
 
@@ -148,7 +150,8 @@ public final class ChunkSender {
     }
 
     // The maps as visitors see them, with which blocks are on each, how far apart things are in each,
-    // compared to the others, and how they're lit
+    // compared to the others, and how they're lit. It also has the names that the config gives the
+    // maps' dimensions, leaving out dimensions with no map, as they aren't shown.
     private String mapList() {
         final var list = new JsonArray();
         maps.forEach((settings, sent) -> {
@@ -162,8 +165,20 @@ public final class ChunkSender {
             map.add("lighting", Lighting.of(level).toJson());
             list.add(map);
         });
+        final var mapped = maps.keySet().stream().map(ConnectorConfig.MapSettings::dimension).toList();
+        final var names = new JsonArray();
+        for (final var dimension : dimensions) {
+            if (!mapped.contains(dimension.id())) {
+                continue;
+            }
+            final var name = new JsonObject();
+            name.addProperty("id", dimension.id().toString());
+            name.addProperty("name", dimension.name());
+            names.add(name);
+        }
         final var json = new JsonObject();
         json.add("maps", list);
+        json.add("dimensions", names);
         return json.toString();
     }
 

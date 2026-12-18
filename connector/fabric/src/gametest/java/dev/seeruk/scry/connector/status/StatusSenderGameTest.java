@@ -56,6 +56,7 @@ public class StatusSenderGameTest {
         return new ConnectorConfig(
             new ConnectorConfig.Service(Optional.empty(), "", ""),
             List.of(),
+            List.of(),
             new ConnectorConfig.AssetPack(false, List.of()),
             new ConnectorConfig.Imports(100),
             new ConnectorConfig.Changes(Duration.ofSeconds(2), Duration.ofSeconds(10), 4),
