@@ -61,6 +61,12 @@ export class Tiles {
     if (drawn && tile.passages) this.caves?.add(drawn, tile.passages);
   }
 
+  // outdate has a tile that's changed loaded again once it's near the screen, and drawn as it was
+  // until it's ready
+  outdate(pos: TilePos) {
+    this.loader.outdate(pos);
+  }
+
   // forgetDropped forgets a tile that was dropped before it was built, so it can be asked for again
   forgetDropped(pos: TilePos) {
     this.loader.forgetDropped(pos);
@@ -72,7 +78,7 @@ export class Tiles {
     this.loader.removeAll();
   }
 
-  // retryLater has a tile that failed be asked for again, by calling `retry` once it can be
+  // retryLater has a tile that failed to be asked for again, by calling `retry` once it can be
   retryLater(pos: TilePos, retry: () => void) {
     this.loader.retryLater(pos, retry);
   }

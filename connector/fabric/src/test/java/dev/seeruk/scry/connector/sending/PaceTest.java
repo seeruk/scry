@@ -1,4 +1,4 @@
-package dev.seeruk.scry.connector.imports;
+package dev.seeruk.scry.connector.sending;
 
 import org.junit.jupiter.api.Test;
 
@@ -6,8 +6,8 @@ import java.time.Duration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-public class ImportPaceTest {
-    private static final ImportPace PACE = new ImportPace(100);
+public class PaceTest {
+    private static final Pace PACE = new Pace(100);
 
     @Test
     void waitsForWhatIsLeftOfTheTime() {
@@ -27,5 +27,15 @@ public class ImportPaceTest {
     @Test
     void neverStopsCompletely() {
         assertEquals(Duration.ofSeconds(10), PACE.pauseAfter(50, Duration.ZERO, 3));
+    }
+
+    @Test
+    void keepsSendsTheirUsualTimeApartWhenTheServerIsNotBusy() {
+        assertEquals(Duration.ofSeconds(2), Pace.between(Duration.ofSeconds(2), 0.5));
+    }
+
+    @Test
+    void spreadsSendsOutAsTheServerGetsBusier() {
+        assertEquals(Duration.ofSeconds(40), Pace.between(Duration.ofSeconds(2), 1));
     }
 }

@@ -1,11 +1,14 @@
 package relief
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
 	"path"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/seeruk/scry/service/internal/storage"
 	"github.com/seeruk/scry/service/internal/tile"
@@ -32,13 +35,23 @@ func (s *Store) Read(mapID string, pos Pos) ([]byte, error) {
 	return s.folder.Read(file)
 }
 
-// Replace stores a relief, replacing the one that was there.
-func (s *Store) Replace(mapID string, pos Pos, relief Relief) error {
+// Replace stores a relief, replacing the one that was there, and returns whether it's different. It
+// only writes one that's different.
+func (s *Store) Replace(mapID string, pos Pos, relief Relief) (bool, error) {
 	file, err := reliefPath(mapID, pos)
 	if err != nil {
-		return err
+		return false, err
 	}
-	return s.folder.Replace(file, Marshal(relief))
+	before, err := s.folder.Read(file)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return false, err
+	}
+
+	after := Marshal(relief)
+	if bytes.Equal(before, after) {
+		return false, nil
+	}
+	return true, s.folder.Replace(file, after)
 }
 
 // load returns a relief, or nil if there isn't one. A damaged one is the same as none, as it's
@@ -60,6 +73,60 @@ func (s *Store) load(mapID string, pos Pos) (*Relief, error) {
 		return nil, err
 	}
 	return &relief, nil
+}
+
+// Times returns when each of a map's reliefs was last written.
+func (s *Store) Times(mapID string) (map[Pos]time.Time, error) {
+	folder, err := tile.MapFolder(mapID)
+	if err != nil {
+		return nil, err
+	}
+
+	times := map[Pos]time.Time{}
+	for level := 0; level <= MaxLevel; level++ {
+		levelFolder := path.Join(folder, "reliefs", strconv.Itoa(level))
+		columns, err := s.folder.ReadDir(levelFolder)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		for _, column := range columns {
+			x, err := strconv.Atoi(column.Name())
+			if err != nil || !column.IsDir() {
+				continue
+			}
+			if err := s.addTimes(times, path.Join(levelFolder, column.Name()), level, x); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return times, nil
+}
+
+// addTimes adds when each relief in a column of a level was last written
+func (s *Store) addTimes(times map[Pos]time.Time, folder string, level, x int) error {
+	files, err := s.folder.ReadDir(folder)
+	if err != nil {
+		return err
+	}
+	for _, file := range files {
+		z, err := strconv.Atoi(strings.TrimSuffix(file.Name(), ".gz"))
+		if err != nil || file.IsDir() || !strings.HasSuffix(file.Name(), ".gz") {
+			continue
+		}
+		info, err := file.Info()
+		// It could have been deleted since it was listed
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		times[Pos{Level: level, X: x, Z: z}] = info.ModTime()
+	}
+	return nil
 }
 
 // reliefPath returns a relief's path, e.g. maps/overworld/reliefs/2/-1/3.gz

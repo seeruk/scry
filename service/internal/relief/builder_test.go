@@ -2,6 +2,8 @@ package relief
 
 import (
 	"io/fs"
+	"maps"
+	"slices"
 	"testing"
 
 	"github.com/seeruk/scry/service/internal/chunk"
@@ -38,6 +40,20 @@ func TestBuilder(t *testing.T) {
 
 		must.Eq(t, there|grassGreen, loadRelief(t, b, Pos{}).Colours[0])
 		must.Eq(t, there|grassGreen, loadRelief(t, b, Pos{Level: 1}).Colours[0])
+	})
+
+	t.Run("should say which reliefs are different once they're built", func(t *testing.T) {
+		b := newBuilder(t, true)
+		var changed []Pos
+		b.changed = func(_ string, positions []Pos) { changed = append(changed, positions...) }
+		b.Outdate("overworld", storeChunk(t, b, chunkAt(0, 0, "minecraft:stone")))
+		must.NoError(t, b.build(t.Context()))
+		must.Len(t, MaxLevel+1, changed)
+
+		changed = nil
+		b.Outdate("overworld", storeChunk(t, b, chunkAt(0, 0, "minecraft:stone")))
+		must.NoError(t, b.build(t.Context()))
+		must.SliceEmpty(t, changed)
 	})
 
 	t.Run("should build nothing until there's an asset pack and biomes", func(t *testing.T) {
@@ -85,7 +101,7 @@ func newBuilder(t *testing.T, hasLooks bool) *Builder {
 
 	folder, err := storage.OpenFolder(t.TempDir())
 	must.NoError(t, err)
-	b := NewBuilder(tile.NewStore(folder), looks.NewStore(folder), NewStore(folder), folder)
+	b := NewBuilder(tile.NewStore(folder), looks.NewStore(folder), NewStore(folder), folder, func(string, []Pos) {})
 	if hasLooks {
 		_, biomes := testPack(t)
 		storeLooks(t, b, string(biomes))
@@ -111,7 +127,8 @@ func storeChunk(t *testing.T, b *Builder, c chunk.Chunk) []chunk.Chunk {
 	t.Helper()
 
 	chunks := []chunk.Chunk{c}
-	must.NoError(t, b.tiles.ReplaceChunks(t.Context(), "overworld", chunk.Message{MinY: -64, Chunks: chunks}))
+	_, err := b.tiles.ReplaceChunks(t.Context(), "overworld", chunk.Message{MinY: -64, Chunks: chunks})
+	must.NoError(t, err)
 	return chunks
 }
 
@@ -139,8 +156,38 @@ func TestStore(t *testing.T) {
 		must.NoError(t, err)
 		store := NewStore(folder)
 
-		must.ErrorIs(t, store.Replace("..", Pos{}, Relief{}), tile.ErrMapID)
+		_, err = store.Replace("..", Pos{}, Relief{})
+		must.ErrorIs(t, err, tile.ErrMapID)
 		_, err = store.Read("overworld", Pos{Level: MaxLevel + 1})
 		must.ErrorIs(t, err, fs.ErrNotExist)
+	})
+
+	t.Run("should only write a relief that's different", func(t *testing.T) {
+		folder, err := storage.OpenFolder(t.TempDir())
+		must.NoError(t, err)
+		store := NewStore(folder)
+
+		first, err := store.Replace("overworld", Pos{}, Relief{})
+		must.NoError(t, err)
+		again, err := store.Replace("overworld", Pos{}, Relief{})
+		must.NoError(t, err)
+
+		must.True(t, first)
+		must.False(t, again)
+	})
+
+	t.Run("should give when each relief was written, at every level", func(t *testing.T) {
+		folder, err := storage.OpenFolder(t.TempDir())
+		must.NoError(t, err)
+		store := NewStore(folder)
+		for _, pos := range []Pos{{X: -1, Z: 2}, {Level: 3, X: 0, Z: -5}} {
+			_, err := store.Replace("overworld", pos, Relief{})
+			must.NoError(t, err)
+		}
+
+		times, err := store.Times("overworld")
+
+		must.NoError(t, err)
+		must.SliceContainsAll(t, []Pos{{X: -1, Z: 2}, {Level: 3, X: 0, Z: -5}}, slices.Collect(maps.Keys(times)))
 	})
 }

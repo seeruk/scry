@@ -82,6 +82,7 @@ public class ConfigFilesTest {
         assertEquals("one", config.service().world());
         assertEquals("secret", config.service().key());
         assertEquals(defaults.imports(), config.imports());
+        assertEquals(defaults.changes(), config.changes());
     }
 
     @Test

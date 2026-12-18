@@ -1,6 +1,7 @@
 package dev.seeruk.scry.connector.world;
 
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.Block;
 
 import java.util.List;
 
@@ -16,4 +17,31 @@ import java.util.List;
  * @param biomes The ID of the biome at each column's highest visible block, or at the bottom of the
  *     world if the column has none.
  */
-public record VisibleChunk(ChunkPos pos, List<VisibleBlock> blocks, byte[] light, List<String> biomes) {}
+public record VisibleChunk(ChunkPos pos, List<VisibleBlock> blocks, byte[] light, List<String> biomes) {
+    private static final long MULTIPLIER = 0x9E3779B97F4A7C15L;
+
+    /**
+     * A hash of what can be seen, which is only the same from one run of the server to the next if
+     * the game's blocks are too, as it goes by the IDs of block states.
+     */
+    public long contentHash() {
+        var hash = mix(0, blocks.size());
+        for (final var block : blocks) {
+            hash = mix(hash, block.x() | block.z() << 4 | (long) block.y() << 8);
+            hash = mix(hash, Block.getId(block.state()));
+            hash = mix(hash, block.sides() | (long) block.waterSides() << 8);
+            hash = mix(hash, block.fluidCorners());
+        }
+        for (final var space : light) {
+            hash = mix(hash, space);
+        }
+        for (final var biome : biomes) {
+            hash = mix(hash, biome.hashCode());
+        }
+        return hash;
+    }
+
+    private static long mix(long hash, long value) {
+        return (hash ^ value) * MULTIPLIER + 1;
+    }
+}

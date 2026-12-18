@@ -41,17 +41,20 @@ func NewContainer(config Config) *Container {
 // HTTPServerRoutine returns the singleton routine that runs the HTTP server.
 func (c *Container) HTTPServerRoutine() *httpdaemon.Routine {
 	if c.httpServerRoutine == nil {
+		server := &http.Server{
+			Addr:              c.config.HTTP.Address,
+			Handler:           c.Handler(),
+			ErrorLog:          slog.NewLogLogger(c.Logger().Handler(), slog.LevelWarn),
+			ReadHeaderTimeout: 10 * time.Second,
+			// Long enough for an asset pack with big textures, on a slow connection
+			ReadTimeout:  10 * time.Minute,
+			WriteTimeout: 10 * time.Minute,
+			IdleTimeout:  2 * time.Minute,
+		}
+		// Pages' streams of events would keep the HTTP server waiting for them to finish otherwise
+		server.RegisterOnShutdown(c.closeChanges)
 		c.httpServerRoutine = httpdaemon.NewRoutine(
-			&http.Server{
-				Addr:              c.config.HTTP.Address,
-				Handler:           c.Handler(),
-				ErrorLog:          slog.NewLogLogger(c.Logger().Handler(), slog.LevelWarn),
-				ReadHeaderTimeout: 10 * time.Second,
-				// Long enough for an asset pack with big textures, on a slow connection
-				ReadTimeout:  10 * time.Minute,
-				WriteTimeout: 10 * time.Minute,
-				IdleTimeout:  2 * time.Minute,
-			},
+			server,
 			httpdaemon.OnServe(func(listener net.Listener, _ *http.Server) {
 				slog.Info("started HTTP server", "address", listener.Addr().String())
 			}),
@@ -127,6 +130,13 @@ func (c *Container) Worlds() *world.List {
 		c.worlds = world.NewList(worlds...)
 	}
 	return c.worlds
+}
+
+// closeChanges stops every world's changes being sent to pages.
+func (c *Container) closeChanges() {
+	for _, each := range c.Worlds().All() {
+		each.Changes.Close()
+	}
 }
 
 // logHandler returns a handler that's easy to read in a terminal, or JSON anywhere else.

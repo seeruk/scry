@@ -62,3 +62,15 @@ import:
   # The most chunks to import each second. The import slows down by itself when the server is
   # struggling to keep up, so this is for leaving it more room, or for a faster import.
   chunks_per_second: 100
+
+# Changes are sent every few seconds, as players change things, and new chunks are generated. A
+# chunk is read with the rest of its tile, and it's only sent if its visible blocks have changed.
+changes:
+  # How often to send changes. Like imports, they slow down by themselves when the server is
+  # struggling to keep up.
+  seconds_between_sends: 2
+  # How long to wait before reading a tile again, so a tile that keeps changing (e.g. with a
+  # redstone clock) is only sent this often.
+  seconds_between_reads: 10
+  # The most tiles to read each time, each of 8 by 8 chunks, from 1 to 16.
+  tiles_per_send: 4

@@ -9,6 +9,7 @@ import dev.seeruk.scry.connector.world.MapKind;
 import net.minecraft.resources.Identifier;
 
 import java.net.URI;
+import java.time.Duration;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -18,14 +19,18 @@ import java.util.Optional;
  * @param maps The maps to show.
  * @param assetPack How the asset pack is made.
  * @param imports How imports are done.
+ * @param changes How changes are sent.
  */
-public record ConnectorConfig(Service service, List<MapSettings> maps, AssetPack assetPack, Imports imports) {
+public record ConnectorConfig(
+    Service service, List<MapSettings> maps, AssetPack assetPack, Imports imports, Changes changes
+) {
     static final Codec<ConnectorConfig> CODEC = RecordCodecBuilder.create(instance -> instance.group(
         Service.CODEC.fieldOf("service").forGetter(ConnectorConfig::service),
         MapSettings.CODEC.listOf().validate(ConnectorConfig::checkMapIds).fieldOf("maps")
             .forGetter(ConnectorConfig::maps),
         AssetPack.CODEC.fieldOf("asset_pack").forGetter(ConnectorConfig::assetPack),
-        Imports.CODEC.fieldOf("import").forGetter(ConnectorConfig::imports)
+        Imports.CODEC.fieldOf("import").forGetter(ConnectorConfig::imports),
+        Changes.CODEC.fieldOf("changes").forGetter(ConnectorConfig::changes)
     ).apply(instance, ConnectorConfig::new));
 
     private static DataResult<List<MapSettings>> checkMapIds(List<MapSettings> maps) {
@@ -174,5 +179,22 @@ public record ConnectorConfig(Service service, List<MapSettings> maps, AssetPack
         static final Codec<Imports> CODEC = RecordCodecBuilder.create(instance -> instance.group(
             Codec.intRange(1, 100_000).fieldOf("chunks_per_second").forGetter(Imports::chunksPerSecond)
         ).apply(instance, Imports::new));
+    }
+
+    /**
+     * @param betweenSends How long to wait between sending changes.
+     * @param betweenReads How long to wait before reading a tile again.
+     * @param tilesPerSend The most tiles to read for each send.
+     */
+    public record Changes(Duration betweenSends, Duration betweenReads, int tilesPerSend) {
+        private static final Codec<Duration> SECONDS_CODEC = Codec.intRange(1, 3_600)
+            .xmap(Duration::ofSeconds, duration -> (int) duration.toSeconds());
+
+        // A message can have up to 1,024 chunks, which is 16 tiles
+        static final Codec<Changes> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+            SECONDS_CODEC.fieldOf("seconds_between_sends").forGetter(Changes::betweenSends),
+            SECONDS_CODEC.fieldOf("seconds_between_reads").forGetter(Changes::betweenReads),
+            Codec.intRange(1, 16).fieldOf("tiles_per_send").forGetter(Changes::tilesPerSend)
+        ).apply(instance, Changes::new));
     }
 }

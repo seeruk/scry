@@ -2,6 +2,7 @@
 package world
 
 import (
+	"github.com/seeruk/scry/service/internal/change"
 	"github.com/seeruk/scry/service/internal/clock"
 	"github.com/seeruk/scry/service/internal/looks"
 	"github.com/seeruk/scry/service/internal/maplist"
@@ -28,6 +29,8 @@ type World struct {
 	Reliefs *relief.Store
 	// ReliefBuilder builds the world's reliefs again when its tiles or looks change.
 	ReliefBuilder *relief.Builder
+	// Changes has when the world's tiles and reliefs have changed.
+	Changes *change.Feed
 }
 
 // New returns a world with what's stored for it in folder. Its ID, name, key, and whether it's
@@ -36,6 +39,9 @@ func New(id, name, key string, archived bool, folder *storage.Folder) *World {
 	tileStore := tile.NewStore(folder)
 	looksStore := looks.NewStore(folder)
 	reliefStore := relief.NewStore(folder)
+	changes := change.NewFeed(func() (map[change.Spot]int64, error) {
+		return storedTimes(tileStore, reliefStore)
+	})
 	return &World{
 		ID:            id,
 		Name:          name,
@@ -46,8 +52,64 @@ func New(id, name, key string, archived bool, folder *storage.Folder) *World {
 		Tiles:         tileStore,
 		Looks:         looksStore,
 		Reliefs:       reliefStore,
-		ReliefBuilder: relief.NewBuilder(tileStore, looksStore, reliefStore, folder),
+		ReliefBuilder: relief.NewBuilder(tileStore, looksStore, reliefStore, folder, publishReliefs(changes)),
+		Changes:       changes,
 	}
+}
+
+// PublishChangedTiles tells pages that some of a map's tiles have changed.
+func (w *World) PublishChangedTiles(mapID string, tiles []tile.Pos) {
+	if len(tiles) == 0 {
+		return
+	}
+
+	positions := make([]change.Pos, 0, len(tiles))
+	for _, pos := range tiles {
+		positions = append(positions, change.Pos{X: pos.X, Z: pos.Z})
+	}
+	w.Changes.Publish(change.Tiles, mapID, 0, positions)
+}
+
+// publishReliefs returns what tells pages that reliefs have changed, with each level's together
+func publishReliefs(changes *change.Feed) relief.Changed {
+	return func(mapID string, reliefs []relief.Pos) {
+		byLevel := map[int][]change.Pos{}
+		for _, pos := range reliefs {
+			byLevel[pos.Level] = append(byLevel[pos.Level], change.Pos{X: pos.X, Z: pos.Z})
+		}
+		for level, positions := range byLevel {
+			changes.Publish(change.Reliefs, mapID, level, positions)
+		}
+	}
+}
+
+// storedTimes returns when each tile and relief of every map was last written
+func storedTimes(tiles *tile.Store, reliefs *relief.Store) (map[change.Spot]int64, error) {
+	ids, err := tiles.Maps()
+	if err != nil {
+		return nil, err
+	}
+
+	times := map[change.Spot]int64{}
+	for _, id := range ids {
+		tileTimes, err := tiles.Times(id)
+		if err != nil {
+			return nil, err
+		}
+		for pos, at := range tileTimes {
+			times[change.Spot{Kind: change.Tiles, MapID: id, Pos: change.Pos{X: pos.X, Z: pos.Z}}] = at.UnixMilli()
+		}
+
+		reliefTimes, err := reliefs.Times(id)
+		if err != nil {
+			return nil, err
+		}
+		for pos, at := range reliefTimes {
+			spot := change.Spot{Kind: change.Reliefs, MapID: id, Level: pos.Level, Pos: change.Pos{X: pos.X, Z: pos.Z}}
+			times[spot] = at.UnixMilli()
+		}
+	}
+	return times, nil
 }
 
 // List is the worlds that the service shows, in the order of its config.

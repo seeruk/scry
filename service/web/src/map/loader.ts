@@ -19,6 +19,13 @@ export class Loader<Pos, Drawn extends Loaded<Pos>> {
   // those that have been asked to be dropped
   private readonly loading = new Map<string, Pos>();
   private readonly dropping = new Set<string>();
+  // outdated has the squares that have changed since they were loaded, by their keys, which are
+  // drawn as they were until they've loaded again. changedWhileLoading has the keys of those that
+  // changed while they were on their way, and resting those that failed to load again, until they
+  // can be asked for again.
+  private readonly outdated = new Map<string, Pos>();
+  private readonly changedWhileLoading = new Set<string>();
+  private readonly resting = new Set<string>();
   private bytes = 0;
 
   // `request` asks for a square, which has to lead to `add` or `retryLater`, with at most
@@ -35,8 +42,8 @@ export class Loader<Pos, Drawn extends Loaded<Pos>> {
     private readonly drop?: (pos: Pos) => void,
   ) {}
 
-  // load asks for the squares that are missing, in the order they're given, and to drop those that
-  // are loading but aren't given, if they can be dropped
+  // load asks for the squares that are missing, in the order they're given, then those that have
+  // changed, and to drop those that are loading but aren't given, if they can be dropped
   load(wanted: Pos[]) {
     if (this.drop) this.dropUnwanted(wanted, this.drop);
     for (const pos of wanted) {
@@ -47,35 +54,66 @@ export class Loader<Pos, Drawn extends Loaded<Pos>> {
       this.loading.set(key, pos);
       this.request(pos);
     }
+    for (const pos of wanted) {
+      if (this.loading.size >= this.maxLoading) return;
+      const key = this.keyOf(pos);
+      if (!this.outdated.has(key) || this.loading.has(key) || this.resting.has(key)) continue;
+      this.loading.set(key, pos);
+      this.request(pos);
+    }
   }
 
-  // add keeps a square that was asked for, which has nothing to draw if none of it's been explored
+  // outdate has a square that's changed loaded again once it's wanted, and drawn as it was until
+  // then. One with nothing explored is forgotten, so it's asked for again like a new one.
+  outdate(pos: Pos) {
+    const key = this.keyOf(pos);
+    const square = this.squares.get(key);
+    if (this.loading.has(key)) this.changedWhileLoading.add(key);
+    else if (square === UNEXPLORED) this.squares.delete(key);
+    else if (square) this.outdated.set(key, pos);
+  }
+
+  // add keeps a square that was asked for, which has nothing to draw if none of it's been explored,
+  // in place of the one that was there
   add(pos: Pos, drawn: Drawn | undefined) {
     const key = this.keyOf(pos);
     this.loading.delete(key);
     this.dropping.delete(key);
+    this.outdated.delete(key);
+    const before = this.squares.get(key);
+    if (before && before !== UNEXPLORED) {
+      this.remove(before);
+      this.bytes -= before.bytes;
+    }
     this.squares.set(key, drawn ?? UNEXPLORED);
-    if (!drawn) return;
-    this.bytes += drawn.bytes;
+    if (drawn) this.bytes += drawn.bytes;
+    if (this.changedWhileLoading.delete(key)) this.outdate(pos);
   }
 
-  // retryLater has a square that failed be asked for again, by calling `retry` once it can be
+  // retryLater has a square that failed to be asked for again, by calling `retry` once it can be.
+  // One that had changed is drawn as it was until then.
   retryLater(pos: Pos, retry: () => void) {
     const key = this.keyOf(pos);
     this.loading.delete(key);
     this.dropping.delete(key);
+    this.changedWhileLoading.delete(key);
+    const wasLoaded = this.outdated.has(key);
+    if (wasLoaded) this.resting.add(key);
     setTimeout(() => {
-      this.squares.delete(key);
+      if (wasLoaded) this.resting.delete(key);
+      else this.squares.delete(key);
       retry();
     }, RETRY_DELAY);
   }
 
-  // forgetDropped forgets a square that was dropped before it loaded, so it can be asked for again
+  // forgetDropped forgets a square that was dropped before it loaded, so it can be asked for again.
+  // One that had changed is drawn as it was until then.
   forgetDropped(pos: Pos) {
     const key = this.keyOf(pos);
     if (!this.dropping.delete(key)) return;
     this.loading.delete(key);
-    this.squares.delete(key);
+    this.changedWhileLoading.delete(key);
+    if (!this.outdated.has(key)) this.squares.delete(key);
   }
 
   // get gives a square that's been loaded, or undefined if it hasn't been yet
@@ -96,12 +134,16 @@ export class Loader<Pos, Drawn extends Loaded<Pos>> {
   }
 
   // forget removes squares from the graphics chip, in the order they're given, until there's room
-  // for more
+  // for more. Those that are loading again are kept, as they'd be asked for twice otherwise.
   forget(unwanted: Drawn[]) {
     for (const drawn of unwanted) {
       if (this.bytes <= this.maxBytes) return;
+      const key = this.keyOf(drawn.pos);
+      if (this.loading.has(key)) continue;
       this.remove(drawn);
-      this.squares.delete(this.keyOf(drawn.pos));
+      this.squares.delete(key);
+      this.outdated.delete(key);
+      this.resting.delete(key);
       this.bytes -= drawn.bytes;
     }
   }

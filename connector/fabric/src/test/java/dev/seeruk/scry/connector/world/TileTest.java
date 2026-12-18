@@ -22,6 +22,12 @@ public class TileTest {
     }
 
     @Test
+    void chunksAreInTheTileThatHasThem() {
+        assertEquals(new Tile(-1, 0), Tile.containing(new ChunkPos(-1, 7)));
+        assertEquals(new Tile(1, -2), Tile.containing(new ChunkPos(8, -9)));
+    }
+
+    @Test
     void chunksAroundAreARingOutsideTheTile() {
         final var around = new Tile(-1, 0).chunksAround();
 

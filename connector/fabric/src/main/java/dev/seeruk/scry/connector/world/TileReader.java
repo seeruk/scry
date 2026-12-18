@@ -9,8 +9,8 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Reads what can be seen in tiles of a map. It must not be used on the server's main thread, or on
- * several threads at once.
+ * Reads what can be seen in tiles of a map. It must not be used on the server's main thread, or at
+ * the same time as any reader that shares its {@link Workspace}, itself included.
  */
 public final class TileReader {
     private static final int CHUNK_WIDTH = 16;
@@ -20,21 +20,25 @@ public final class TileReader {
     private final MapKind kind;
     private final int highestY;
     private final ChunkReader reader;
-    private final BlockGrid grid = new BlockGrid();
-    private final Light light = new Light();
-    private final Sight sight = new Sight();
+    private final BlockGrid grid;
+    private final Light light;
+    private final Sight sight;
 
     /**
      * @param level The dimension that the map is of.
      * @param kind The kind of map.
      * @param cutAbove The Y that everything above is left out of the map, if there is one. On a
      *     cave map, the roof over the highest caves under it is left out too.
+     * @param workspace Where to work tiles out.
      */
-    public TileReader(ServerLevel level, MapKind kind, Optional<Integer> cutAbove) {
+    public TileReader(ServerLevel level, MapKind kind, Optional<Integer> cutAbove, Workspace workspace) {
         this.level = level;
         this.kind = kind;
         this.highestY = cutAbove.orElseGet(() -> highestY(level, kind));
         this.reader = new ChunkReader(level);
+        this.grid = workspace.grid;
+        this.light = workspace.light;
+        this.sight = workspace.sight;
     }
 
     // The highest Y on a map with no cut

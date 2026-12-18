@@ -3,6 +3,7 @@ import type { TilePos } from '../tile/mesh';
 import type { Reply, Request } from '../tile/worker';
 import { type Place, readPlace, type Time, type View, writePlace } from './address';
 import { type Angle, Camera, GROUND, MAX_ZOOM, MIN_ZOOM, nextCorner } from './camera';
+import { type Change, ChangeStream } from './changes';
 import { type ClockTime, Clocks } from './clocks';
 import { listenForGestures, listenForPointing } from './gestures';
 import { type Light, type Lighting, lightAt, mixLight, pinnedTicks } from './lighting';
@@ -152,6 +153,8 @@ export class WorldMap {
   private swing: { from: Angle; to: Angle; around: number; start: number } | undefined;
   // clocks has the times on the clocks of the shown world's server
   private clocks = new Clocks();
+  // changes follows the changes to the shown world, unless it's archived
+  private changes: ChangeStream | undefined;
   private readonly reliefZoomFinder = new ReliefZoomFinder(readFoundReliefZoom());
   private readonly resolutionFinder = new ResolutionFinder(readFoundResolution());
   // screenFrame is how long the screen shows each frame for, in milliseconds
@@ -216,6 +219,7 @@ export class WorldMap {
 
     this.goTo(readPlace(location.hash));
     addEventListener('hashchange', () => this.goTo(readPlace(location.hash)));
+    document.addEventListener('visibilitychange', () => this.followChangesIfVisible());
     new ResizeObserver(() => this.resize(canvas)).observe(canvas);
     listenForGestures(canvas, this);
     listenForPointing(canvas, pointer => this.pointAt(pointer));
@@ -406,6 +410,9 @@ export class WorldMap {
     this.hide();
     this.places.clear();
     this.clocks = new Clocks();
+    this.changes?.close();
+    this.changes = world.archived ? undefined : new ChangeStream(world.id, change => this.receiveChange(change));
+    this.followChangesIfVisible();
     this.renderer.removeLooks();
     const time = this.timeIn(world, this.pickedTime);
     this.changeState({ world, map: undefined, time, stage: 'loading', problem: undefined });
@@ -625,6 +632,24 @@ export class WorldMap {
   private askForClocks() {
     const { world } = this.state;
     if (world && !world.archived) this.ask({ kind: 'clocks', world: world.id });
+  }
+
+  // Follows the changes to the shown world while the page can be seen. Browsers only have a few
+  // connections to each site, so streams in pages in the background would take them up.
+  private followChangesIfVisible() {
+    if (document.hidden) this.changes?.close();
+    else this.changes?.open();
+  }
+
+  // Has what's changed in the shown map loaded again
+  private receiveChange(change: Change) {
+    if (change.map !== this.shown?.map.id) return;
+    if (change.kind === 'tiles') {
+      for (const pos of change.positions) this.shown.tiles.outdate(pos);
+    } else {
+      for (const pos of change.positions) this.shown.reliefs.outdate(pos);
+    }
+    this.redraw();
   }
 
   // Keeps the times on the clocks, fading the light if the shown map's clock isn't where it was

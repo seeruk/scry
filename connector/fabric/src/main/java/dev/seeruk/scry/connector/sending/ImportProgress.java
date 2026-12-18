@@ -1,4 +1,4 @@
-package dev.seeruk.scry.connector.imports;
+package dev.seeruk.scry.connector.sending;
 
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;

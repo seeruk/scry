@@ -17,6 +17,9 @@
             "dev.seeruk.scry.connector.ScryConnector"
         ]
     },
+    "mixins": [
+        "scry.mixins.json"
+    ],
     "depends": {
         "java": ">=25",
         "minecraft": "${minecraft}",

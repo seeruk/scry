@@ -30,12 +30,16 @@ const (
 	drawing = 5
 )
 
+// Changed is told which of a map's reliefs are different, once they've been built.
+type Changed func(mapID string, positions []Pos)
+
 // Builder builds reliefs in the background from tiles that have changed, and the levels above them.
 type Builder struct {
 	tiles   *tile.Store
 	looks   *looks.Store
 	reliefs *Store
 	folder  *storage.Folder
+	changed Changed
 	wake    chan struct{}
 
 	// Held while changing what's outdated
@@ -58,14 +62,17 @@ type builtFrom struct {
 }
 
 // NewBuilder returns a builder of reliefs from tiles, with the colours from looks, which keeps what
-// they were built from in folder. It checks the looks once it starts running, as they may have
-// changed while it wasn't.
-func NewBuilder(tiles *tile.Store, looks *looks.Store, reliefs *Store, folder *storage.Folder) *Builder {
+// they were built from in folder, and tells changed about each map's reliefs that are different. It
+// checks the looks once it starts running, as they may have changed while it wasn't.
+func NewBuilder(
+	tiles *tile.Store, looks *looks.Store, reliefs *Store, folder *storage.Folder, changed Changed,
+) *Builder {
 	builder := &Builder{
 		tiles:    tiles,
 		looks:    looks,
 		reliefs:  reliefs,
 		folder:   folder,
+		changed:  changed,
 		wake:     make(chan struct{}, 1),
 		outdated: map[string]map[tile.Pos]bool{},
 	}
@@ -258,21 +265,30 @@ func (b *Builder) loadColours() (*Colours, error) {
 	return LoadColours(zipped, biomesJSON)
 }
 
-// buildMap builds the reliefs of a map's tiles, then the levels above them
+// buildMap builds the reliefs of a map's tiles, then the levels above them, and says which are
+// different after each level, and if it stops early
 func (b *Builder) buildMap(ctx context.Context, mapID string, tiles map[tile.Pos]bool) error {
+	var changed []Pos
+	defer func() { b.tellChanged(mapID, changed) }()
+
 	above := map[Pos]bool{}
 	for pos := range tiles {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		built, err := b.buildFromTile(ctx, mapID, pos)
+		built, different, err := b.buildFromTile(ctx, mapID, pos)
 		if err != nil {
 			return err
 		}
 		if built {
 			above[PosOfTile(pos).Above()] = true
 		}
+		if different {
+			changed = append(changed, PosOfTile(pos))
+		}
 	}
+	b.tellChanged(mapID, changed)
+	changed = nil
 
 	for range MaxLevel {
 		next := map[Pos]bool{}
@@ -280,40 +296,56 @@ func (b *Builder) buildMap(ctx context.Context, mapID string, tiles map[tile.Pos
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			if err := b.buildFromQuarters(mapID, pos); err != nil {
+			different, err := b.buildFromQuarters(mapID, pos)
+			if err != nil {
 				return err
+			}
+			if different {
+				changed = append(changed, pos)
 			}
 			next[pos.Above()] = true
 		}
+		b.tellChanged(mapID, changed)
+		changed = nil
 		above = next
 	}
 	return nil
 }
 
-// buildFromTile builds a tile's relief, and returns false if the tile isn't there
-func (b *Builder) buildFromTile(ctx context.Context, mapID string, pos tile.Pos) (bool, error) {
+// tellChanged tells `changed` about some of a map's reliefs that are different, if there are any
+func (b *Builder) tellChanged(mapID string, positions []Pos) {
+	if len(positions) > 0 {
+		b.changed(mapID, positions)
+	}
+}
+
+// buildFromTile builds a tile's relief, and returns whether the tile's there, and whether the
+// relief is different
+func (b *Builder) buildFromTile(ctx context.Context, mapID string, pos tile.Pos) (bool, bool, error) {
 	data, err := b.tiles.Read(mapID, pos)
 	if errors.Is(err, fs.ErrNotExist) {
-		return false, nil
+		return false, false, nil
 	}
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 
 	message, err := chunk.Unmarshal(data)
 	if err != nil {
 		slog.WarnContext(ctx, "left out a damaged tile's relief", "map", mapID, "x", pos.X, "z", pos.Z, "error", err)
-		return false, nil
+		return false, false, nil
 	}
-	return true, b.reliefs.Replace(mapID, PosOfTile(pos), FromTile(pos, message, b.colours))
+	different, err := b.reliefs.Replace(mapID, PosOfTile(pos), FromTile(pos, message, b.colours))
+	return true, different, err
 }
 
-func (b *Builder) buildFromQuarters(mapID string, pos Pos) error {
+// buildFromQuarters builds a relief from the four below it, and returns whether it's different
+func (b *Builder) buildFromQuarters(mapID string, pos Pos) (bool, error) {
 	var quarters [4]*Relief
 	for i, quarter := range pos.Quarters() {
 		var err error
 		if quarters[i], err = b.reliefs.load(mapID, quarter); err != nil {
-			return err
+			return false, err
 		}
 	}
 	return b.reliefs.Replace(mapID, pos, Shrink(quarters))

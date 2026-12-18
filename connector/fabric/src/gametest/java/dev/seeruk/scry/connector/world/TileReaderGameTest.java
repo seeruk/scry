@@ -17,7 +17,7 @@ public class TileReaderGameTest {
 
         final var reading = CompletableFuture.supplyAsync(() -> {
             try {
-                return new TileReader(nether, MapKind.CAVE, Optional.empty()).read(new Tile(0, 0));
+                return new TileReader(nether, MapKind.CAVE, Optional.empty(), new Workspace()).read(new Tile(0, 0));
             } catch (InterruptedException e) {
                 throw new IllegalStateException(e);
             }

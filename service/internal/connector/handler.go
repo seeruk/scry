@@ -156,14 +156,18 @@ func storeChunks(from *world.World, r *http.Request, body []byte) (int, error) {
 	}
 	setPassages(message, shown.Kind)
 
-	err = from.Tiles.ReplaceChunks(r.Context(), mapID, message)
+	// Some tiles may have changed even if there's an error
+	changed, err := from.Tiles.ReplaceChunks(r.Context(), mapID, message)
+	from.PublishChangedTiles(mapID, changed)
 	if errors.Is(err, tile.ErrMapID) {
 		return http.StatusNotFound, err
 	}
+	// Even the reliefs of tiles that are the same are built again, so an import puts back any that
+	// are wrong
+	from.ReliefBuilder.Outdate(mapID, message.Chunks)
 	if err != nil {
 		return http.StatusInternalServerError, err
 	}
-	from.ReliefBuilder.Outdate(mapID, message.Chunks)
 	slog.DebugContext(r.Context(), "stored chunks", "world", from.ID, "map", mapID, "chunks", len(message.Chunks))
 	return http.StatusNoContent, nil
 }

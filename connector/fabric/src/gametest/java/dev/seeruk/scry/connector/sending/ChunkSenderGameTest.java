@@ -1,4 +1,4 @@
-package dev.seeruk.scry.connector.imports;
+package dev.seeruk.scry.connector.sending;
 
 import com.sun.net.httpserver.HttpServer;
 import dev.seeruk.scry.connector.config.ConnectorConfig;
@@ -15,12 +15,13 @@ import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
-public class ImporterGameTest {
+public class ChunkSenderGameTest {
     // The service refuses the first message, as if it's still starting
     private static final int REFUSED = 1;
     private static final ConnectorConfig.MapSettings OVERWORLD = new ConnectorConfig.MapSettings(
@@ -52,15 +53,22 @@ public class ImporterGameTest {
 
         final var address = URI.create("http://127.0.0.1:" + service.getAddress().getPort());
         final var client = new ServiceClient(address, "one", "key");
-        final var importer = new Importer(server, client, List.of(OVERWORLD), new ConnectorConfig.Imports(100_000));
-        importer.startAgain();
+        final var config = new ConnectorConfig(
+            new ConnectorConfig.Service(Optional.of(address), "one", "key"),
+            List.of(OVERWORLD),
+            new ConnectorConfig.AssetPack(false, List.of()),
+            new ConnectorConfig.Imports(100_000),
+            new ConnectorConfig.Changes(Duration.ofSeconds(2), Duration.ofSeconds(10), 4)
+        );
+        final var sender = new ChunkSender(server, client, config, new ChangedChunks());
+        sender.startAgain();
 
         final var progress = server.getWorldPath(LevelResource.ROOT).resolve("scry/overworld-import.json");
         helper.succeedWhen(() -> {
             helper.assertTrue(isFinished(progress), "Still importing");
             helper.assertTrue(requests.get() > REFUSED, "Didn't send anything");
             helper.assertTrue(list.get().contains("\"id\":\"overworld\""), "Didn't send the list of maps");
-            importer.stop();
+            sender.stop();
             client.close();
             service.stop(0);
         });

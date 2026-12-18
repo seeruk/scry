@@ -1,15 +1,10 @@
-package dev.seeruk.scry.connector.imports;
+package dev.seeruk.scry.connector.sending;
 
-import dev.seeruk.scry.connector.config.ConnectorConfig;
 import dev.seeruk.scry.connector.service.ChunkMessage;
 import dev.seeruk.scry.connector.service.Retries;
 import dev.seeruk.scry.connector.service.ServiceClient;
 import dev.seeruk.scry.connector.world.Tile;
-import dev.seeruk.scry.connector.world.TileReader;
 import dev.seeruk.scry.connector.world.VisibleChunk;
-import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.level.dimension.DimensionType;
-import net.minecraft.world.level.storage.LevelResource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -21,38 +16,34 @@ import java.util.List;
 
 /**
  * Sends every explored chunk of a map to the service, carrying on from where it got to before. It
- * goes a tile at a time, starting around the dimension's spawn.
+ * goes a tile at a time, starting around the dimension's spawn, with changes sent between them.
  */
 final class Import {
     private static final Logger LOGGER = LoggerFactory.getLogger(Import.class);
     private static final Duration BETWEEN_REPORTS = Duration.ofMinutes(1);
 
-    private final ServerLevel level;
-    private final String map;
+    private final SentMap map;
     private final ServiceClient service;
-    private final ImportPace pace;
+    private final Pace pace;
     private final Path progressFile;
-    private final TileReader reader;
+    private final ChangeSender changes;
 
     private int chunksSent;
     private Instant lastReport = Instant.now();
 
     /**
-     * @param level The dimension to import.
-     * @param map The map that it's for.
+     * @param map The map to import.
      * @param service Where to send the chunks.
      * @param pace How fast to go.
      * @param progressFile Where to keep how far the import has got.
+     * @param changes What sends changes between tiles.
      */
-    Import(
-        ServerLevel level, ConnectorConfig.MapSettings map, ServiceClient service, ImportPace pace, Path progressFile
-    ) {
-        this.level = level;
-        this.map = map.id();
+    Import(SentMap map, ServiceClient service, Pace pace, Path progressFile, ChangeSender changes) {
+        this.map = map;
         this.service = service;
         this.pace = pace;
         this.progressFile = progressFile;
-        this.reader = new TileReader(level, map.kind(), map.cutAbove());
+        this.changes = changes;
     }
 
     /**
@@ -62,7 +53,7 @@ final class Import {
         try {
             ImportProgress.NONE.write(progressFile);
         } catch (IOException e) {
-            LOGGER.error("Couldn't start importing {} again", map, e);
+            LOGGER.error("Couldn't start importing {} again", map.id(), e);
             return;
         }
         carryOn();
@@ -80,16 +71,16 @@ final class Import {
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            LOGGER.info("Stopped importing {}, and will carry on next time", map);
+            LOGGER.info("Stopped importing {}, and will carry on next time", map.id());
         } catch (IOException | RuntimeException | Error e) {
-            LOGGER.error("Couldn't import {}. It'll try again when the server next starts", map, e);
+            LOGGER.error("Couldn't import {}. It'll try again when the server next starts", map.id(), e);
         }
     }
 
     private void importRegions(ImportProgress before) throws IOException, InterruptedException {
-        final var regions = Region.in(regionFolder(), level.getRespawnData().pos());
+        final var regions = Region.in(Region.folder(map.level()), map.level().getRespawnData().pos());
         final var left = regions.size() - before.regions().size();
-        LOGGER.info("Importing {}, with {} of its {} regions left", map, left, regions.size());
+        LOGGER.info("Importing {}, with {} of its {} regions left", map.id(), left, regions.size());
 
         var progress = before;
         for (final var region : regions) {
@@ -105,12 +96,7 @@ final class Import {
         }
 
         ImportProgress.FINISHED.write(progressFile);
-        LOGGER.info("Finished importing {}, after sending {} chunks", map, chunksSent);
-    }
-
-    private Path regionFolder() {
-        final var world = level.getServer().getWorldPath(LevelResource.ROOT);
-        return DimensionType.getStorageFolder(level.dimension(), world).resolve("region");
+        LOGGER.info("Finished importing {}, after sending {} chunks", map.id(), chunksSent);
     }
 
     private void importTile(Tile tile) throws InterruptedException {
@@ -120,25 +106,22 @@ final class Import {
             return;
         }
 
-        final var message = ChunkMessage.write(chunks, level.getMinY());
-        Retries.sendUntilAccepted(map, () -> service.sendChunks(map, message));
+        final var message = ChunkMessage.write(chunks, map.level().getMinY());
+        Retries.sendUntilAccepted(map.id(), () -> service.sendChunks(map.id(), message));
+        map.recordSent(chunks);
         chunksSent += chunks.size();
-        Thread.sleep(pace.pauseAfter(chunks.size(), Duration.ofNanos(System.nanoTime() - start), tickLoad()));
+        final var took = Duration.ofNanos(System.nanoTime() - start);
+        changes.sendDuring(pace.pauseAfter(chunks.size(), took, Pace.tickLoad(map.level().getServer())));
     }
 
     // Leaves out a tile that can't be read, as the import would never get past it otherwise
     private List<VisibleChunk> read(Tile tile) throws InterruptedException {
         try {
-            return reader.read(tile);
+            return map.reader().read(tile);
         } catch (RuntimeException e) {
-            LOGGER.warn("Couldn't read {} of {}, so it's left off the map", tile, map, e);
+            LOGGER.warn("Couldn't read {} of {}, so it's left off the map", tile, map.id(), e);
             return List.of();
         }
-    }
-
-    private double tickLoad() {
-        final var server = level.getServer();
-        return (double) server.getAverageTickTimeNanos() / server.tickRateManager().nanosecondsPerTick();
     }
 
     private void reportIfDue(ImportProgress progress, int regionCount) {
@@ -147,6 +130,6 @@ final class Import {
         }
         lastReport = Instant.now();
         final var done = progress.regions().size();
-        LOGGER.info("Importing {}: {} of {} regions done, and {} chunks sent", map, done, regionCount, chunksSent);
+        LOGGER.info("Importing {}: {} of {} regions done, and {} chunks sent", map.id(), done, regionCount, chunksSent);
     }
 }

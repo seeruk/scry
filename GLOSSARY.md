@@ -57,6 +57,12 @@ _Avoid_: Nether map, underground map
 Sending the **Service** every chunk that's been explored, for a new **Map**, or to rebuild one.
 _Avoid_: Full render, sync
 
+**Change**:
+A difference in a **Map** from blocks that changed while the **Server** ran, or from chunks that are
+newly explored. The **Connector** sends the chunks a few seconds later, not as part of an
+**Import**, and the **Service** tells pages which tiles and reliefs are different.
+_Avoid_: Update, live render, delta
+
 **Tile**:
 A square of 8 by 8 chunks of a **Map**, which is stored, sent, and updated as a whole.
 _Avoid_: Region (which is a Minecraft file, of 32 by 32 chunks), image

@@ -91,7 +91,8 @@ func TestHandler_tiles(t *testing.T) {
 func TestHandler_reliefs(t *testing.T) {
 	t.Run("should serve a relief as it's stored", func(t *testing.T) {
 		handler, one, _ := newHandler(t)
-		must.NoError(t, one.Reliefs.Replace("overworld", relief.Pos{Level: 3, X: -1, Z: 2}, relief.Relief{}))
+		_, err := one.Reliefs.Replace("overworld", relief.Pos{Level: 3, X: -1, Z: 2}, relief.Relief{})
+		must.NoError(t, err)
 
 		reply := get(handler, "/worlds/one/maps/overworld/reliefs/3/-1/2", "")
 
@@ -271,7 +272,7 @@ func storeTile(t *testing.T, store *tile.Store, y int) {
 		Blocks: []chunk.Block{{Y: y, State: "minecraft:stone", Sides: chunk.Up}},
 		Light:  []byte{0xF0},
 	}
-	must.NoError(t, store.ReplaceChunks(t.Context(), "overworld", chunk.Message{Chunks: []chunk.Chunk{c}}))
+	must.NoError(t, errOf(store.ReplaceChunks(t.Context(), "overworld", chunk.Message{Chunks: []chunk.Chunk{c}})))
 }
 
 // get requests a path, as a browser that already has what the ETag is for, unless it's empty.
@@ -283,4 +284,9 @@ func get(handler http.Handler, path, etag string) *httptest.ResponseRecorder {
 	reply := httptest.NewRecorder()
 	handler.ServeHTTP(reply, request)
 	return reply
+}
+
+// errOf returns the error from replacing chunks
+func errOf(_ []tile.Pos, err error) error {
+	return err
 }

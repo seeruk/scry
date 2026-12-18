@@ -1,6 +1,7 @@
 package tile
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -13,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/seeruk/go-errslog"
 	"github.com/seeruk/scry/service/internal/chunk"
@@ -58,6 +60,12 @@ func (s *Store) Maps() ([]string, error) {
 
 // Positions returns where each of a map's tiles is.
 func (s *Store) Positions(mapID string) ([]Pos, error) {
+	times, err := s.Times(mapID)
+	return slices.Collect(maps.Keys(times)), err
+}
+
+// Times returns when each of a map's tiles was last written.
+func (s *Store) Times(mapID string) (map[Pos]time.Time, error) {
 	folder, err := MapFolder(mapID)
 	if err != nil {
 		return nil, err
@@ -70,7 +78,7 @@ func (s *Store) Positions(mapID string) ([]Pos, error) {
 		return nil, err
 	}
 
-	var positions []Pos
+	times := map[Pos]time.Time{}
 	for _, region := range regions {
 		if !region.IsDir() || !strings.HasPrefix(region.Name(), "r.") {
 			continue
@@ -81,12 +89,23 @@ func (s *Store) Positions(mapID string) ([]Pos, error) {
 		}
 		for _, file := range files {
 			var pos Pos
-			if _, err := fmt.Sscanf(file.Name(), "t.%d.%d.gz", &pos.X, &pos.Z); err == nil && !file.IsDir() {
-				positions = append(positions, pos)
+			_, err := fmt.Sscanf(file.Name(), "t.%d.%d.gz", &pos.X, &pos.Z)
+			// Sscanf doesn't need the whole name to match, e.g. a tile's file that's still being written
+			if err != nil || file.IsDir() || file.Name() != path.Base(tilePath("", pos)) {
+				continue
 			}
+			info, err := file.Info()
+			// It could have been deleted since it was listed
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
+			times[pos] = info.ModTime()
 		}
 	}
-	return positions, nil
+	return times, nil
 }
 
 // Read returns a tile as it's stored, which is a chunk.Message from chunk.Marshal. It returns
@@ -100,11 +119,12 @@ func (s *Store) Read(mapID string, pos Pos) ([]byte, error) {
 }
 
 // ReplaceChunks stores a message's chunks, replacing any that the map already has. The rest of each
-// tile's chunks are kept. If it returns an error, some of the message's tiles may have been stored.
-func (s *Store) ReplaceChunks(ctx context.Context, mapID string, message chunk.Message) error {
+// tile's chunks are kept. It returns the tiles that are different afterwards, and only writes
+// those. If it returns an error, some of the message's tiles may have been stored.
+func (s *Store) ReplaceChunks(ctx context.Context, mapID string, message chunk.Message) ([]Pos, error) {
 	folder, err := MapFolder(mapID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	byTile := make(map[Pos][]chunk.Chunk)
@@ -116,42 +136,51 @@ func (s *Store) ReplaceChunks(ctx context.Context, mapID string, message chunk.M
 	s.changing.Lock()
 	defer s.changing.Unlock()
 
+	var changed []Pos
 	for pos, chunks := range byTile {
 		// The message may have been sent again while this was waiting, and newer ones after it
 		if err := ctx.Err(); err != nil {
-			return err
+			return changed, err
 		}
 		replacements := chunk.Message{MinY: message.MinY, Chunks: chunks}
-		if err := s.replaceInTile(ctx, tilePath(folder, pos), replacements); err != nil {
-			return errslog.Wrap(err, "replace chunks in tile", "map", mapID, "x", pos.X, "z", pos.Z)
+		replaced, err := s.replaceInTile(ctx, tilePath(folder, pos), replacements)
+		if err != nil {
+			return changed, errslog.Wrap(err, "replace chunks in tile", "map", mapID, "x", pos.X, "z", pos.Z)
+		}
+		if replaced {
+			changed = append(changed, pos)
 		}
 	}
-	return nil
+	return changed, nil
 }
 
-func (s *Store) replaceInTile(ctx context.Context, file string, replacements chunk.Message) error {
-	existing, err := s.existingChunks(ctx, file)
+// replaceInTile replaces some of a tile's chunks, and returns whether that changed it
+func (s *Store) replaceInTile(ctx context.Context, file string, replacements chunk.Message) (bool, error) {
+	before, err := s.folder.Read(file)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return false, err
+	}
+	existing, err := existingChunks(ctx, file, before)
 	if err != nil {
-		return err
+		return false, err
 	}
 
-	data, err := chunk.Marshal(merge(existing, replacements))
+	after, err := chunk.Marshal(merge(existing, replacements))
 	if err != nil {
-		return err
+		return false, err
 	}
-	return s.folder.Replace(file, data)
+	if bytes.Equal(before, after) {
+		return false, nil
+	}
+	return true, s.folder.Replace(file, after)
 }
 
-// existingChunks returns a tile's chunks, or none if it isn't stored yet. A damaged tile has none
-// either, as an import can put them back, but refusing to replace it would stop the import. One in
-// another version of the format isn't damaged, so that's an error.
-func (s *Store) existingChunks(ctx context.Context, file string) (chunk.Message, error) {
-	data, err := s.folder.Read(file)
-	if errors.Is(err, fs.ErrNotExist) {
+// existingChunks returns the chunks in a tile's file, or none if it isn't stored yet. A damaged
+// tile has none either, as an import can put them back, but refusing to replace it would stop the
+// import. One in another version of the format isn't damaged, so that's an error.
+func existingChunks(ctx context.Context, file string, data []byte) (chunk.Message, error) {
+	if data == nil {
 		return chunk.Message{}, nil
-	}
-	if err != nil {
-		return chunk.Message{}, err
 	}
 
 	message, err := chunk.Unmarshal(data)

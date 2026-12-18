@@ -1,0 +1,11 @@
+{
+    "required": true,
+    "package": "dev.seeruk.scry.connector.mixin",
+    "compatibilityLevel": "JAVA_25",
+    "mixins": [
+        "ServerChunkCacheMixin"
+    ],
+    "injectors": {
+        "defaultRequire": 1
+    }
+}

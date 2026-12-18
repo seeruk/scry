@@ -23,6 +23,13 @@ public record Tile(int x, int z) {
     }
 
     /**
+     * The tile that a chunk is in.
+     */
+    public static Tile containing(ChunkPos chunk) {
+        return new Tile(Math.floorDiv(chunk.x(), WIDTH), Math.floorDiv(chunk.z(), WIDTH));
+    }
+
+    /**
      * The tile's chunks.
      */
     public List<ChunkPos> chunks() {
@@ -50,6 +57,6 @@ public record Tile(int x, int z) {
     }
 
     private boolean contains(ChunkPos pos) {
-        return Math.floorDiv(pos.x(), WIDTH) == x && Math.floorDiv(pos.z(), WIDTH) == z;
+        return containing(pos).equals(this);
     }
 }
