@@ -32,6 +32,7 @@ const SHORTCUTS: [keys: string[][], what: string][] = [
 const GESTURES: [string, string][] = [
   ['Drag', 'Move'],
   ['Right-drag', 'Turn, or Shift-drag'],
+  ['Two-finger twist', 'Turn'],
   ['Scroll, or pinch', 'Zoom'],
 ];
 

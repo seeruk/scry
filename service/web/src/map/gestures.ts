@@ -11,12 +11,21 @@ export interface GestureTarget {
   turnToNextCorner(direction: 1 | -1): void;
 }
 
+// ScreenPoint is where a pointer is, in CSS pixels from the top left of the window
+interface ScreenPoint {
+  x: number;
+  y: number;
+}
+
 const KEY_ZOOM = 1.4;
 const WHEEL_ZOOM = 0.002;
 // Browsers send pinches on a trackpad as a wheel with Ctrl held, in much smaller steps
 const PINCH_ZOOM = 0.01;
 const LINE_HEIGHT = 16;
 const TURN_SPEED = 0.006;
+// How far two fingers twist around each other, in radians, before they start turning the map, so
+// pinching to zoom doesn't turn it by accident
+const TWIST_TO_TURN = 0.12;
 // How fast held keys pan the map, in CSS pixels a second, and turn it, in radians a second. Shift
 // makes panning `FAST_PAN` times faster.
 const KEY_PAN_SPEED = 600;
@@ -113,6 +122,33 @@ export class HeldKeys {
   }
 }
 
+// FingerTwist is how far two fingers have twisted around each other since they touched the screen,
+// and whether that's far enough to be turning the map
+export class FingerTwist {
+  private twisted = 0;
+  private turning = false;
+
+  // twistBy adds to how far the fingers have twisted, clockwise on the screen, and returns how far
+  // that turns the map. Nothing turns it until they've twisted by `TWIST_TO_TURN`, then they turn
+  // it as far as they twist, without catching up on what they twisted before.
+  twistBy(radians: number): number {
+    if (this.turning) return radians;
+    this.twisted += radians;
+    this.turning = Math.abs(this.twisted) >= TWIST_TO_TURN;
+    return 0;
+  }
+
+  isTurning(): boolean {
+    return this.turning;
+  }
+
+  // forget starts again from no twist, for when fingers touch the screen or leave it
+  forget() {
+    this.twisted = 0;
+    this.turning = false;
+  }
+}
+
 // Held keys move the map on each frame until they're let go, and keys that turn it to the next
 // corner do so once for each press, not again as they're held. A key pressed with Ctrl, Alt, or Cmd
 // is left to the browser, and lets go of every held key, as a Mac doesn't say when keys are let go
@@ -163,19 +199,23 @@ function isTyping(target: EventTarget | null): boolean {
   return target.isContentEditable || ['INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName);
 }
 
-// One pointer pans, or turns with Shift or the right button held, around where it started turning,
-// and two also zoom
+// One pointer pans, or turns with Shift or the right button held, around where it started turning.
+// Two pan and zoom, and turn around the middle of the canvas once they've twisted far enough.
 function listenForPointers(canvas: HTMLCanvasElement, target: GestureTarget) {
-  const pointers = new Map<number, { x: number; y: number }>();
+  const pointers = new Map<number, ScreenPoint>();
+  const twist = new FingerTwist();
   let turningAround: [right: number, down: number] | undefined;
 
   canvas.addEventListener('pointerdown', event => {
     canvas.setPointerCapture(event.pointerId);
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    twist.forget();
+    turningAround = undefined;
   });
   for (const type of ['pointerup', 'pointercancel'] as const) {
     canvas.addEventListener(type, event => {
       pointers.delete(event.pointerId);
+      twist.forget();
       turningAround = undefined;
     });
   }
@@ -194,9 +234,12 @@ function listenForPointers(canvas: HTMLCanvasElement, target: GestureTarget) {
       target.pan(right / 2, down / 2);
       const apart = Math.hypot(before.x - other.x, before.y - other.y);
       const factor = apart > 0 ? Math.hypot(after.x - other.x, after.y - other.y) / apart : 1;
-      if (factor > 0) {
-        target.zoomBy(factor, ...fromMiddle(canvas, (after.x + other.x) / 2, (after.y + other.y) / 2));
-      }
+      const between = fromMiddle(canvas, (after.x + other.x) / 2, (after.y + other.y) / 2);
+      if (factor > 0) target.zoomBy(factor, ...between);
+      const turn = twist.twistBy(twistOf(other, before, after));
+      if (!twist.isTurning()) return;
+      turningAround ??= [0, 0];
+      target.turnBy(turn, turningAround);
     } else if (event.shiftKey || event.buttons & 2) {
       turningAround ??= fromMiddle(canvas, before.x, before.y);
       target.turnBy(-right * TURN_SPEED, turningAround);
@@ -217,6 +260,13 @@ export function listenForPointing(
     if (event.pointerType !== 'touch') follow(fromMiddle(canvas, event.clientX, event.clientY));
   });
   canvas.addEventListener('pointerleave', () => follow(undefined));
+}
+
+// twistOf gives how far a finger's move twists it around another finger, clockwise on the screen,
+// in radians from -π to π
+export function twistOf(other: ScreenPoint, before: ScreenPoint, after: ScreenPoint): number {
+  const turned = Math.atan2(after.y - other.y, after.x - other.x) - Math.atan2(before.y - other.y, before.x - other.x);
+  return Math.atan2(Math.sin(turned), Math.cos(turned));
 }
 
 function fromMiddle(canvas: HTMLCanvasElement, x: number, y: number): [right: number, down: number] {

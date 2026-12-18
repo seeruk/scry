@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { cornerTurn, type GestureTarget, HeldKeys } from './gestures';
+import { cornerTurn, FingerTwist, type GestureTarget, HeldKeys, twistOf } from './gestures';
 
 interface Moved {
   right: number;
@@ -106,4 +106,31 @@ test('only keys that move the map, or speed it up, are kept track of', () => {
   expect(HeldKeys.tracks('KeyX')).toBe(false);
   expect(HeldKeys.tracks('ShiftLeft')).toBe(true);
   expect(HeldKeys.tracks('KeyQ')).toBe(true);
+});
+
+test('a finger moving clockwise around another twists them clockwise, even across the left', () => {
+  const other = { x: 0, y: 0 };
+  expect(twistOf(other, { x: 10, y: 0 }, { x: 10, y: 1 })).toBeGreaterThan(0);
+  expect(twistOf(other, { x: 10, y: 1 }, { x: 10, y: 0 })).toBeLessThan(0);
+  // Straight left of the other finger is where the angle goes from π to -π
+  expect(twistOf(other, { x: -10, y: 1 }, { x: -10, y: -1 })).toBeCloseTo(0.2, 2);
+});
+
+test("fingers only turn the map once they've twisted far enough, then turn it as they twist", () => {
+  const twist = new FingerTwist();
+  expect(twist.twistBy(0.1)).toBe(0);
+  expect(twist.twistBy(-0.05)).toBe(0);
+  expect(twist.isTurning()).toBe(false);
+
+  expect(twist.twistBy(0.3)).toBe(0);
+  expect(twist.isTurning()).toBe(true);
+  expect(twist.twistBy(-0.02)).toBe(-0.02);
+});
+
+test('fingers that touch or leave the screen start their twist again', () => {
+  const twist = new FingerTwist();
+  twist.twistBy(0.1);
+  twist.forget();
+  expect(twist.twistBy(0.1)).toBe(0);
+  expect(twist.isTurning()).toBe(false);
 });
