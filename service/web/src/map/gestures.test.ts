@@ -13,6 +13,7 @@ function recorder(): { total: Moved; target: GestureTarget } {
   const target: GestureTarget = {
     pan: (right, down) => Object.assign(total, { right: total.right + right, down: total.down + down }),
     zoomBy: () => {},
+    stepZoomBy: () => {},
     turnBy: radians => Object.assign(total, { turned: total.turned + radians }),
     turnToNextCorner: () => {},
   };

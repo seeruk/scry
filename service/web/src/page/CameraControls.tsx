@@ -11,9 +11,9 @@ export function CameraControls({ map, state }: { map: WorldMap; state: MapState 
     <Compass map={map} turns={isometric} />
     <div className="panel stack" role="group" aria-label="Zoom">
       <button className="icon-button" aria-label="Zoom in" title="Zoom in (+)" disabled={!state.canZoomIn}
-        onClick={() => map.zoomBy(ZOOM_STEP)}><Plus aria-hidden="true" /></button>
+        onClick={() => map.stepZoomBy(ZOOM_STEP)}><Plus aria-hidden="true" /></button>
       <button className="icon-button" aria-label="Zoom out" title="Zoom out (−)" disabled={!state.canZoomOut}
-        onClick={() => map.zoomBy(1 / ZOOM_STEP)}><Minus aria-hidden="true" /></button>
+        onClick={() => map.stepZoomBy(1 / ZOOM_STEP)}><Minus aria-hidden="true" /></button>
     </div>
     {isometric && <div className="panel stack" role="group" aria-label="Turn">
       <button className="icon-button" aria-label="Turn left" title="Turn left (Shift + Q)"

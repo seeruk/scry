@@ -35,6 +35,8 @@ const DEGREE = Math.PI / 180;
 
 // How long the camera takes to move to another angle, in milliseconds
 const SWING_TIME = 350;
+// How long the camera takes to zoom a step, in milliseconds
+const ZOOM_STEP_TIME = 250;
 
 // How long a point the map was zoomed or turned around is picked for after, in milliseconds
 const AROUND_PICK_TIME = 1000;
@@ -187,6 +189,9 @@ export class WorldMap {
   // swing is the camera swinging round to another angle, around what's at the height `around` in
   // the middle of the screen
   private swing: { from: Angle; to: Angle; around: number; start: number } | undefined;
+  // zoomStep is the camera zooming from one zoom to another, around what's at the height `around`
+  // in the middle of the screen
+  private zoomStep: { from: number; to: number; around: number; start: number } | undefined;
   // clocks has the times on the clocks of the shown world's server, and glides where its players
   // are drawn
   private clocks = new Clocks();
@@ -333,6 +338,7 @@ export class WorldMap {
   // pan moves the map across the screen by some pixels, and stops following a player
   pan(right: number, down: number) {
     this.follow(undefined);
+    this.zoomStep = undefined;
     this.forgetTurnTarget();
     this.camera.pan(right, down);
     this.updateAfterMove();
@@ -341,11 +347,22 @@ export class WorldMap {
   // zoomBy zooms in by a factor, or out if it's under 1, around what's at a point from the screen's
   // middle
   zoomBy(factor: number, right = 0, down = 0) {
+    this.zoomStep = undefined;
     this.forgetTurnTarget();
     const point: Point = [right, down];
     this.pickAround(point);
     this.camera.zoomBy(factor, right, down, heightNear(this.found, point));
     this.updateAfterMove();
+  }
+
+  // stepZoomBy zooms in by a factor, or out if it's under 1, around what's in the middle of the
+  // screen, easing there over a moment. Zooming again before it's there zooms on from where it was
+  // going.
+  stepZoomBy(factor: number) {
+    const to = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, (this.zoomStep?.to ?? this.camera.zoom) * factor));
+    const around = this.zoomStep?.around ?? heightNear(this.found, SCREEN_MIDDLE) ?? GROUND;
+    this.zoomStep = { from: this.camera.zoom, to, around, start: performance.now() };
+    this.redraw();
   }
 
   // turnBy turns the map around what's at a point from the screen's middle, which is the same array
@@ -468,6 +485,7 @@ export class WorldMap {
     this.showFromList({ world, map });
     this.camera.moveTo(x, z);
     this.camera.zoom = zoom;
+    this.zoomStep = undefined;
     this.swing = undefined;
     this.camera.yaw = view === 'isometric' ? rotation * DEGREE : ANGLES[view].yaw;
     this.camera.pitch = ANGLES[view].pitch;
@@ -991,6 +1009,7 @@ export class WorldMap {
     this.addedSinceDrawn = false;
     this.frames.recordFrame(now);
     this.continueSwing(now);
+    this.continueZoomStep(now);
     this.followPlayer(now);
     this.continueFade(now);
     if (this.shown) {
@@ -1060,11 +1079,10 @@ export class WorldMap {
   private continueSwing(now: number) {
     if (!this.swing) return;
     const { from, to, around, start } = this.swing;
-    const done = reducedMotion() ? 1 : Math.min(1, Math.max(0, (now - start) / SWING_TIME));
-    const eased = done * done * (3 - 2 * done);
+    const eased = easedFrom(start, now, SWING_TIME);
     const angle = { yaw: from.yaw + (to.yaw - from.yaw) * eased, pitch: from.pitch + (to.pitch - from.pitch) * eased };
     this.camera.turnTo(angle, ...SCREEN_MIDDLE, around);
-    if (done < 1) {
+    if (eased < 1) {
       this.redraw();
       return;
     }
@@ -1072,6 +1090,18 @@ export class WorldMap {
     this.markTurning();
     // Swinging round moves the camera too
     this.writeAddressSoon();
+  }
+
+  // Zooms the camera on towards where its step is going. It eases through even steps of scale, so
+  // zooming in looks the same as zooming out.
+  private continueZoomStep(now: number) {
+    if (!this.zoomStep) return;
+    const { from, to, around, start } = this.zoomStep;
+    const eased = easedFrom(start, now, ZOOM_STEP_TIME);
+    const zoom = from * (to / from) ** eased;
+    this.camera.zoomBy(zoom / this.camera.zoom, ...SCREEN_MIDDLE, around);
+    if (eased === 1) this.zoomStep = undefined;
+    this.updateAfterMove();
   }
 
   // Keeps the player that's followed in the middle of the screen, drawing the map again on the next
@@ -1144,6 +1174,14 @@ function nearestMarker(markers: Marker[], [right, down]: Point): Marker | undefi
 function nearestTurnOf(yaw: number, near: number): number {
   const turn = Math.PI * 2;
   return yaw + Math.round((near - yaw) / turn) * turn;
+}
+
+// easedFrom gives how far a move that started at `start`, and takes `time`, is on its way by `now`,
+// from 0 to 1, starting and ending slowly. For a visitor who'd rather have less motion, it's
+// there at once.
+function easedFrom(start: number, now: number, time: number): number {
+  const done = reducedMotion() ? 1 : Math.min(1, Math.max(0, (now - start) / time));
+  return done * done * (3 - 2 * done);
 }
 
 function reducedMotion(): boolean {

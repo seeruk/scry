@@ -3,6 +3,8 @@
 export interface GestureTarget {
   pan(right: number, down: number): void;
   zoomBy(factor: number, right: number, down: number): void;
+  // stepZoomBy zooms around the middle by a factor, easing there over a moment
+  stepZoomBy(factor: number): void;
   // turnBy turns around a point, which is the same array for the whole of a turn, e.g. a drag, or
   // the time keys are held
   turnBy(radians: number, around: [right: number, down: number]): void;
@@ -172,7 +174,7 @@ function listenForKeys(target: GestureTarget) {
     const zoom = ZOOM_KEYS.get(event.key);
     if (zoom) {
       event.preventDefault();
-      target.zoomBy(zoom, 0, 0);
+      target.stepZoomBy(zoom);
       return;
     }
     const corner = cornerTurn(event);
