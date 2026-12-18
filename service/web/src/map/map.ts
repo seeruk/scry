@@ -203,6 +203,9 @@ export class WorldMap {
   // swing is the camera swinging round to another angle, around what's at the height `around` in
   // the middle of the screen
   private swing: { from: Angle; to: Angle; around: number; start: number } | undefined;
+  // isometricYaw is the yaw that the isometric view was last turned to, which it goes back to from
+  // the top-down view
+  private isometricYaw = ANGLES.isometric.yaw;
   // zoomStep is the camera zooming from one zoom to another, around what's at the height `around`
   // in the middle of the screen
   private zoomStep: { from: number; to: number; around: number; start: number } | undefined;
@@ -496,12 +499,15 @@ export class WorldMap {
     this.moveMarkersSoon();
   }
 
+  // setView swings the camera round to a view. The isometric view goes back to how it was turned
+  // before the top-down view.
   setView(view: View) {
     if (view === this.state.view) return;
+    if (view === 'top-down') this.isometricYaw = (this.swing?.to ?? this.camera).yaw;
     this.changeState({ view });
+    const yaw = view === 'isometric' ? this.isometricYaw : ANGLES[view].yaw;
     // The shortest way round, as it could have been turned more than once
-    const { yaw, pitch } = ANGLES[view];
-    this.swingTo({ yaw: nearestTurnOf(yaw, this.camera.yaw), pitch });
+    this.swingTo({ yaw: nearestTurnOf(yaw, this.camera.yaw), pitch: ANGLES[view].pitch });
     this.updateAfterMove();
   }
 
@@ -541,7 +547,8 @@ export class WorldMap {
     this.camera.zoom = zoom;
     this.zoomStep = undefined;
     this.swing = undefined;
-    this.camera.yaw = view === 'isometric' ? rotation * DEGREE : ANGLES[view].yaw;
+    this.isometricYaw = rotation * DEGREE;
+    this.camera.yaw = view === 'isometric' ? this.isometricYaw : ANGLES[view].yaw;
     this.camera.pitch = ANGLES[view].pitch;
     this.pickedTime = time;
     this.changeState({ view, time: this.timeIn(this.state.world, time) });
