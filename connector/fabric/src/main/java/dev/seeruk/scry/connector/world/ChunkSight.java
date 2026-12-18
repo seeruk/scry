@@ -41,7 +41,8 @@ final class ChunkSight {
                 for (var x = 0; x < CHUNK_WIDTH; x++) {
                     final var sides = visibleSides(grid, start + x, kind);
                     if (sides != 0) {
-                        blocks.add(block(grid, start + x, x, y, z, sides));
+                        final var behind = kind == MapKind.SURFACE ? sidesBehindWhatsSeenInto(grid, start + x) : 0;
+                        blocks.add(block(grid, start + x, x, y, z, sides | behind));
                         continue;
                     }
                     final var darkSides = kind == MapKind.SURFACE ? darkSides(grid, start + x) : 0;
@@ -54,21 +55,67 @@ final class ChunkSight {
         return blocks;
     }
 
-    // A side can be seen if the space next to it is open, unless the block there covers it
+    // A side can be seen if the space next to it is open, or on a surface map, if it can be seen over
+    // a fluid there, unless the block there covers it. On a surface map, the edge of the explored
+    // world only shows the sides of blocks that are solid, or open themselves, so darkness takes the
+    // place of the rest of a cave's insides there.
     private static int visibleSides(BlockGrid grid, int i, MapKind kind) {
         final var palette = grid.palette();
         final var block = grid.blocks()[i];
         if (block == BlockPalette.AIR || isNeverDrawn(palette.state(block))) {
             return 0;
         }
+        final var isHiddenAtEdge = kind == MapKind.SURFACE
+            && !palette.state(block).isSolidRender()
+            && !isOpen(grid, i, kind);
 
         var sides = 0;
         for (var side = 0; side < SIDES; side++) {
-            if (!isOpen(grid, i + BlockGrid.step(side), kind)) {
+            final var nextIndex = i + BlockGrid.step(side);
+            if (!isOpen(grid, nextIndex, kind) && !(kind == MapKind.SURFACE && isSeenOverFluid(grid, nextIndex))) {
                 continue;
             }
-            final var next = grid.blocks()[i + BlockGrid.step(side)];
+            final var next = grid.blocks()[nextIndex];
+            if (next == BlockPalette.UNEXPLORED && isHiddenAtEdge) {
+                continue;
+            }
             if (!isJoined(palette, block, next, side) && !palette.covers(next, opposite(side))) {
+                sides |= 1 << side;
+            }
+        }
+        return sides;
+    }
+
+    // Whether a space only has a fluid in it, with an open space above, so what's next to it can be
+    // seen over its surface. That's for lava, which isn't open itself, as it stops daylight and
+    // sight.
+    private static boolean isSeenOverFluid(BlockGrid grid, int i) {
+        if (i < 0 || i + BlockGrid.LAYER >= grid.size()) {
+            return false;
+        }
+        return isOnlyFluid(grid.palette().state(grid.blocks()[i])) && isOpen(grid, i + BlockGrid.LAYER, MapKind.SURFACE);
+    }
+
+    // Which other sides of a visible block face a space that isn't open, but whose inside can be
+    // seen, e.g. the floor under tall grass where daylight stops. They're seen through it, so
+    // they're drawn too, leaving no gap behind it. The space's light is already sent, as its
+    // inside can be seen, so they give nothing away.
+    private static int sidesBehindWhatsSeenInto(BlockGrid grid, int i) {
+        final var palette = grid.palette();
+        final var block = grid.blocks()[i];
+        final var size = grid.height() * BlockGrid.LAYER;
+        var sides = 0;
+        for (var side = 0; side < SIDES; side++) {
+            final var next = i + BlockGrid.step(side);
+            if (next < 0 || next >= size || isOpen(grid, next, MapKind.SURFACE)) {
+                continue;
+            }
+            final var nextSides = visibleSides(grid, next, MapKind.SURFACE);
+            if (nextSides == 0 || !isInsideVisible(grid, next, nextSides)) {
+                continue;
+            }
+            final var nextBlock = grid.blocks()[next];
+            if (!isJoined(palette, block, nextBlock, side) && !palette.covers(nextBlock, opposite(side))) {
                 sides |= 1 << side;
             }
         }

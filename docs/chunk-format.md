@@ -95,6 +95,16 @@ block below. It's also left out between two blocks with the same state if the ga
 there (e.g. between two blocks of glass), and between water or lava and any block with the same
 fluid in it.
 
+There are three exceptions on surface maps:
+
+- A side is there if it faces a space with only a fluid in it, and the space above that is open,
+  as it's seen over the fluid's surface. That's for lava, which daylight doesn't reach.
+- A block with another visible side also has any sides that face blocks that can be seen into or
+  around, even where daylight doesn't reach, e.g. the floor under grass where daylight stops.
+- A side that faces an unexplored chunk isn't there if its block isn't solid, daylight doesn't
+  reach it, and it can't be seen from the sky, e.g. grass or water in a cave, so darkness takes
+  its place.
+
 ### Darkness
 
 On a surface map, a hidden block or space that faces one that can be seen into is sent as a block

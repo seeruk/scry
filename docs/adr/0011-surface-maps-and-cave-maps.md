@@ -9,8 +9,11 @@ height that everything above is cut off at. The kind decides which of its blocks
   can be seen from the sky if a line could reach it from there, straight down, or down at the map's
   30° and turned to any side. Both are stopped by whatever stops light in the game, including parts
   of blocks (e.g. the bottom of a slab, or farmland), so those keep a room secret too. Lava also
-  stops them, as you can't see through it. Sides that face unexplored chunks can be seen too, so
-  the edge of the explored world is cut open.
+  stops them, as you can't see through it, though what's beside it can still be seen over its
+  surface. Sides that face unexplored chunks can be seen too, so the edge of the explored world is
+  cut open. Where that cuts through somewhere daylight doesn't reach, and that can't be seen from
+  the sky, e.g. a cave, only solid blocks show. Anything else there, e.g. grass or water, is hidden
+  like the air around it.
 - **Cave maps** show everything that touches air or a fluid, so they have every cave and
   sealed room.
 
@@ -23,7 +26,8 @@ chunks around the tile aren't followed, so a sealed cavern that carries on past 
 Where a hidden space faces one that can be seen into, it's sent as darkness, which is drawn black.
 Everything that a map's views could see is on it, so they never see darkness. It's there so that
 a view from any other angle, e.g. in 3D, sees black where what's on the map ends, not through to
-the sky.
+the sky. A block that's visible from another side shows its own sides that face what can be seen
+into, e.g. the floor under grass where daylight stops, as they're seen through it.
 
 A cave map also takes the roof off its highest caves under the cut, or under the top of its
 dimension, e.g. the Nether's roof. Each column of blocks is cut at the top of its highest gap of 4
@@ -50,7 +54,8 @@ I compared the two on three regions of natural terrain. For a full region, a sur
   seen from the map's views ends.
 - Paths can go straight down a shaft, then across, so the first few blocks of a tunnel at the foot
   of one are on the map, though no line at 30° gets that far.
-- The edge of the explored world shows what's inside it, ores and all.
+- The edge of the explored world shows what's inside it, ores and all, though a cave there is only
+  its walls and darkness.
 - A room with a window or a doorway is on a surface map, as daylight gets in. A door or trapdoor
   doesn't stop it, even when it's shut, as it doesn't stop light in the game.
 - A gap of 4 or more blocks of air in the Nether's roof shows as a pillar going up to it.

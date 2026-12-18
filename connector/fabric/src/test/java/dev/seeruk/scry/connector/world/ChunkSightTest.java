@@ -173,6 +173,60 @@ public class ChunkSightTest {
     }
 
     @Test
+    void seesSidesBehindWhatCanBeSeenInto() {
+        // The tunnel's floor steps up where daylight stops, with grass on the step, so the step's
+        // top can only be seen through the grass
+        final var grids = tunnel().fill(0, 1, 0, 14, 1, 0, Blocks.AIR).set(15, 2, 0, Blocks.SHORT_GRASS);
+
+        final var step = grids.visible().stream().filter(block -> block.x() == 15 && block.y() == 1).toList();
+        assertEquals(sides(Direction.UP) | sides(Direction.WEST), step.getFirst().sides());
+    }
+
+    @Test
+    void seesBlocksOverLavaButNotUnderIt() {
+        // A pool of lava three deep, with a block over its west side at 3, 10, 6, so the one beside
+        // the lava's surface can only be seen over it
+        final var grids = ground().fill(4, 8, 4, 8, 10, 8, Blocks.LAVA).set(3, 11, 6, Blocks.STONE);
+
+        final var beside = grids.visible().stream().filter(block -> block.x() == 3 && block.z() == 6).toList();
+        assertEquals(List.of(10, 11), beside.stream().map(VisibleBlock::y).toList());
+        assertEquals(Blocks.STONE, beside.getFirst().state().getBlock());
+        assertEquals(sides(Direction.EAST), beside.getFirst().sides());
+    }
+
+    @Test
+    void sendsDarknessForWhatsInCavesAtTheEdgeOfTheExploredWorld() {
+        // A cave in chunk 0, 0's ground, cut open where it meets the unexplored chunk to the east
+        final var grids = new Grids()
+            .fill(-16, 0, -16, 31, 30, 31, Blocks.STONE)
+            .unexplored(new ChunkPos(1, 0))
+            .fill(8, 10, 4, 15, 12, 10, Blocks.AIR)
+            .set(15, 10, 6, Blocks.SHORT_GRASS)
+            .set(15, 10, 8, Blocks.WATER);
+
+        final var visible = grids.visible();
+
+        assertEquals(List.of(), of(visible, Blocks.SHORT_GRASS));
+        assertEquals(List.of(), of(visible, Blocks.WATER));
+        final var dark = of(visible, Blocks.VOID_AIR).stream().filter(block -> block.y() == 10).toList();
+        assertEquals(List.of(4, 5, 6, 7, 8, 9, 10), dark.stream().map(VisibleBlock::z).toList());
+        for (final var block : dark) {
+            assertEquals(sides(Direction.EAST), block.sides());
+        }
+    }
+
+    @Test
+    void seesWhatDaylightReachesAtTheEdgeOfTheExploredWorld() {
+        final var visible = sea().unexplored(new ChunkPos(1, 0)).visible();
+
+        final var edge = of(visible, Blocks.WATER).stream().filter(block -> block.x() == 15 && block.y() == 5).toList();
+        assertEquals(16, edge.size());
+        for (final var block : edge) {
+            assertEquals(sides(Direction.EAST), block.sides() & EVERY_SIDE);
+        }
+    }
+
+    @Test
     void seesTheGroundUnderFloatingBuilds() {
         // Daylight only spreads 15 blocks in from the edges, so it doesn't reach the ground under
         // the middle, but that can be seen from the sky at an angle
