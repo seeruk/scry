@@ -40,7 +40,7 @@ final class Grids {
             final var blocks = new PalettedContainer<>(Blocks.AIR.defaultBlockState(), BLOCKS);
             sections.put(y, new LevelChunkSection(blocks, null));
         }
-        chunks.put(pos, new ChunkCopy(pos, sections, Optional.empty()));
+        chunks.put(pos, new ChunkCopy(pos, sections, Optional.empty(), Map.of()));
     }
 
     Grids unexplored(ChunkPos pos) {

@@ -1,7 +1,7 @@
 // Reads tiles in the format that docs/chunk-format.md describes
 
 // The format's version, which is the only one read
-const VERSION = 3;
+const VERSION = 4;
 
 // DOWN and UP are the bits for a block's bottom and top in its visible sides. They're in the order
 // of SIDES, then there's one for the inside.
@@ -116,7 +116,17 @@ function readChunk(reader: Reader): Chunk {
   const light = readLight(reader, positions, sides);
   const fluidCorners = readFluidCorners(reader, count);
   const passages = reader.bytes(reader.number() * 6);
+  skipBanners(reader);
   return { x, z, biomes, positions, states, sides, waterSides, light, fluidCorners, passages };
+}
+
+// The service keeps banners apart from tiles, so tiles have none, but the format allows them
+function skipBanners(reader: Reader) {
+  for (let left = reader.number(); left > 0; left--) {
+    reader.number();
+    reader.text();
+    reader.text();
+  }
 }
 
 function readFluidCorners(reader: Reader, count: number): Uint32Array {
@@ -160,6 +170,8 @@ function spaceAt(position: number, lowestLayer: number): number {
   return ((layerOf(position) - lowestLayer + 1) * SPACES_WIDTH + z + 1) * SPACES_WIDTH + x + 1;
 }
 
+const decoder = new TextDecoder();
+
 // Reader reads the format's numbers and names, and throws if the data ends early
 class Reader {
   private at = 0;
@@ -202,9 +214,12 @@ class Reader {
   }
 
   names(): string[] {
-    const decoder = new TextDecoder();
     const names: string[] = [];
-    for (let left = this.number(); left > 0; left--) names.push(decoder.decode(this.bytes(this.number())));
+    for (let left = this.number(); left > 0; left--) names.push(this.text());
     return names;
+  }
+
+  text(): string {
+    return decoder.decode(this.bytes(this.number()));
   }
 }

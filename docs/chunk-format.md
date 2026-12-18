@@ -3,7 +3,7 @@
 The connector sends the service what can be seen of each explored chunk, several at a time. The
 service stores its [tiles](#tiles) in the same format.
 
-This is how version 3 is sent:
+This is how version 4 is sent:
 
 ```
 POST /connector/worlds/<world>/maps/<map>/chunks
@@ -43,8 +43,8 @@ They're written as:
   are more to come. It's the same as a varint in Protocol Buffers.
 - **A signed number** is written as a number, after turning 0, -1, 1, and -2 into 0, 1, 2, and 3,
   and so on. It's the same as a `sint32` in Protocol Buffers.
-- **Names** start with a number for how many there are. Each is the number of bytes in it, then the
-  name in UTF-8.
+- **Text** is the number of bytes in it, then the text in UTF-8.
+- **Names** start with a number for how many there are, then each is text.
 
 A state's name is its block's ID, then its properties, as in an [asset pack](asset-pack.md#blocks),
 e.g. `minecraft:oak_slab[type=bottom,waterlogged=false]`. A block with no properties only has its
@@ -71,6 +71,7 @@ same place in each list:
 | The light in each space that those sides face | A byte each |
 | The corners of each fluid that can be seen | See [Fluids' corners](#fluids-corners) |
 | How many sections have passages, then each one's | A number, then 6 bytes each |
+| Its named banners | See [Banners](#banners) |
 
 Indexes start from 0. A chunk with no visible blocks is still sent, as it's been explored.
 
@@ -167,6 +168,21 @@ chunk of a cave map as it arrives, replacing any that were sent, and leaves them
 maps, which don't use them. They're only written up to the section of the chunk's highest visible
 block, as every section above that is open, from every side to every other.
 
+### Banners
+
+Banners that players have named, e.g. in an anvil, are sent with the chunk they're in, but only if
+their block is visible, so a banner in a hidden room stays hidden. That's banners standing on the
+ground and on walls. Their names are plain text, without any colours or styles, and with the spaces
+at each end trimmed. A name over 50 characters is cut to its first 49, then "…". A banner whose
+name is empty once it's trimmed isn't sent.
+
+First there's a number for how many there are. Then for each banner, there's a number for how far
+its block's index is from the last banner's (or from 0 for the first), then its colour as text, and
+its name as text. Its colour is the name of the dye that its base is, e.g. `red` or `light_blue`.
+
+The service keeps banners apart from tiles (see [Banner markers](#banner-markers)), so a tile never
+has any.
+
 ## The list of maps
 
 Before any chunks, the connector sends the list of maps in its config, each time the server starts:
@@ -231,6 +247,22 @@ The `<x>` and `<z>` are the tile's position, which is its chunks' positions divi
 down. The service replies with 204 if none of the tile has been explored, and 404 if the address
 can't be a tile's. Browsers keep each tile, but ask if it's changed before they use it again, and
 get a 304 if it hasn't.
+
+## Banner markers
+
+Visitors' browsers get every banner that can be seen on a world's maps from `GET
+/worlds/<world>/banners`:
+
+```json
+{"banners": [{"map": "overworld", "x": -13, "y": 70, "z": 37, "colour": "red", "name": "Home"}]}
+```
+
+They're on the maps in the world's list, in the list's order, then from north to south and from west
+to east, by their chunks. A banner on more than one map is listed for each. There are none if the
+service's config doesn't show the world's banners.
+
+Pages are told when any banner changes by a `banners` event, with `{}` as its data, in the world's
+stream of events from `GET /worlds/<world>/events`.
 
 ## Changing it
 

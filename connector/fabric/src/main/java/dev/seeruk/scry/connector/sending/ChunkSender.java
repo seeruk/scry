@@ -73,7 +73,8 @@ public final class ChunkSender {
                 LOGGER.warn("The server has no dimension {}, so the map {} is left out", map.dimension(), map.id());
                 continue;
             }
-            final var sent = new SentMap(map.id(), level, new TileReader(level, map.kind(), map.cutAbove(), workspace));
+            final var reader = new TileReader(level, map.kind(), map.cutAbove(), workspace, config.banners().shown());
+            final var sent = new SentMap(map.id(), level, reader);
             this.maps.put(map, sent);
             this.changes.add(sent);
         }

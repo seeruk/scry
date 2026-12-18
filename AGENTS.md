@@ -2,7 +2,7 @@
 
 Live web maps of a Minecraft server: a connector on the server sends visible blocks to a Go service,
 and the browser draws them with WebGL. The plan in `README.md` is the order to build it in, and
-its first nine steps are done.
+its first ten steps are done.
 
 ## Layout
 
@@ -54,8 +54,8 @@ as the game makes it, in a store of its own, to look around and try the controls
 - **Mojang's files stay out of git, releases, and test data**, along with anything made from them,
   e.g. an asset pack, or a test's expected models (ADR 0002). Make test data by hand, or have the
   test download the game's files.
-- **What's hidden stays on the server** (ADR 0007). Leave out hidden blocks and players in the
-  connector, before anything is sent, not in the service or the page.
+- **What's hidden stays on the server** (ADR 0007). Leave out hidden blocks, players, and banners in
+  the connector, before anything is sent, not in the service or the page.
 - **The server's main thread only copies what it has to** (ADR 0012). Everything else the connector
   does happens on another thread.
 - **What's sent and stored can change freely until the first release** (ADR 0005). Change the

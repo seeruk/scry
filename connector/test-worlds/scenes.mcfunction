@@ -1,6 +1,6 @@
 # The test world's scenes, for what the debug world's grid doesn't show: fluids next to other
-# blocks, biomes' colours, and light. They're in an empty world, west of where the grid is in the
-# other, with the ground at Y 63.
+# blocks, biomes' colours, light, and named banners. They're in an empty world, west of where the
+# grid is in the other, with the ground at Y 63.
 
 # Nothing changes by itself, e.g. grass spreading, or ice melting near light
 gamerule random_tick_speed 0
@@ -111,3 +111,27 @@ setblock -126 59 76 glowstone
 # middle of, so the ground there is drawn dark
 fill -208 63 84 -152 63 140 stone
 fill -200 93 92 -160 93 132 stone
+
+# Named banners, standing and on a wall, each with an unnamed one beside it, then one with a name
+# that's only spaces, and one with a name too long to send whole
+fill -146 63 4 -120 63 20 stone
+setblock -144 64 6 red_banner[rotation=0]{CustomName:"Home"}
+setblock -142 64 6 red_banner[rotation=0]
+fill -140 64 4 -136 66 4 stone
+setblock -139 65 5 light_blue_wall_banner[facing=south]{CustomName:"Shop"}
+setblock -137 65 5 light_blue_wall_banner[facing=south]
+setblock -134 64 6 white_banner[rotation=0]{CustomName:"   "}
+setblock -132 64 6 yellow_banner[rotation=4]{CustomName:"A banner with a name that's far too long to send whole"}
+# A named banner in a tunnel sealed under the ground, so only a cave map shows it, and one sealed in
+# stone, which no map shows
+fill -130 59 8 -122 62 16 stone
+fill -129 60 12 -123 61 12 air
+setblock -126 60 12 lime_banner[rotation=0]{CustomName:"Cave"}
+fill -128 64 16 -124 66 20 stone
+setblock -126 65 18 black_banner[rotation=0]{CustomName:"Hidden"}
+# A named banner in a room in the Nether, and one on a pillar in the End
+execute in minecraft:the_nether run fill -2 99 -2 2 103 2 netherrack hollow
+execute in minecraft:the_nether run fill -1 100 -1 1 102 1 air
+execute in minecraft:the_nether run setblock 0 100 0 purple_banner[rotation=0]{CustomName:"Nether"}
+execute in minecraft:the_end run fill 30 40 30 30 74 30 end_stone
+execute in minecraft:the_end run setblock 30 75 30 magenta_banner[rotation=0]{CustomName:"End"}

@@ -123,7 +123,8 @@ func (c *Container) Worlds() *world.List {
 				c.fatal("couldn't open a world's folder", errslog.Wrap(err, "open folder", "world", config.ID))
 			}
 			worlds = append(worlds, world.New(
-				config.ID, config.Name, config.Key, config.Archived, config.Shown(), config.Listing(), folder,
+				config.ID, config.Name, config.Key, config.Archived, config.Shown(), config.ShowsBanners(),
+				config.Listing(), folder,
 			))
 		}
 		if len(worlds) == 0 {

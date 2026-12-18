@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { MAX_RELIEF_ZOOM } from './camera';
 import {
-  crosshairOn, DEFAULT_SETTINGS, keepFoundResolution, keepSettings, readFoundResolution, readSettings,
+  crosshairOn, DEFAULT_SETTINGS, keepFoundResolution, keepLayers, keepSettings, readFoundResolution, readLayers,
+  readSettings,
 } from './settings';
 
 // A stand-in for the browser's storage, which tests don't have
@@ -49,4 +50,12 @@ test('crosshairs are always shown on touch screens if they show by themselves, a
   expect(crosshairOn('never')).toBe('never');
   touch(false);
   expect(crosshairOn('auto')).toBe('turning');
+});
+
+test("the layers that were kept are read back, and they're all on until then", () => {
+  expect(readLayers()).toEqual({ players: true, banners: true });
+  keepLayers({ players: false, banners: true });
+  expect(readLayers()).toEqual({ players: false, banners: true });
+  localStorage.setItem('scry.layers', JSON.stringify({ players: 'no' }));
+  expect(readLayers()).toEqual({ players: true, banners: true });
 });

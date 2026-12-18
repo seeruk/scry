@@ -25,7 +25,8 @@ storage:
 # key, and visitors can't see the time on its server.
 #
 # Visitors see the players that a world's connector sends, unless `show_players` is false, and how
-# they're doing (e.g. their health), unless `show_player_stats` is false.
+# they're doing (e.g. their health), unless `show_player_stats` is false. They see the named banners
+# that it sends too, unless `show_banners` is false.
 #
 # Selected controls are green, unless a world has its own `accent`, as a colour like `#a4cc87`. Its
 # `maps` can each have their own `accent` too, and a `name` other than the one in its connector's

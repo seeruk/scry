@@ -1,15 +1,20 @@
 import {
-  type ComponentType, type ReactNode, type SVGProps, useEffect, useLayoutEffect, useRef, useSyncExternalStore,
+  type ComponentType, type ReactNode, type SVGProps, useEffect, useLayoutEffect, useRef, useState,
+  useSyncExternalStore,
 } from 'react';
 import type { MapState, WorldMap } from '../map/map';
 import { isMiddle, type Point, SCREEN_MIDDLE } from '../map/picks';
 import { crosshairOn } from '../map/settings';
+import { BannerMarkers, BannersButton, BannersList } from './Banners';
 import { CameraControls } from './CameraControls';
 import { useEvery, useMediaQuery, useOpenPanel } from './hooks';
-import { Close, Eye, Keyboard, MapIcon, SettingsCog, Users } from './icons';
-import { Following, Markers, PlayersButton, PlayersList } from './Players';
+import { Close, Eye, Keyboard, MapIcon, MapPin, SettingsCog } from './icons';
+import { Following, PlayerMarkers, PlayersButton, PlayersList } from './Players';
 import { SettingsPanel } from './SettingsPanel';
-import { CopyLink, Shortcuts, shownTimes, TimeButton, TimePicker, ViewPicker } from './ViewControls';
+import {
+  CopyLink, LayersButton, LayersPicker, MARKER_KIND_NAMES, type MarkerKind, markerKinds, Shortcuts, shownTimes,
+  TimeButton, TimePicker, ViewPicker,
+} from './ViewControls';
 import { MapPicker, WorldPanel } from './WorldPanel';
 
 // FRAME_RATE_DELAY is how often the frame rate's shown again, in milliseconds
@@ -29,8 +34,10 @@ const ARROW_INSET = 20;
 // DEFAULT_ACCENT is the colour of selected controls, unless the shown world or map has its own
 const DEFAULT_ACCENT = '#a4cc87';
 
-// Opened is which of the panels over the map is open
-type Opened = 'maps' | 'players' | 'view' | 'time' | 'shortcuts' | 'settings';
+// Opened is which of the panels over the map is open. Phones have one for markers, where wider
+// screens have one for players and another for banners.
+type Opened = 'maps' | 'players' | 'banners' | 'markers' | 'view' | 'time' | 'layers' | 'shortcuts' | 'settings';
+
 
 // Tab is one of the tabs along the bottom on a phone, and the panel it opens
 interface Tab {
@@ -41,7 +48,7 @@ interface Tab {
 
 const TABS: Tab[] = [
   { opens: 'maps', name: 'Maps', icon: MapIcon },
-  { opens: 'players', name: 'Players', icon: Users },
+  { opens: 'markers', name: 'Markers', icon: MapPin },
   { opens: 'view', name: 'View', icon: Eye },
   { opens: 'settings', name: 'Settings', icon: SettingsCog },
 ];
@@ -55,7 +62,8 @@ export function Controls({ map }: { map: WorldMap }) {
   const panels = { map, state, opened, toggle, close };
   return <>
     <Message state={state} />
-    <Markers map={map} state={state} />
+    <BannerMarkers map={map} state={state} />
+    <PlayerMarkers map={map} state={state} />
     <Crosshairs state={state} />
     <div className="corner top-left">
       <WorldPanel map={map} state={state} open={opened === 'maps'} onOpen={() => toggle('maps')} />
@@ -64,11 +72,17 @@ export function Controls({ map }: { map: WorldMap }) {
       </Popover>}
     </div>
     <div className="top-middle"><Following map={map} state={state} /></div>
-    {/* Phones open the players from their tab along the bottom */}
+    {/* Phones open the players and banners from their tab along the bottom */}
     {!narrow && <div className="corner top-right">
-      <PlayersButton state={state} open={opened === 'players'} onClick={() => toggle('players')} />
+      <div className="corner-buttons">
+        <BannersButton state={state} open={opened === 'banners'} onClick={() => toggle('banners')} />
+        <PlayersButton state={state} open={opened === 'players'} onClick={() => toggle('players')} />
+      </div>
       {opened === 'players' && <Popover label="Players" side="right" opens="down">
         <PlayersList map={map} state={state} />
+      </Popover>}
+      {opened === 'banners' && <Popover label="Banners" side="right" opens="down">
+        <BannersList map={map} state={state} />
       </Popover>}
     </div>}
     <CameraControls map={map} state={state} />
@@ -95,6 +109,9 @@ function Toolbar({ map, state, opened, toggle, close }: Panels) {
     {opened === 'time' && <Popover label="Time" side="right" opens="up">
       <TimePicker map={map} state={state} onPicked={close} />
     </Popover>}
+    {opened === 'layers' && <Popover label="Layers" side="right" opens="up">
+      <LayersPicker map={map} state={state} />
+    </Popover>}
     {opened === 'shortcuts' && <Popover label="Keyboard shortcuts" side="right" opens="up">
       <Shortcuts />
     </Popover>}
@@ -108,6 +125,7 @@ function Toolbar({ map, state, opened, toggle, close }: Panels) {
         <TimeButton state={state} open={opened === 'time'} onClick={() => toggle('time')} />
       </>}
       <span className="divider" />
+      <LayersButton state={state} open={opened === 'layers'} onClick={() => toggle('layers')} />
       <CopyLink />
       <button className="icon-button" aria-label="Keyboard shortcuts" title="Keyboard shortcuts"
         aria-expanded={opened === 'shortcuts'} onClick={() => toggle('shortcuts')}>
@@ -124,12 +142,14 @@ function Toolbar({ map, state, opened, toggle, close }: Panels) {
 // PhoneControls are the tabs along the bottom of a phone's screen, and the sheet that the open
 // one shows above them
 function PhoneControls({ map, state, opened, toggle, close }: Panels) {
-  const tabs = TABS.filter(({ opens }) => opens !== 'players' || state.players);
+  // Which kind of markers are listed is kept while the page is open, even when the sheet's closed
+  const [listed, setListed] = useState<MarkerKind>('players');
+  const tabs = TABS.filter(({ opens }) => opens !== 'markers' || markerKinds(state).length > 0);
   const open = tabs.find(({ opens }) => opens === opened);
   return <>
     {open && <Sheet title={open.name} onClose={close}>
       {open.opens === 'maps' && <MapPicker map={map} state={state} onPicked={close} />}
-      {open.opens === 'players' && <PlayersList map={map} state={state} />}
+      {open.opens === 'markers' && <MarkersSheet map={map} state={state} listed={listed} onList={setListed} />}
       {open.opens === 'view' && <ViewSheet map={map} state={state} />}
       {open.opens === 'settings' && <SettingsPanel map={map} state={state} />}
     </Sheet>}
@@ -142,6 +162,28 @@ function PhoneControls({ map, state, opened, toggle, close }: Panels) {
   </>;
 }
 
+// MarkersSheet lists the players or the banners in the shown world, on a phone, with a switch
+// between them if it has both
+function MarkersSheet({ map, state, listed, onList }: {
+  map: WorldMap;
+  state: MapState;
+  listed: MarkerKind;
+  onList: (kind: MarkerKind) => void;
+}) {
+  const kinds = markerKinds(state);
+  const shown = kinds.includes(listed) ? listed : kinds[0];
+  return <div className="markers-sheet">
+    {kinds.length > 1 && <div className="segmented" role="group" aria-label="Markers">
+      {kinds.map(kind =>
+        <button key={kind} aria-pressed={shown === kind} onClick={() => onList(kind)}>
+          {MARKER_KIND_NAMES[kind]}
+        </button>)}
+    </div>}
+    {shown === 'players' && <PlayersList map={map} state={state} />}
+    {shown === 'banners' && <BannersList map={map} state={state} />}
+  </div>;
+}
+
 // ViewSheet has how the map's shown, on a phone
 function ViewSheet({ map, state }: { map: WorldMap; state: MapState }) {
   return <div className="view-sheet">
@@ -149,6 +191,10 @@ function ViewSheet({ map, state }: { map: WorldMap; state: MapState }) {
     {shownTimes(state).length > 0 && <TimePicker map={map} state={state} />}
     <CopyLink labelled />
     <Shortcuts />
+    {markerKinds(state).length > 0 && <section className="layers-section" aria-label="Layers">
+      <h2>Layers</h2>
+      <LayersPicker map={map} state={state} />
+    </section>}
   </div>;
 }
 

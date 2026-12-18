@@ -4,6 +4,8 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
+	"strings"
+	"unicode/utf8"
 )
 
 // reader reads the format. Once something's wrong, it keeps the first error, and everything it reads
@@ -76,7 +78,36 @@ func (r *reader) chunk(minY int, states, biomes []string) Chunk {
 	chunk.Light = r.bytes(spacesFaced(chunk.Blocks))
 	r.fluidCorners(chunk.Blocks)
 	chunk.Passages = r.passages(minY)
+	chunk.Banners = r.banners(chunk.Blocks)
 	return chunk
+}
+
+// banners reads a chunk's banners, which are nil if it has none
+func (r *reader) banners(blocks []Block) []Banner {
+	var banners []Banner
+	index := 0
+	for i := range r.number() {
+		step := r.number()
+		if i > 0 && step == 0 {
+			r.fail("two banners for the same block")
+		}
+		if step >= len(blocks)-index {
+			r.fail("banner for a block that isn't there")
+		}
+		colour, name := r.text(), r.text()
+		if len(colour) == 0 || len(colour) > maxColourName {
+			r.fail("banner's colour has no name, or one over %d bytes", maxColourName)
+		}
+		if strings.TrimSpace(name) == "" || utf8.RuneCountInString(name) > maxBannerName {
+			r.fail("banner has no name, or one over %d characters", maxBannerName)
+		}
+		if r.err != nil {
+			return nil
+		}
+		index += step
+		banners = append(banners, Banner{Block: index, Colour: colour, Name: name})
+	}
+	return banners
 }
 
 // passages reads a chunk's passages, which are nil if it has none
@@ -146,12 +177,22 @@ func (r *reader) waterSides(visible Sides) Sides {
 func (r *reader) names() []string {
 	var names []string
 	for range r.number() {
-		names = append(names, string(r.bytes(r.number())))
+		names = append(names, r.text())
 		if r.err != nil {
 			break
 		}
 	}
 	return names
+}
+
+// text reads the number of bytes in some text, then the text, which must be UTF-8.
+func (r *reader) text() string {
+	text := string(r.bytes(r.number()))
+	if !utf8.ValidString(text) {
+		r.fail("text isn't UTF-8")
+		return ""
+	}
+	return text
 }
 
 // nameIn reads an index, and returns the name it's for.

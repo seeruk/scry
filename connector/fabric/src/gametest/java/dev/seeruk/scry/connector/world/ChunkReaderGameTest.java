@@ -3,10 +3,15 @@ package dev.seeruk.scry.connector.world;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.BannerBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.List;
@@ -53,6 +58,39 @@ public class ChunkReaderGameTest {
         });
     }
 
+    @GameTest
+    public void readsLoadedBannerNames(GameTestHelper helper) {
+        final var pos = helper.absolutePos(new BlockPos(1, 1, 1));
+        placeNamedBanner(helper.getLevel(), pos, "Home");
+
+        final var reading = read(helper.getLevel(), ChunkPos.containing(pos));
+        helper.succeedWhen(() -> {
+            helper.assertTrue(reading.isDone(), "Still reading");
+            helper.assertValueEqual(bannerName(reading.join(), pos), "Home", "name");
+        });
+    }
+
+    @GameTest(maxTicks = 400)
+    public void readsSavedBannerNames(GameTestHelper helper) {
+        final var level = helper.getLevel();
+        final var pos = helper.absolutePos(new BlockPos(6000, 1, 6000));
+        final var chunk = ChunkPos.containing(pos);
+        // This only loads the chunk for a moment
+        placeNamedBanner(level, pos, "Home");
+
+        helper.startSequence()
+            .thenWaitUntil(() -> helper.assertFalse(isLoaded(level, chunk), "Still loaded"))
+            .thenExecute(() -> {
+                // It isn't always saved by the time it's unloaded
+                level.save(null, true, false);
+                final var reading = read(level, chunk);
+                helper.succeedWhen(() -> {
+                    helper.assertTrue(reading.isDone(), "Still reading");
+                    helper.assertValueEqual(bannerName(reading.join(), pos), "Home", "name");
+                });
+            });
+    }
+
     @GameTest(maxTicks = 400)
     public void readsChunksSavedWithTheWrongPosition(GameTestHelper helper) {
         final var level = helper.getLevel();
@@ -89,7 +127,7 @@ public class ChunkReaderGameTest {
     private static CompletableFuture<Map<ChunkPos, ChunkCopy>> read(ServerLevel level, ChunkPos pos) {
         return CompletableFuture.supplyAsync(() -> {
             try {
-                return new ChunkReader(level).read(List.of(pos));
+                return new ChunkReader(level, true).read(List.of(pos));
             } catch (InterruptedException e) {
                 throw new IllegalStateException(e);
             }
@@ -101,6 +139,20 @@ public class ChunkReaderGameTest {
             .sections()
             .get(SectionPos.blockToSectionCoord(pos.getY()))
             .getBlockState(pos.getX() & 15, pos.getY() & 15, pos.getZ() & 15);
+    }
+
+    // As an anvil names it, then it's placed
+    private static void placeNamedBanner(ServerLevel level, BlockPos pos, String name) {
+        final var item = new ItemStack(Items.BANNER.red());
+        item.set(DataComponents.CUSTOM_NAME, Component.literal(name));
+        level.setBlockAndUpdate(pos, Blocks.BANNER.red().defaultBlockState());
+        final var banner = (BannerBlockEntity) level.getBlockEntity(pos);
+        banner.applyComponentsFromItemStack(item);
+        banner.setChanged();
+    }
+
+    private static String bannerName(Map<ChunkPos, ChunkCopy> chunks, BlockPos pos) {
+        return chunks.get(ChunkPos.containing(pos)).bannerNames().get(pos).getString();
     }
 
     private static boolean isLoaded(ServerLevel level, ChunkPos pos) {

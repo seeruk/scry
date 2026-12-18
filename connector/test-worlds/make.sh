@@ -9,6 +9,9 @@
 # from a fixed seed, in every dimension, and 2,048 blocks across around 0, 0. With `world` and a
 # zip of a world someone's played, it imports that world as it is, in a store of its own too.
 #
+# The test worlds have a cave map of the Overworld too, as well as the maps the connector has by
+# default.
+#
 # The server runs the game version in git (`vcsVersion` in settings.gradle.kts). With `--version`
 # first, it runs another of the game versions listed there, e.g. `--version 26.4.1`.
 set -euo pipefail
@@ -84,6 +87,27 @@ asset_pack:
 import:
   chunks_per_second: 400
 EOF
+  if [[ $worlds == tests ]]; then
+    cat >> "$run/config/scry/config.yml" <<EOF
+maps:
+  - id: overworld
+    name: Overworld
+    dimension: minecraft:overworld
+    kind: surface
+  - id: caves
+    name: Caves
+    dimension: minecraft:overworld
+    kind: cave
+  - id: nether
+    name: Nether
+    dimension: minecraft:the_nether
+    kind: cave
+  - id: end
+    name: End
+    dimension: minecraft:the_end
+    kind: surface
+EOF
+  fi
 }
 
 # start_service builds the service, and starts it with an empty store, and a config with its world
@@ -237,7 +261,7 @@ make_scenes() {
   if tail -n +"$((before + 1))" "$log" | grep -iE "$failed"; then
     fail "Some of the scenes' commands failed. Its log is in $log"
   fi
-  import_world overworld 30 nether 200 end 200
+  import_world overworld 30 caves 30 nether 200 end 200
   stop_server
 }
 
@@ -248,8 +272,8 @@ make_debug() {
   console "forceload add 0 0 255 255" "forceload add 256 0 511 255" \
     "forceload add 0 256 255 511" "forceload add 256 256 511 511"
   sleep 30
-  # Its Nether and End haven't been explored, so only the Overworld's waited for
-  import_world overworld 1024
+  # Its Nether and End haven't been explored, so only the Overworld's maps are waited for
+  import_world overworld 1024 caves 1024
   stop_server
 }
 

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { cornerTurn, FingerTwist, type GestureTarget, HeldKeys, twistOf } from './gestures';
+import { cornerTurn, FingerTwist, type GestureTarget, HeldKeys, Taps, twistOf } from './gestures';
 
 interface Moved {
   right: number;
@@ -134,4 +134,30 @@ test('fingers that touch or leave the screen start their twist again', () => {
   twist.forget();
   expect(twist.twistBy(0.1)).toBe(0);
   expect(twist.isTurning()).toBe(false);
+});
+
+const point = (clientX: number, clientY: number) => ({ clientX, clientY });
+
+test("a quick touch that doesn't move far is a tap", () => {
+  const taps = new Taps();
+  taps.touchDown(1, point(100, 100), 0);
+  taps.touchMove(1, point(105, 103));
+  expect(taps.touchUp(1, 200)).toBe(true);
+});
+
+test("a touch that moves the map, or lasts too long, isn't a tap", () => {
+  const taps = new Taps();
+  taps.touchDown(1, point(100, 100), 0);
+  taps.touchMove(1, point(120, 100));
+  expect(taps.touchUp(1, 200)).toBe(false);
+  taps.touchDown(2, point(100, 100), 1000);
+  expect(taps.touchUp(2, 2000)).toBe(false);
+});
+
+test("neither finger of a pinch taps, even if one's let go first", () => {
+  const taps = new Taps();
+  taps.touchDown(1, point(100, 100), 0);
+  taps.touchDown(2, point(200, 200), 10);
+  expect(taps.touchUp(2, 100)).toBe(false);
+  expect(taps.touchUp(1, 150)).toBe(false);
 });

@@ -23,10 +23,11 @@ import java.util.Optional;
  * @param changes How changes are sent.
  * @param status How the status is sent.
  * @param players What's sent about players.
+ * @param banners What's sent about banners.
  */
 public record ConnectorConfig(
     Service service, List<MapSettings> maps, List<DimensionSettings> dimensions, AssetPack assetPack, Imports imports,
-    Changes changes, Status status, Players players
+    Changes changes, Status status, Players players, Banners banners
 ) {
     static final Codec<ConnectorConfig> CODEC = RecordCodecBuilder.create(instance -> instance.group(
         Service.CODEC.fieldOf("service").forGetter(ConnectorConfig::service),
@@ -38,7 +39,8 @@ public record ConnectorConfig(
         Imports.CODEC.fieldOf("import").forGetter(ConnectorConfig::imports),
         Changes.CODEC.fieldOf("changes").forGetter(ConnectorConfig::changes),
         Status.CODEC.fieldOf("status").forGetter(ConnectorConfig::status),
-        Players.CODEC.fieldOf("players").forGetter(ConnectorConfig::players)
+        Players.CODEC.fieldOf("players").forGetter(ConnectorConfig::players),
+        Banners.CODEC.fieldOf("banners").forGetter(ConnectorConfig::banners)
     ).apply(instance, ConnectorConfig::new));
 
     private static DataResult<List<MapSettings>> checkMapIds(List<MapSettings> maps) {
@@ -256,5 +258,14 @@ public record ConnectorConfig(
             Codec.BOOL.fieldOf("show").forGetter(Players::shown),
             Codec.BOOL.fieldOf("show_stats").forGetter(Players::statsShown)
         ).apply(instance, Players::new));
+    }
+
+    /**
+     * @param shown Whether named banners are sent at all.
+     */
+    public record Banners(boolean shown) {
+        static final Codec<Banners> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+            Codec.BOOL.fieldOf("show").forGetter(Banners::shown)
+        ).apply(instance, Banners::new));
     }
 }

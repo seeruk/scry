@@ -64,6 +64,15 @@ func TestLoadConfig(t *testing.T) {
 		must.Eq(t, status.Shown{Players: false, Stats: true}, config.Worlds[2].Shown())
 	})
 
+	t.Run("should show banners unless they're turned off", func(t *testing.T) {
+		config, err := LoadConfig(writeConfig(t, "worlds: ["+
+			"{id: one, name: One, key: one-key}, "+
+			"{id: two, name: Two, key: two-key, show_banners: false}]"))
+		must.NoError(t, err)
+		must.True(t, config.Worlds[0].ShowsBanners())
+		must.False(t, config.Worlds[1].ShowsBanners())
+	})
+
 	t.Run("should list a world's maps as its config says", func(t *testing.T) {
 		config, err := LoadConfig(writeConfig(t, "worlds: [{id: one, name: One, key: one-key, accent: '#A4CC87', "+
 			"maps: [{id: nether, name: The Nether, accent: '#d97878'}, {id: end, name: The End}], "+

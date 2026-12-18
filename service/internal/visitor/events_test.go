@@ -59,6 +59,17 @@ func TestHandler_events(t *testing.T) {
 		must.Eq(t, "", online.id)
 	})
 
+	t.Run("should say whenever banners change", func(t *testing.T) {
+		handler, one, _ := newHandler(t)
+		events, _ := openReadyEvents(t, handler)
+
+		storeBanner(t, one, "overworld", "Home")
+		banners := events.next(t)
+
+		must.Eq(t, "banners", banners.name)
+		must.Eq(t, "", banners.id)
+	})
+
 	t.Run("should leave out maps that visitors can't see", func(t *testing.T) {
 		handler, one, _ := newHandler(t)
 		events, _ := openReadyEvents(t, handler)

@@ -22,7 +22,7 @@ import java.util.zip.GZIPOutputStream;
  * Writes chunks to send to the service, in the format that {@code docs/chunk-format.md} describes.
  */
 public final class ChunkMessage {
-    static final int FORMAT = 3;
+    static final int FORMAT = 4;
 
     private static final int LAYER = 16 * 16;
     // The bit in a block's sides that says it has some that show water
@@ -103,6 +103,7 @@ public final class ChunkMessage {
         addFluidCorners(chunk);
         // Passages are always left out (see ADR 0014)
         writeNumber(chunks, 0);
+        addBanners(chunk);
     }
 
     private void addFluidCorners(VisibleChunk chunk) {
@@ -118,6 +119,17 @@ public final class ChunkMessage {
                     chunks.write(corners >>> corner * 8);
                 }
             }
+        }
+    }
+
+    private void addBanners(VisibleChunk chunk) {
+        writeNumber(chunks, chunk.banners().size());
+        var last = 0;
+        for (final var banner : chunk.banners()) {
+            writeNumber(chunks, banner.block() - last);
+            last = banner.block();
+            writeText(chunks, banner.colour());
+            writeText(chunks, banner.name());
         }
     }
 
@@ -150,10 +162,15 @@ public final class ChunkMessage {
     private static void writeNames(ByteArrayOutputStream out, List<String> names) {
         writeNumber(out, names.size());
         for (final var name : names) {
-            final var bytes = name.getBytes(StandardCharsets.UTF_8);
-            writeNumber(out, bytes.length);
-            out.writeBytes(bytes);
+            writeText(out, name);
         }
+    }
+
+    // As the number of bytes, then the text in UTF-8
+    private static void writeText(ByteArrayOutputStream out, String text) {
+        final var bytes = text.getBytes(StandardCharsets.UTF_8);
+        writeNumber(out, bytes.length);
+        out.writeBytes(bytes);
     }
 
     // As 7 bits in each byte, from the lowest, with the highest bit set if there are more to come

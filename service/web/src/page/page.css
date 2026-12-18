@@ -395,7 +395,7 @@ svg.small {
 }
 
 .picker,
-.players,
+.marker-list,
 .settings,
 .shortcuts {
   display: flex;
@@ -404,7 +404,7 @@ svg.small {
 }
 
 .picker section,
-.players section,
+.marker-list section,
 .settings section {
   display: flex;
   flex-direction: column;
@@ -413,7 +413,7 @@ svg.small {
 
 .picker section + section,
 .dimension + .dimension,
-.players section + section,
+.marker-list section + section,
 .settings section + section {
   border-top: 1px solid var(--border);
 }
@@ -422,12 +422,12 @@ svg.small {
    gap that's above them */
 .picker section + section,
 .dimension + .dimension,
-.players section + section {
+.marker-list section + section {
   padding-top: 8px;
 }
 
 .picker section + section,
-.players section + section {
+.marker-list section + section {
   margin-top: 4px;
 }
 
@@ -542,28 +542,28 @@ button[aria-pressed='true'] .tag {
   color: inherit;
 }
 
-/* Players */
+/* Players and banners */
 
-.players-button {
+.markers-button {
   gap: 8px;
   min-height: 44px;
   padding: 0 12px 0 8px;
 }
 
-.players-button .faces {
+.markers-button .faces {
   display: flex;
 }
 
-.players-button .face + .face {
+.markers-button .face + .face {
   margin-left: -8px;
 }
 
-.players-button .count {
+.markers-button .count {
   font-family: var(--mono);
   font-weight: 500;
 }
 
-.players {
+.marker-list {
   width: 320px;
   max-width: 100%;
 }
@@ -573,30 +573,30 @@ button[aria-pressed='true'] .tag {
   color: var(--muted);
 }
 
-.player {
+.marker-row {
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 4px 0 4px 8px;
 }
 
-.player[data-unplaced] .face,
-.player[data-unplaced] .about {
+.marker-row[data-unplaced] .face,
+.marker-row[data-unplaced] .about {
   opacity: 0.45;
 }
 
-.player-buttons {
+.row-buttons {
   display: flex;
 }
 
-.player .about {
+.marker-row .about {
   display: flex;
   flex: 1;
   flex-direction: column;
   min-width: 0;
 }
 
-.player-name {
+.row-name {
   overflow: hidden;
   font-weight: 500;
   text-overflow: ellipsis;
@@ -687,6 +687,37 @@ button[aria-pressed='true'] .tag {
 
 .marker[data-named] .name {
   visibility: visible;
+}
+
+/* A banner's marker is a dot in its colour, with a dark edge so a light one shows on snow */
+.banner-dot {
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  flex: none;
+  border: 2px solid rgb(0 0 0 / 70%);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 50%);
+}
+
+/* In lists, it's as wide as a player's face, so their names line up */
+.marker-row .banner-dot {
+  margin: 0 8px;
+}
+
+.corner-buttons {
+  display: flex;
+  gap: 8px;
+}
+
+.markers-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.markers-sheet > .segmented {
+  align-self: flex-start;
 }
 
 /* The compass, zooming, and turning */
@@ -869,6 +900,25 @@ kbd {
   cursor: default;
 }
 
+.layers {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 160px;
+  padding: 0 4px;
+}
+
+.layers-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-self: stretch;
+}
+
+.layers-section .layers {
+  padding: 0;
+}
+
 /* Messages and crosshairs over the map */
 
 .message {
@@ -1034,7 +1084,7 @@ kbd {
     padding: 4px 8px 12px;
   }
 
-  .sheet .players,
+  .sheet .marker-list,
   .sheet .settings,
   .sheet .shortcuts,
   .sheet .row {

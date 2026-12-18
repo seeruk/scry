@@ -16,8 +16,11 @@ import java.util.List;
  *     outside of the chunk, and a block's {@link VisibleBlock#INSIDE} faces its own space.
  * @param biomes The ID of the biome at each column's highest visible block, or at the bottom of the
  *     world if the column has none.
+ * @param banners The named banners whose blocks are visible.
  */
-public record VisibleChunk(ChunkPos pos, List<VisibleBlock> blocks, byte[] light, List<String> biomes) {
+public record VisibleChunk(
+    ChunkPos pos, List<VisibleBlock> blocks, byte[] light, List<String> biomes, List<VisibleBanner> banners
+) {
     private static final long MULTIPLIER = 0x9E3779B97F4A7C15L;
 
     /**
@@ -37,6 +40,12 @@ public record VisibleChunk(ChunkPos pos, List<VisibleBlock> blocks, byte[] light
         }
         for (final var biome : biomes) {
             hash = mix(hash, biome.hashCode());
+        }
+        hash = mix(hash, banners.size());
+        for (final var banner : banners) {
+            hash = mix(hash, banner.block());
+            hash = mix(hash, banner.colour().hashCode());
+            hash = mix(hash, banner.name().hashCode());
         }
         return hash;
     }

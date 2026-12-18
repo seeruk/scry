@@ -10,13 +10,16 @@ import (
 )
 
 const (
-	version = 3
+	version = 4
 
 	// maxMessageSize is how big a message can be once it's unzipped. A tile's is about 170 KB, so
 	// it's only to stop a small message from unzipping to more than fits in memory.
 	maxMessageSize = 16 << 20
 	// maxChunks is for the same reason. A tile has up to 64.
 	maxChunks = 1024
+	// maxBannerName is the most characters in a banner's name, and maxColourName the most bytes in
+	// a colour's name, which is far more than a dye's name needs
+	maxBannerName, maxColourName = 50, 32
 )
 
 // ErrVersion is returned for a message in another version of the format.
@@ -143,6 +146,23 @@ func (w *writer) chunk(chunk Chunk, minY int) {
 	w.fluidCorners(chunk.Blocks)
 	w.number(len(chunk.Passages) / passageSides)
 	w.chunks = append(w.chunks, chunk.Passages...)
+	w.banners(chunk.Banners)
+}
+
+func (w *writer) banners(banners []Banner) {
+	w.number(len(banners))
+	last := 0
+	for _, banner := range banners {
+		w.number(banner.Block - last)
+		last = banner.Block
+		w.text(banner.Colour)
+		w.text(banner.Name)
+	}
+}
+
+func (w *writer) text(text string) {
+	w.number(len(text))
+	w.chunks = append(w.chunks, text...)
 }
 
 func (w *writer) fluidCorners(blocks []Block) {

@@ -30,12 +30,15 @@ public final class TileReader {
      * @param cutAbove The Y that everything above is left out of the map, if there is one. On a
      *     cave map, the roof over the highest caves under it is left out too.
      * @param workspace Where to work tiles out.
+     * @param showsBanners Whether named banners are read, or left out of every tile.
      */
-    public TileReader(ServerLevel level, MapKind kind, Optional<Integer> cutAbove, Workspace workspace) {
+    public TileReader(
+        ServerLevel level, MapKind kind, Optional<Integer> cutAbove, Workspace workspace, boolean showsBanners
+    ) {
         this.level = level;
         this.kind = kind;
         this.highestY = cutAbove.orElseGet(() -> highestY(level, kind));
-        this.reader = new ChunkReader(level);
+        this.reader = new ChunkReader(level, showsBanners);
         this.grid = workspace.grid;
         this.light = workspace.light;
         this.sight = workspace.sight;
@@ -84,7 +87,9 @@ public final class TileReader {
                 spaces[i] |= FULL_DAYLIGHT;
             }
         }
-        return new VisibleChunk(chunk.pos(), blocks, spaces, biomesSeen(chunk, blocks, biomes));
+        return new VisibleChunk(
+            chunk.pos(), blocks, spaces, biomesSeen(chunk, blocks, biomes), Banners.visible(chunk, blocks)
+        );
     }
 
     private List<String> biomesSeen(ChunkCopy chunk, List<VisibleBlock> blocks, Biomes biomes) {

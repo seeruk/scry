@@ -2,10 +2,11 @@ import type { DrawnLooks } from '../looks/looks';
 import type { TilePos } from '../tile/mesh';
 import type { Reply, Request } from '../tile/worker';
 import { type Place, readPlace, type Time, type View, writePlace } from './address';
+import { fetchBanners, type NamedBanner } from './banners';
 import { type Angle, Camera, GROUND, MAX_ZOOM, MIN_ZOOM, nextCorner } from './camera';
 import { type Change, ChangeStream } from './changes';
 import { type ClockTime, Clocks, type DayTime, dayTimeOf } from './clocks';
-import { listenForGestures, listenForPointing } from './gestures';
+import { listenForGestures, listenForPointing, listenForTaps } from './gestures';
 import { Glides } from './glides';
 import { type Light, type Lighting, lightAt, mixLight, pinnedTicks } from './lighting';
 import { backgroundOf, type MapDetails, samePlace } from './maps';
@@ -17,8 +18,8 @@ import { easedHeight, type Found, heightNear, isMiddle, type Point, SCREEN_MIDDL
 import { Reliefs } from './reliefs';
 import { MOST_PICKED, type PickedBlock, Renderer } from './renderer';
 import {
-  crosshairOn, keepFoundReliefZoom, keepFoundResolution, keepSettings, readFoundReliefZoom, readFoundResolution,
-  readSettings, type Resolution, type Settings,
+  crosshairOn, keepFoundReliefZoom, keepFoundResolution, keepLayers, keepSettings, type Layers, readFoundReliefZoom,
+  readFoundResolution, readLayers, readSettings, type Resolution, type Settings,
 } from './settings';
 import type { PlayerPlace, PlayerStatus, WorldStatus } from './status';
 import { Tiles } from './tiles';
@@ -73,14 +74,18 @@ const EARLY_FRAME = 4;
 // How far above a player's feet their marker is, in blocks: as high as their eyes are in the game
 const EYE_HEIGHT = 1.62;
 
-// How far in front of a player a block has to be to cover their marker, in blocks
+// How far above the bottom of a banner's block its marker is, in blocks: the middle of the block
+const BANNER_HEIGHT = 0.5;
+
+// How far in front of what's marked a block has to be to cover its marker, in blocks
 const COVERING_GAP = 1;
 
 // How often markers are checked for being covered while they glide, in milliseconds
 const MARKER_PICK_DELAY = 250;
 
-// How close the pointer has to be to a marker to point at it, in CSS pixels
+// How close the pointer has to be to a marker to point at it, and a tap to tap it, in CSS pixels
 const MARKER_REACH = 14;
+const TAP_REACH = 24;
 
 // Where the camera goes in a map it hasn't been to, or in another world, which is its middle
 const MIDDLE = { x: 0, z: 0 };
@@ -126,12 +131,18 @@ export interface MapState {
   connected: boolean | undefined;
   // players is who's playing on the shown world's server, which is undefined if they aren't shown
   players: PlayerStatus[] | undefined;
+  // banners is the named banners on the shown world's maps, sorted by name, which is undefined
+  // until they're loaded
+  banners: NamedBanner[] | undefined;
+  // layers is which kinds of markers are shown on the map
+  layers: Layers;
   // following is the ID of the player the camera follows, if it follows one
   following: string | undefined;
 }
 
-// Marker is where a player's marker is on the screen, and whether something's in front of them.
-// Its name is shown if it's pointed at, or followed.
+// Marker is where a player's or banner's marker is on the screen, by the player's or banner's ID,
+// and whether something's in front of what it marks. Its name is shown if it's pointed at, tapped,
+// followed, or a banner that's just been gone to.
 export interface Marker {
   id: string;
   at: Point;
@@ -154,11 +165,14 @@ export interface Pointed {
 }
 
 // Spot is a point on the screen that's picked: the pointer, the middle of the screen, the point the
-// map was last zoomed or turned around, or a player's marker, with the player's ID
-type Spot = { kind: 'pointer' | 'middle' | 'around'; at: Point } | { kind: 'player'; at: Point; player: string };
+// map was last zoomed or turned around, or a marker, with its ID
+type Spot = { kind: 'pointer' | 'middle' | 'around'; at: Point } | { kind: 'marker'; at: Point; marker: string };
 
-// SPOTS_WITHOUT_PLAYERS is how many spots there can be that aren't players' markers
-const SPOTS_WITHOUT_PLAYERS = 3;
+// SPOTS_WITHOUT_MARKERS is how many spots there can be that aren't markers
+const SPOTS_WITHOUT_MARKERS = 3;
+
+// Position is a point in the world, in blocks
+type Position = [x: number, y: number, z: number];
 
 // Shown is a map that's being shown, with its tiles and reliefs
 interface Shown {
@@ -196,10 +210,15 @@ export class WorldMap {
   // are drawn
   private clocks = new Clocks();
   private glides = new Glides();
-  // markers are where the shown map's players are on the screen, and covered has the IDs of those
-  // that something's in front of
+  // markers are where the shown map's markers are on the screen, markerPlaces where what they mark
+  // is in the world, by their IDs, and covered has the IDs of those that something's in front of
   private markers: Marker[] = [];
+  private markerPlaces = new Map<string, Position>();
   private covered = new Set<string>();
+  // tapped is the ID of the marker that was last tapped, and namedBanner the banner that was last
+  // gone to, until the map's moved, if there are any
+  private tapped: string | undefined;
+  private namedBanner: string | undefined;
   private readonly moveListeners = new Set<() => void>();
   // markerFrame is the frame that markers are moved on, and lastPick is when the spots, with the
   // markers on the screen, were last picked, in milliseconds
@@ -258,7 +277,8 @@ export class WorldMap {
       settings, reliefZoom: this.reliefZoomFor(settings), resolution: this.resolutionFor(settings),
       screenFrameRate: undefined, stage: 'loading', problem: undefined,
       turning: false, turningAround: SCREEN_MIDDLE, turnIsCovered: false,
-      online: undefined, connected: undefined, players: undefined, following: undefined,
+      online: undefined, connected: undefined, players: undefined, banners: undefined, layers: readLayers(),
+      following: undefined,
     };
     this.camera.reliefZoom = this.state.reliefZoom;
     void measureScreenFrame().then(time => {
@@ -275,6 +295,7 @@ export class WorldMap {
     new ResizeObserver(() => this.resize(canvas)).observe(canvas);
     listenForGestures(canvas, this);
     listenForPointing(canvas, pointer => this.pointAt(pointer));
+    listenForTaps(canvas, at => this.tapAt(at));
     // Phones can take the graphics chip away from a page that's in the background. The address has
     // where the map was, so starting again is enough.
     canvas.addEventListener('webglcontextlost', event => event.preventDefault());
@@ -304,7 +325,7 @@ export class WorldMap {
     return () => this.moveListeners.delete(listener);
   };
 
-  // markersOnMap gives where the shown map's players are on the screen
+  // markersOnMap gives where the shown map's markers are on the screen
   markersOnMap = (): readonly Marker[] => this.markers;
 
   // north gives which way north is on the screen, along the ground, in radians clockwise from up
@@ -335,9 +356,11 @@ export class WorldMap {
     return this.renderer.timer.averageTime(performance.now());
   }
 
-  // pan moves the map across the screen by some pixels, and stops following a player
+  // pan moves the map across the screen by some pixels, stops following a player, and stops naming
+  // the banner that was gone to
   pan(right: number, down: number) {
     this.follow(undefined);
+    this.namedBanner = undefined;
     this.zoomStep = undefined;
     this.forgetTurnTarget();
     this.camera.pan(right, down);
@@ -403,6 +426,7 @@ export class WorldMap {
   setWorld(id: string, mapId?: string) {
     if (id === this.state.world?.id) return;
     this.follow(undefined);
+    this.namedBanner = undefined;
     this.showFromList({ world: id, map: mapId });
     this.camera.moveTo(MIDDLE.x, MIDDLE.z);
     this.updateAfterMove();
@@ -410,12 +434,14 @@ export class WorldMap {
 
   // setMap shows another of the world's maps. In a map of the same dimension, the camera's at the
   // same place. In another dimension, it's back where it was last in that map, or at its middle,
-  // unless the settings say to go to the same place. It stops following a player.
+  // unless the settings say to go to the same place. It stops following a player, and naming the
+  // banner that was gone to.
   setMap(id: string) {
     const { world } = this.state;
     const map = world?.maps.find(map => map.id === id);
     if (!world || !map || map === this.shown?.map) return;
     this.follow(undefined);
+    this.namedBanner = undefined;
     const to = this.shown && this.placeIn(map, this.shown.map);
     this.switchMap(world, map);
     if (to) this.camera.moveTo(to.x, to.z);
@@ -424,22 +450,50 @@ export class WorldMap {
 
   // follow keeps a player in the middle of the screen, switching to their dimension's map as they
   // go, until the map's moved or switched by the visitor, or they're no longer on the server. It
-  // stops following if `id` is undefined.
+  // shows players if they're hidden, or stops following if `id` is undefined.
   follow(id: string | undefined) {
     if (id === this.state.following) return;
+    if (id) this.setLayers({ players: true });
     this.changeState({ following: id });
     this.writeAddressSoon();
     this.redraw();
   }
 
   // goToPlayer moves the camera to a player, switching to their dimension's map, and stops
-  // following another
+  // following another. It shows players if they're hidden.
   goToPlayer(id: string) {
     const place = this.glides.placeAt(id, performance.now());
     if (!place) return;
     if (id !== this.state.following) this.follow(undefined);
+    this.setLayers({ players: true });
     this.moveToPlace(place);
     this.updateAfterMove();
+  }
+
+  // goToBanner moves the camera to a banner, on the shown map if it's on it, or else the first
+  // surface map it's on, or else its first map. It names the banner until the map's moved, stops
+  // following a player, and shows banners if they're hidden.
+  goToBanner(banner: NamedBanner) {
+    const { world } = this.state;
+    const maps = world?.maps.filter(map => banner.maps.includes(map.id)) ?? [];
+    const map = maps.find(map => map === this.shown?.map) ?? maps.find(map => map.kind === 'surface') ?? maps[0];
+    if (!world || !map) return;
+    this.follow(undefined);
+    this.setLayers({ banners: true });
+    if (map !== this.shown?.map) this.switchMap(world, map);
+    this.camera.centreOn(...bannerPoint(banner));
+    this.namedBanner = banner.id;
+    this.updateAfterMove();
+  }
+
+  // setLayers shows or hides kinds of markers, and keeps which are shown in the browser
+  setLayers(changes: Partial<Layers>) {
+    const kinds = Object.keys(changes) as (keyof Layers)[];
+    if (kinds.every(kind => this.state.layers[kind] === changes[kind])) return;
+    const layers = { ...this.state.layers, ...changes };
+    keepLayers(layers);
+    this.changeState({ layers });
+    this.moveMarkersSoon();
   }
 
   setView(view: View) {
@@ -535,15 +589,19 @@ export class WorldMap {
     this.changes?.close();
     this.changes = world.archived ? undefined : new ChangeStream(
       world.id, change => this.receiveChange(change), status => this.receiveStatus(status),
-      connected => this.changeState({ connected }),
+      connected => this.changeState({ connected }), () => this.loadBanners(world),
     );
+    // An archived world's banners never change, so they're only loaded once
+    if (world.archived) this.loadBanners(world);
     this.followChangesIfVisible();
     this.renderer.removeLooks();
     const time = this.timeIn(world, this.pickedTime);
     this.changeState({
       world, map: undefined, time, stage: 'loading', problem: undefined, online: undefined, connected: undefined,
-      players: undefined,
+      players: undefined, banners: undefined,
     });
+    this.tapped = undefined;
+    this.namedBanner = undefined;
     this.ask({ kind: 'looks', world: world.id });
   }
 
@@ -799,6 +857,18 @@ export class WorldMap {
     this.moveMarkersSoon();
   }
 
+  // Loads a world's banners, if it's still shown once they're loaded, or tries again in a while if
+  // they can't be
+  private loadBanners(world: WorldDetails) {
+    fetchBanners(world).then(banners => {
+      if (world !== this.state.world) return;
+      this.changeState({ banners });
+      this.moveMarkersSoon();
+    }, () => setTimeout(() => {
+      if (world === this.state.world) this.loadBanners(world);
+    }, RETRY_DELAY));
+  }
+
   // Keeps the times on the clocks, fading the light if the shown map's clock isn't where it was
   // thought to be
   private keepClocks(times: ClockTime[], now: number) {
@@ -868,22 +938,49 @@ export class WorldMap {
     });
   }
 
-  // Works out where the shown map's players are on the screen, and which is pointed at. While they
+  // Works out where the shown map's markers are on the screen, and which are named. While they
   // move, they're picked again every so often, to find which are covered.
   private moveMarkers(now: number) {
-    const dimension = this.shown?.map.dimension;
+    this.markerPlaces = this.markerPlacesAt(now);
+    const { following } = this.state;
     const markers: Marker[] = [];
-    for (const { id } of this.state.players ?? []) {
-      const place = this.glides.placeAt(id, now);
-      if (!place || place.dimension !== dimension) continue;
-      const at = this.camera.screenPointOf(place.x, place.y + EYE_HEIGHT, place.z);
-      markers.push({ id, at, covered: this.covered.has(id), named: id === this.state.following });
+    for (const [id, place] of this.markerPlaces) {
+      const named = id === following || id === this.tapped || id === this.namedBanner;
+      markers.push({ id, at: this.camera.screenPointOf(...place), covered: this.covered.has(id), named });
     }
-    const pointed = this.pointer && nearestMarker(markers, this.pointer);
+    const pointed = this.pointer && nearestMarker(markers, this.pointer, MARKER_REACH);
     if (pointed) pointed.named = true;
     this.markers = markers;
     for (const listener of this.moveListeners) listener();
     if (markers.length > 0 && now - this.lastPick >= MARKER_PICK_DELAY) this.pickSoon();
+  }
+
+  // Gives where each of the shown map's markers is in the world, by its ID, for the layers that are
+  // shown
+  private markerPlacesAt(now: number): Map<string, Position> {
+    const places = new Map<string, Position>();
+    const map = this.shown?.map;
+    const { players = [], banners = [], layers } = this.state;
+    if (!map) return places;
+    if (layers.players) {
+      for (const { id } of players) {
+        const place = this.glides.placeAt(id, now);
+        if (place?.dimension === map.dimension) places.set(id, [place.x, place.y + EYE_HEIGHT, place.z]);
+      }
+    }
+    if (layers.banners) {
+      for (const banner of banners) {
+        if (banner.maps.includes(map.id)) places.set(banner.id, bannerPoint(banner));
+      }
+    }
+    return places;
+  }
+
+  // tapAt names the marker nearest where a finger tapped, if one's near enough, until another's
+  // tapped, or nothing is
+  private tapAt(at: Point) {
+    this.tapped = nearestMarker(this.markers, at, TAP_REACH)?.id;
+    this.moveMarkersSoon();
   }
 
   // Picks the spots again soon, as they or the map have moved
@@ -937,8 +1034,8 @@ export class WorldMap {
     if (this.around && now < this.around.until) spots.push({ kind: 'around', at: this.around.at });
     const onScreen = this.markers.filter(({ at: [right, down] }) =>
       Math.abs(right) <= this.camera.width / 2 && Math.abs(down) <= this.camera.height / 2);
-    for (const { id, at } of onScreen.slice(0, MOST_PICKED - SPOTS_WITHOUT_PLAYERS)) {
-      spots.push({ kind: 'player', at, player: id });
+    for (const { id, at } of onScreen.slice(0, MOST_PICKED - SPOTS_WITHOUT_MARKERS)) {
+      spots.push({ kind: 'marker', at, marker: id });
     }
     return spots;
   }
@@ -975,25 +1072,24 @@ export class WorldMap {
     return seen !== undefined && target !== undefined && Math.abs(seen - target) > COVERED_GAP;
   }
 
-  // Keeps which players' markers were covered by what was picked in front of them, and moves the
-  // markers to show it
+  // Keeps which markers were covered by what was picked in front of them, and moves the markers to
+  // show it
   private recordCovered(blocks: (PickedBlock | undefined)[]) {
-    const now = performance.now();
     this.covered.clear();
     this.picking.forEach((spot, i) => {
-      if (spot.kind === 'player' && this.isCovered(spot.player, blocks[i], now)) this.covered.add(spot.player);
+      if (spot.kind === 'marker' && this.isCovered(spot.marker, blocks[i])) this.covered.add(spot.marker);
     });
     this.moveMarkersSoon();
   }
 
-  // Finds whether a block that was picked at a player's marker is far enough in front of them to
+  // Finds whether a block that was picked at a marker is far enough in front of what it marks to
   // cover it
-  private isCovered(player: string, block: PickedBlock | undefined, now: number): boolean {
-    const place = this.glides.placeAt(player, now);
+  private isCovered(marker: string, block: PickedBlock | undefined): boolean {
+    const place = this.markerPlaces.get(marker);
     if (!block || !place) return false;
     const { camera } = this;
     const blockTowards = camera.towards(block.x + 0.5, block.y + 0.5, block.z + 0.5);
-    return blockTowards - camera.towards(place.x, place.y + EYE_HEIGHT, place.z) > COVERING_GAP;
+    return blockTowards - camera.towards(...place) > COVERING_GAP;
   }
 
   private showPointed(pointed: Pointed | undefined) {
@@ -1157,9 +1253,9 @@ export class WorldMap {
   }
 }
 
-// nearestMarker gives the marker nearest a point on the screen, if one's near enough to point at
-function nearestMarker(markers: Marker[], [right, down]: Point): Marker | undefined {
-  let nearest: Marker | undefined, nearestDistance = MARKER_REACH;
+// nearestMarker gives the marker nearest a point on the screen, if one's within `reach` of it
+function nearestMarker(markers: Marker[], [right, down]: Point, reach: number): Marker | undefined {
+  let nearest: Marker | undefined, nearestDistance = reach;
   for (const marker of markers) {
     const distance = Math.hypot(marker.at[0] - right, marker.at[1] - down);
     if (distance > nearestDistance) continue;
@@ -1167,6 +1263,11 @@ function nearestMarker(markers: Marker[], [right, down]: Point): Marker | undefi
     nearestDistance = distance;
   }
   return nearest;
+}
+
+// bannerPoint gives where a banner's marker is in the world
+function bannerPoint({ x, y, z }: NamedBanner): Position {
+  return [x + 0.5, y + BANNER_HEIGHT, z + 0.5];
 }
 
 // nearestTurnOf gives the yaw that looks the same way as `yaw`, a whole number of turns from it,

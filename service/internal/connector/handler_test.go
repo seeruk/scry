@@ -55,6 +55,24 @@ func TestHandler_chunks(t *testing.T) {
 		must.Nil(t, storedChunk(t, folder, "overworld").Passages)
 	})
 
+	t.Run("should keep banners apart from tiles", func(t *testing.T) {
+		handler, folder := newHandler(t)
+		named := chunk.Chunk{
+			Blocks:  []chunk.Block{{X: 3, Y: 70, Z: 5, State: "minecraft:red_banner[rotation=0]", Sides: chunk.Up}},
+			Light:   []byte{0xF0},
+			Banners: []chunk.Banner{{Block: 0, Colour: "red", Name: "Home"}},
+		}
+		sent, err := chunk.Marshal(chunk.Message{MinY: -64, Chunks: []chunk.Chunk{named}})
+		must.NoError(t, err)
+
+		must.Eq(t, http.StatusNoContent, send(handler, chunksRequest(sent)).Code)
+
+		must.Nil(t, storedChunk(t, folder, "overworld").Banners)
+		banners, err := os.ReadFile(filepath.Join(folder, "worlds/one/maps/overworld/banners.json"))
+		must.NoError(t, err)
+		must.StrContains(t, string(banners), `"name":"Home"`)
+	})
+
 	t.Run("should reply with an error if the chunks can't be stored", func(t *testing.T) {
 		handler, folder := newHandler(t)
 		must.NoError(t, os.WriteFile(filepath.Join(folder, "worlds/one/maps"), nil, 0o600))
@@ -262,7 +280,8 @@ func newHandler(t *testing.T) (http.Handler, string) {
 	open := func(id, key string, archived bool) *world.World {
 		worldFolder, err := opened.OpenFolder("worlds/" + id)
 		must.NoError(t, err)
-		return world.New(id, id, key, archived, status.Shown{Players: true, Stats: true}, world.Listing{}, worldFolder)
+		shown := status.Shown{Players: true, Stats: true}
+		return world.New(id, id, key, archived, shown, true, world.Listing{}, worldFolder)
 	}
 	one, other, old := open("one", "test-key", false), open("other", "other-key", false), open("old", "old-key", true)
 	return NewHandler(world.NewList(one, other, old)), folder

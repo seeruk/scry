@@ -97,7 +97,7 @@ _Avoid_: Void, shadow
 ### What's on a map
 
 **Marker**:
-A point on a **Map** with a name, e.g. a named banner.
+A point on a **Map** with a name, e.g. where a **Player** is, or a named banner.
 _Avoid_: Pin, icon, waypoint
 
 **Area**:

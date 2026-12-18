@@ -61,7 +61,8 @@ public class StatusSenderGameTest {
             new ConnectorConfig.Imports(100),
             new ConnectorConfig.Changes(Duration.ofSeconds(2), Duration.ofSeconds(10), 4),
             new ConnectorConfig.Status(Duration.ofSeconds(1)),
-            new ConnectorConfig.Players(true, true)
+            new ConnectorConfig.Players(true, true),
+            new ConnectorConfig.Banners(true)
         );
     }
 }

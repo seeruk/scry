@@ -75,6 +75,9 @@ type WorldConfig struct {
 	// ShowPlayerStats is whether visitors can see how players are doing, e.g. their health, which
 	// they can if it isn't set.
 	ShowPlayerStats *bool `koanf:"show_player_stats"`
+	// ShowBanners is whether visitors can see the named banners that the world's connector sends,
+	// which they can if it isn't set.
+	ShowBanners *bool `koanf:"show_banners"`
 	// Accent is the colour of selected controls in the world, e.g. "#a4cc87", which is the page's
 	// own if it isn't set.
 	Accent string `koanf:"accent"`
@@ -107,6 +110,11 @@ type DimensionConfig struct {
 // Shown returns what visitors can see of the world's players.
 func (c WorldConfig) Shown() status.Shown {
 	return status.Shown{Players: orTrue(c.ShowPlayers), Stats: orTrue(c.ShowPlayerStats)}
+}
+
+// ShowsBanners returns whether visitors can see the world's named banners.
+func (c WorldConfig) ShowsBanners() bool {
+	return orTrue(c.ShowBanners)
 }
 
 // Listing returns how visitors see the world's maps.

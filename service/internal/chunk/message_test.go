@@ -20,29 +20,33 @@ var (
 		Biomes: allOf("minecraft:plains"),
 		Blocks: []Block{
 			{X: 1, Y: -64, Z: 0, State: "minecraft:stone", Sides: Up},
-			{X: 3, Y: -63, Z: 1, State: "minecraft:stone", Sides: Up},
+			{X: 3, Y: -63, Z: 1, State: "minecraft:red_banner[rotation=0]", Sides: Up},
 			{
 				X: 3, Y: -62, Z: 1, State: "minecraft:seagrass", Sides: Up | Inside, WaterSides: Up,
 				FluidCorners: &FluidCorners{227, 200, 227, 255},
 			},
 		},
-		Light: []byte{0xF0, 0xE4, 0xF0},
+		Light:   []byte{0xF0, 0xE4, 0xF0},
+		Banners: []Banner{{Block: 1, Colour: "red", Name: "Home"}},
 	}
 	plainsBytes = slices.Concat(
-		// Version 3, and -64
-		[]byte{3, 127},
-		[]byte{2, 15}, []byte("minecraft:stone"), []byte{18}, []byte("minecraft:seagrass"),
+		// Version 4, and -64
+		[]byte{4, 127},
+		[]byte{3, 15}, []byte("minecraft:stone"), []byte{32}, []byte("minecraft:red_banner[rotation=0]"),
+		[]byte{18}, []byte("minecraft:seagrass"),
 		[]byte{1, 16}, []byte("minecraft:plains"),
 		// One chunk, at -1 and 70, with the first biome in each column
 		[]byte{1, 1, 0x8C, 1}, make([]byte, 256),
-		// Three blocks, at 1, 275, and 531. The first two are the first state, and the last is the
-		// second, with their tops visible. The last one's inside is too, and its top shows water.
-		[]byte{3, 1, 0x92, 2, 0x80, 2, 0, 0, 1, 2, 2, 0xC2, 2},
+		// Three blocks, at 1, 275, and 531, which are each of the states in turn, with their tops
+		// visible. The last one's inside is too, and its top shows water.
+		[]byte{3, 1, 0x92, 2, 0x80, 2, 0, 1, 2, 2, 2, 0xC2, 2},
 		[]byte{0xF0, 0xE4, 0xF0},
 		// The last block's water has its corners at 227, 200, 227, and 255
 		[]byte{1, 2, 0xE3, 0xC8, 0xE3, 0xFF},
 		// No passages
 		[]byte{0},
+		// One banner, which is the second block, with its colour and name
+		[]byte{1, 1, 3}, []byte("red"), []byte{4}, []byte("Home"),
 	)
 
 	// plainsPassages are the passages that plainsChunk has on a cave map. It's all open but for the
@@ -50,7 +54,12 @@ var (
 	// to every other.
 	plainsPassages = []byte{0x3F, 0x3F, 0x3F, 0x3F, 0x3F, 0x3F}
 	// plainsCaveBytes is plainsBytes with plainsPassages
-	plainsCaveBytes = slices.Concat(plainsBytes[:len(plainsBytes)-1], []byte{1}, plainsPassages)
+	plainsCaveBytes = slices.Concat(
+		plainsBytes[:len(plainsBytes)-plainsBannersSize-1], []byte{1}, plainsPassages,
+		plainsBytes[len(plainsBytes)-plainsBannersSize:],
+	)
+	// plainsBannersSize is how many bytes plainsChunk's banners take, at the end of plainsBytes
+	plainsBannersSize = 11
 )
 
 func TestMarshal(t *testing.T) {
@@ -137,18 +146,20 @@ func TestUnmarshal(t *testing.T) {
 	t.Run("should return an error for a damaged message", func(t *testing.T) {
 		// Where the first biome, and the first block's parts, are in plainsBytes
 		const (
-			biome    = 60
+			biome    = 93
 			position = biome + 257
 			state    = position + 5
 			water    = state + 6
 		)
-		// Where the fluids' corners start, and the passages
-		corners := len(plainsBytes) - 7
-		passages := len(plainsBytes) - 1
+		// Where the fluids' corners start, then the passages, the banners, and the banner's name
+		banners := len(plainsBytes) - plainsBannersSize
+		passages := banners - 1
+		corners := passages - 6
+		name := len(plainsBytes) - 5
 		tests := map[string]func(data []byte) []byte{
 			"not zipped":         func([]byte) []byte { return nil },
 			"biome out of range": func(data []byte) []byte { data[biome] = 1; return data },
-			"state out of range": func(data []byte) []byte { data[state] = 2; return data },
+			"state out of range": func(data []byte) []byte { data[state] = 3; return data },
 			"no water":           func(data []byte) []byte { data[water] = 0; return data },
 			"water on a hidden side": func(data []byte) []byte {
 				data[water] = byte(Up | Down)
@@ -177,6 +188,30 @@ func TestUnmarshal(t *testing.T) {
 			},
 			"passages to a side that isn't one": func(data []byte) []byte {
 				return slices.Replace(data, passages, passages+1, 1, 0x40, 0, 0, 0, 0, 0)
+			},
+			"banner for a block that isn't there": func(data []byte) []byte {
+				data[banners+1] = 3
+				return data
+			},
+			"two banners for one block": func(data []byte) []byte {
+				data[banners] = 2
+				return slices.Concat(data, []byte{0, 3}, []byte("red"), []byte{4}, []byte("Away"))
+			},
+			"banner with no name": func(data []byte) []byte {
+				return slices.Replace(data, name, len(data), 0)
+			},
+			"banner with only spaces in its name": func(data []byte) []byte {
+				return slices.Replace(data, name+1, len(data), ' ', ' ', ' ', ' ')
+			},
+			"banner's name too long": func(data []byte) []byte {
+				return slices.Concat(data[:name], []byte{51}, bytes.Repeat([]byte("a"), 51))
+			},
+			"banner's colour with no name": func(data []byte) []byte {
+				return slices.Replace(data, banners+2, banners+6, 0)
+			},
+			"text that isn't UTF-8": func(data []byte) []byte {
+				data[name+1] = 0xFF
+				return data
 			},
 			"blocks at the same place": func(data []byte) []byte {
 				return slices.Replace(data, position+1, position+3, 0)

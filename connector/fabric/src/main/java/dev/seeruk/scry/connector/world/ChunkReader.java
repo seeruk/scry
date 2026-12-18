@@ -1,19 +1,26 @@
 package dev.seeruk.scry.connector.world;
 
 import net.minecraft.SharedConstants;
+import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.entity.BannerBlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.chunk.storage.SerializableChunkData;
+import net.minecraft.world.level.storage.TagValueInput;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ExecutionException;
@@ -24,13 +31,20 @@ import java.util.concurrent.ExecutionException;
  */
 final class ChunkReader {
     private static final Logger LOGGER = LoggerFactory.getLogger(ChunkReader.class);
+    private static final String BANNER_ID = "minecraft:banner";
 
     private final ServerLevel level;
+    private final boolean readsBannerNames;
     private final ChunkMap storage;
     private final CompoundTag upgradeContext;
 
-    ChunkReader(ServerLevel level) {
+    /**
+     * @param level The dimension to read chunks from.
+     * @param readsBannerNames Whether banners' names are read, or left out of every chunk.
+     */
+    ChunkReader(ServerLevel level, boolean readsBannerNames) {
         this.level = level;
+        this.readsBannerNames = readsBannerNames;
         this.storage = level.getChunkSource().chunkMap;
         this.upgradeContext = ChunkMap.getChunkDataFixContextTag(
             level.dimension(), level.getChunkSource().getGenerator().getTypeNameForDataFixer()
@@ -70,12 +84,27 @@ final class ChunkReader {
         }
     }
 
-    private static ChunkCopy copy(LevelChunk chunk) {
+    private ChunkCopy copy(LevelChunk chunk) {
         final var sections = new HashMap<Integer, LevelChunkSection>();
         for (var i = 0; i < chunk.getSectionsCount(); i++) {
             sections.put(chunk.getSectionYFromSectionIndex(i), chunk.getSection(i).copy());
         }
-        return new ChunkCopy(chunk.getPos(), sections, Optional.empty());
+        return new ChunkCopy(chunk.getPos(), sections, Optional.empty(), bannerNames(chunk));
+    }
+
+    // Names are kept as they are, as working out their text can wait until they're off the main
+    // thread
+    private Map<BlockPos, Component> bannerNames(LevelChunk chunk) {
+        if (!readsBannerNames) {
+            return Map.of();
+        }
+        final var names = new HashMap<BlockPos, Component>();
+        for (final var entity : chunk.getBlockEntities().values()) {
+            if (entity instanceof BannerBlockEntity banner && banner.getCustomName() != null) {
+                names.put(banner.getBlockPos(), banner.getCustomName());
+            }
+        }
+        return names;
     }
 
     private Optional<ChunkCopy> readSaved(ChunkPos pos) throws InterruptedException {
@@ -124,6 +153,25 @@ final class ChunkReader {
         }
 
         final var biomes = Optional.ofNullable(chunk.noiseBiomeChunk()).filter(_ -> isWaitingForUpgrade(chunk));
-        return new ChunkCopy(pos, sections, biomes);
+        return new ChunkCopy(pos, sections, biomes, bannerNames(pos, chunk.blockEntities()));
+    }
+
+    // Reads names as the game does, leaving out any it can't read
+    private Map<BlockPos, Component> bannerNames(ChunkPos pos, List<CompoundTag> blockEntities) {
+        if (!readsBannerNames) {
+            return Map.of();
+        }
+        final var names = new HashMap<BlockPos, Component>();
+        for (final var tag : blockEntities) {
+            if (!tag.getStringOr("id", "").equals(BANNER_ID)) {
+                continue;
+            }
+            final var input = TagValueInput.create(ProblemReporter.DISCARDING, level.registryAccess(), tag);
+            final var name = BlockEntity.parseCustomNameSafe(input, "CustomName");
+            if (name != null) {
+                names.put(BlockEntity.getPosFromTag(pos, tag), name);
+            }
+        }
+        return names;
     }
 }

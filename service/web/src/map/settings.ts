@@ -48,9 +48,16 @@ export const DEFAULT_SETTINGS: Settings = {
 
 const CROSSHAIRS: readonly Crosshair[] = ['auto', 'turning', 'always', 'never'];
 
+// Layers is which kinds of markers a visitor has on the map, which is kept in their browser
+export interface Layers {
+  players: boolean;
+  banners: boolean;
+}
+
 // Where the settings are kept in the browser, and the relief zoom and resolution that have been
 // found to suit it
 const SETTINGS_KEY = 'scry.settings';
+const LAYERS_KEY = 'scry.layers';
 const FOUND_RELIEF_ZOOM_KEY = 'scry.reliefZoom';
 const FOUND_RESOLUTION_KEY = 'scry.resolution';
 
@@ -85,6 +92,17 @@ export function crosshairOn(crosshair: Crosshair): Exclude<Crosshair, 'auto'> {
 // keepSettings keeps the settings in the browser
 export function keepSettings(settings: Settings) {
   writeJson(SETTINGS_KEY, settings);
+}
+
+// readLayers gives the layers kept in the browser, with any that are missing or wrong on
+export function readLayers(): Layers {
+  const kept = readJson(LAYERS_KEY) as Partial<Record<keyof Layers, unknown>>;
+  return { players: kept.players !== false, banners: kept.banners !== false };
+}
+
+// keepLayers keeps the layers in the browser
+export function keepLayers(layers: Layers) {
+  writeJson(LAYERS_KEY, layers);
 }
 
 // readFoundReliefZoom gives the relief zoom that's been found to suit the device, or the default

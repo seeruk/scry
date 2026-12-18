@@ -98,3 +98,8 @@ players:
   show: true
   # Whether each player's health and armour are sent.
   show_stats: true
+
+# Banners that players have named in an anvil are marked on the maps where they can be seen.
+banners:
+  # Whether named banners are sent at all.
+  show: true

@@ -1,7 +1,9 @@
 import { type ComponentType, Fragment, type SVGProps, useEffect, useState } from 'react';
 import type { Time, View } from '../map/address';
 import type { MapState, WorldMap } from '../map/map';
-import { Check, Clock, Link, Moon, Sun } from './icons';
+import type { Layers } from '../map/settings';
+import { Check, Clock, LayersIcon, Link, Moon, Sun } from './icons';
+import { Toggle } from './SettingsPanel';
 
 // How long a link shows as copied, in milliseconds
 const COPIED_TIME = 2000;
@@ -41,6 +43,37 @@ export function ViewPicker({ map, state }: { map: WorldMap; state: MapState }) {
   return <div className="segmented" role="group" aria-label="View">
     {VIEWS.map(({ view, name }) =>
       <button key={view} aria-pressed={state.view === view} onClick={() => map.setView(view)}>{name}</button>)}
+  </div>;
+}
+
+// MarkerKind is a kind of markers, each of which is a layer that can be shown or hidden
+export type MarkerKind = keyof Layers;
+
+export const MARKER_KIND_NAMES: Record<MarkerKind, string> = { players: 'Players', banners: 'Banners' };
+
+// markerKinds gives the kinds of markers that the shown world has: players if its server sends
+// them, and banners if any have been named
+export function markerKinds({ players, banners }: MapState): MarkerKind[] {
+  const kinds: MarkerKind[] = [];
+  if (players) kinds.push('players');
+  if (banners?.length) kinds.push('banners');
+  return kinds;
+}
+
+// LayersButton opens the layers to show or hide, if the shown world has any
+export function LayersButton({ state, open, onClick }: { state: MapState; open: boolean; onClick: () => void }) {
+  if (markerKinds(state).length === 0) return undefined;
+  return <button className="icon-button" aria-label="Layers" title="Layers" aria-expanded={open} onClick={onClick}>
+    <LayersIcon aria-hidden="true" />
+  </button>;
+}
+
+// LayersPicker shows or hides each kind of marker that the shown world has
+export function LayersPicker({ map, state }: { map: WorldMap; state: MapState }) {
+  return <div className="layers" role="group" aria-label="Layers">
+    {markerKinds(state).map(kind =>
+      <Toggle key={kind} label={MARKER_KIND_NAMES[kind]} checked={state.layers[kind]}
+        onChange={shown => map.setLayers({ [kind]: shown })} />)}
   </div>;
 }
 

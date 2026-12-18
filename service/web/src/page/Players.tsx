@@ -1,33 +1,18 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import type { MapState, WorldMap } from '../map/map';
 import { faceAddress, type PlayerStatus } from '../map/status';
 import type { WorldDetails } from '../map/worlds';
+import { useMarkers } from './hooks';
 import { Close, Gps, Heart, MapPin, Users } from './icons';
 
-// Markers show where the players on the shown map are. They're moved as the map draws them, rather
-// than as the state changes, so they keep up with every frame.
-export function Markers({ map, state }: { map: WorldMap; state: MapState }) {
-  const { world, players } = state;
-  const elements = useRef(new Map<string, HTMLElement>());
-  useEffect(() => map.subscribeToMoves(() => {
-    const placed = new Map(map.markersOnMap().map(marker => [marker.id, marker]));
-    for (const [id, element] of elements.current) {
-      const marker = placed.get(id);
-      element.hidden = !marker;
-      if (!marker) continue;
-      element.style.translate = `calc(${marker.at[0]}px - 50%) calc(${marker.at[1]}px - 50%)`;
-      element.toggleAttribute('data-covered', marker.covered);
-      element.toggleAttribute('data-named', marker.named);
-    }
-  }), [map]);
-  if (!world || !players) return undefined;
+// PlayerMarkers show where the players on the shown map are, while players are shown
+export function PlayerMarkers({ map, state }: { map: WorldMap; state: MapState }) {
+  const { world, players, layers } = state;
+  const markerRef = useMarkers(map);
+  if (!world || !players || !layers.players) return undefined;
   return <div className="markers" aria-hidden="true">
     {players.map(player =>
-      <div key={player.id} className="marker" hidden
-        ref={element => {
-          if (element) elements.current.set(player.id, element);
-          else elements.current.delete(player.id);
-        }}>
+      <div key={player.id} className="marker" hidden ref={markerRef(player.id)}>
         <Face world={world.id} player={player} />
         <span className="name">{player.name}</span>
       </div>)}
@@ -42,7 +27,7 @@ const MOST_FACES = 3;
 export function PlayersButton({ state, open, onClick }: { state: MapState; open: boolean; onClick: () => void }) {
   const { world, players } = state;
   if (!world || !players) return undefined;
-  return <button className="panel players-button" aria-expanded={open}
+  return <button className="panel markers-button" aria-expanded={open}
     aria-label={`${players.length} ${players.length === 1 ? 'player' : 'players'}: show who's playing`}
     onClick={onClick}>
     {players.length > 0
@@ -61,7 +46,7 @@ export function PlayersList({ map, state }: { map: WorldMap; state: MapState }) 
   const { world, players } = state;
   if (!world || !players) return undefined;
   if (players.length === 0) return <p className="empty">Nobody's playing.</p>;
-  return <div className="players">
+  return <div className="marker-list">
     {groupsOf(world, players).map(({ id, name, players }) =>
       <section key={id} aria-label={name}>
         <h2>{name}</h2>
@@ -78,13 +63,13 @@ function PlayerRow({ map, state: { world, following }, player }: {
 }) {
   const followed = player.id === following;
   if (!world) return undefined;
-  return <div className="player" data-unplaced={!player.place || undefined}>
+  return <div className="marker-row" data-unplaced={!player.place || undefined}>
     <Face world={world.id} player={player} />
     <div className="about">
-      <span className="player-name">{player.name}</span>
+      <span className="row-name">{player.name}</span>
       <Health player={player} />
     </div>
-    <div className="player-buttons">
+    <div className="row-buttons">
       <button className="icon-button" aria-label={`Go to ${player.name}`} title="Go to them"
         disabled={!player.place} onClick={() => map.goToPlayer(player.id)}>
         <Gps aria-hidden="true" />

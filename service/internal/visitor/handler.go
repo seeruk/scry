@@ -34,6 +34,7 @@ func NewHandler(worlds *world.List, page fs.FS) http.Handler {
 	mux.HandleFunc("GET /assets/", serveAssets(page))
 	mux.HandleFunc("GET /worlds", h.serveWorlds)
 	mux.HandleFunc("GET /worlds/{world}/asset-pack", h.inWorld(serveAssetPack))
+	mux.HandleFunc("GET /worlds/{world}/banners", h.inWorld(serveBanners))
 	mux.HandleFunc("GET /worlds/{world}/biomes", h.inWorld(serveBiomes))
 	mux.HandleFunc("GET /worlds/{world}/events", h.inWorld(serveEvents))
 	mux.HandleFunc("GET /worlds/{world}/faces/{face}", h.inWorld(serveFace))

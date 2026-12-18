@@ -30,12 +30,13 @@ type changedEvent struct {
 	Positions [][2]int `json:"positions"`
 }
 
-// serveEvents sends server-sent events as a world's tiles, reliefs, and status change, for as long
-// as the page keeps the stream open. A page that's reconnecting says when it last heard of a
-// change, with the Last-Event-ID header or a since parameter, and is told about everything that's
+// serveEvents sends server-sent events as a world's tiles, reliefs, status, and banners change, for
+// as long as the page keeps the stream open. A page that's reconnecting says when it last heard of
+// a change, with the Last-Event-ID header or a since parameter, and is told about everything that's
 // changed since then first. A ready event comes once it's caught up, with the time of the latest
 // change as its ID, and each change after that has its time as its ID. The status comes after the
-// ready event, and whenever it changes, with no ID.
+// ready event, and whenever it changes, with no ID. A banners event, with no ID and `{}` as its
+// data, comes whenever any of the world's banners change, if they're shown.
 func serveEvents(w http.ResponseWriter, r *http.Request, shown *world.World) {
 	// Nothing changes in an archived world
 	if shown.Archived {
@@ -52,6 +53,8 @@ func serveEvents(w http.ResponseWriter, r *http.Request, shown *world.World) {
 	defer listener.Close()
 	statusChanged, stopListening := shown.Status.Listen()
 	defer stopListening()
+	bannersChanged, stopListeningToBanners := shownBannersChanged(shown)
+	defer stopListeningToBanners()
 	var missed []change.Change
 	if hasSince {
 		if missed, err = shown.Changes.Since(since); err != nil {
@@ -90,6 +93,8 @@ func serveEvents(w http.ResponseWriter, r *http.Request, shown *world.World) {
 			_, err = io.WriteString(w, ": nothing's changed\n\n")
 		case <-statusChanged:
 			err = sendStatus(w, shown)
+		case <-bannersChanged:
+			_, err = io.WriteString(w, "event: banners\ndata: {}\n\n")
 		case changed, open := <-listener.C:
 			if !open {
 				// It's fallen behind, or the service is stopping, so the page reconnects and catches up
@@ -99,6 +104,15 @@ func serveEvents(w http.ResponseWriter, r *http.Request, shown *world.World) {
 		}
 	}
 	slog.DebugContext(r.Context(), "stopped sending events", "world", shown.ID, "error", err)
+}
+
+// shownBannersChanged returns a channel that's sent to when a world's banners change, which never
+// is if they aren't shown, and a function that stops it
+func shownBannersChanged(shown *world.World) (<-chan struct{}, func()) {
+	if !shown.ShowsBanners {
+		return nil, func() {}
+	}
+	return shown.Banners.Listen()
 }
 
 // sinceOf returns the time a page last heard of a change, if it says

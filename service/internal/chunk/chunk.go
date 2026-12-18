@@ -20,6 +20,18 @@ type Chunk struct {
 	// Passages has which sides of each of its sections open spaces join, from the bottom up, as
 	// FindPassages returns them. It's nil if they haven't been worked out.
 	Passages []byte
+	// Banners has the named banners whose blocks are visible, in the same order as Blocks.
+	Banners []Banner
+}
+
+// Banner is a named banner that can be seen.
+type Banner struct {
+	// Block is the index of the banner's block in the chunk's Blocks.
+	Block int
+	// Colour is the name of the banner's base colour, e.g. "light_blue".
+	Colour string
+	// Name is the banner's name, as plain text.
+	Name string
 }
 
 // Block is a block that's at least partly visible.

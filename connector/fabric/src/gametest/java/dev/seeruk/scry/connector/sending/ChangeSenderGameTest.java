@@ -62,7 +62,7 @@ public class ChangeSenderGameTest {
         final var changed = new ChangedChunks();
         final var caughtUp = Files.createTempFile("scry-changes", ".json");
         final var sender = new ChangeSender(level.getServer(), client, changed, CONFIG, caughtUp);
-        final var reader = new TileReader(level, MapKind.SURFACE, Optional.empty(), new Workspace());
+        final var reader = new TileReader(level, MapKind.SURFACE, Optional.empty(), new Workspace(), true);
         sender.add(new SentMap("changes", level, reader));
 
         // Changes happen in loaded chunks, and this one would otherwise be unloaded between steps

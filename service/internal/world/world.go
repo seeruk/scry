@@ -2,6 +2,7 @@
 package world
 
 import (
+	"github.com/seeruk/scry/service/internal/banner"
 	"github.com/seeruk/scry/service/internal/change"
 	"github.com/seeruk/scry/service/internal/face"
 	"github.com/seeruk/scry/service/internal/looks"
@@ -22,6 +23,8 @@ type World struct {
 	Key string
 	// Archived is whether the world is no longer played, so its connector is refused.
 	Archived bool
+	// ShowsBanners is whether visitors can see the named banners that its connector sends.
+	ShowsBanners bool
 	// Listing is how visitors see the world's maps, where it differs from what its connector sends.
 	Listing Listing
 
@@ -32,6 +35,7 @@ type World struct {
 	Tiles   *tile.Store
 	Looks   *looks.Store
 	Reliefs *relief.Store
+	Banners *banner.Store
 	// ReliefBuilder builds the world's reliefs again when its tiles or looks change.
 	ReliefBuilder *relief.Builder
 	// Changes has when the world's tiles and reliefs have changed.
@@ -58,9 +62,11 @@ type MapListing struct {
 }
 
 // New returns a world with what's stored for it in folder. Its ID, name, key, whether it's
-// archived, what's shown of its players, and its listing are as they are in the service's config.
+// archived, what's shown of its players, whether its banners are shown, and its listing are as they
+// are in the service's config.
 func New(
-	id, name, key string, archived bool, shown status.Shown, listing Listing, folder *storage.Folder,
+	id, name, key string, archived bool, shown status.Shown, showsBanners bool, listing Listing,
+	folder *storage.Folder,
 ) *World {
 	tileStore := tile.NewStore(folder)
 	looksStore := looks.NewStore(folder)
@@ -74,6 +80,7 @@ func New(
 		Name:          name,
 		Key:           key,
 		Archived:      archived,
+		ShowsBanners:  showsBanners,
 		Listing:       listing,
 		Status:        status.NewStore(shown, faceStore.DefaultSkins),
 		Faces:         faceStore,
@@ -81,6 +88,7 @@ func New(
 		Tiles:         tileStore,
 		Looks:         looksStore,
 		Reliefs:       reliefStore,
+		Banners:       banner.NewStore(folder),
 		ReliefBuilder: relief.NewBuilder(tileStore, looksStore, reliefStore, folder, publishReliefs(changes)),
 		Changes:       changes,
 	}

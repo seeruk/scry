@@ -17,8 +17,8 @@ interface ChangeEvent {
   positions: [number, number][];
 }
 
-// ChangeStream follows the changes to a world's tiles, reliefs, and status, from the service. Once
-// it's opened again after it's closed, it's told what changed in between first.
+// ChangeStream follows the changes to a world's tiles, reliefs, status, and banners, from the
+// service. Once it's opened again after it's closed, it's told what changed in between first.
 export class ChangeStream {
   private source: EventSource | undefined;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -27,12 +27,15 @@ export class ChangeStream {
   private seen: string | undefined;
 
   // `receive` is given each change, and `receiveStatus` the status whenever it changes.
-  // `receiveConnected` is told when it's connected to the service, and when it's lost the connection.
+  // `receiveConnected` is told when it's connected to the service, and when it's lost the
+  // connection. `bannersChanged` is told when the banners may have changed, which includes while it
+  // wasn't connected.
   constructor(
     private readonly world: string,
     private readonly receive: (change: Change) => void,
     private readonly receiveStatus: (status: WorldStatus) => void,
     private readonly receiveConnected: (connected: boolean) => void,
+    private readonly bannersChanged: () => void,
   ) {}
 
   // open starts following the changes, if it isn't already
@@ -40,7 +43,11 @@ export class ChangeStream {
     if (this.source || this.retryTimer) return;
     const since = this.seen === undefined ? '' : `?since=${this.seen}`;
     const source = new EventSource(`/worlds/${this.world}/events${since}`);
-    source.addEventListener('ready', event => this.see(event));
+    source.addEventListener('ready', event => {
+      this.see(event);
+      this.bannersChanged();
+    });
+    source.addEventListener('banners', () => this.bannersChanged());
     source.addEventListener('tiles', event => this.receive(readChange('tiles', this.see(event))));
     source.addEventListener('reliefs', event => this.receive(readChange('reliefs', this.see(event))));
     source.addEventListener('status', event => this.receiveStatus(JSON.parse(event.data) as WorldStatus));

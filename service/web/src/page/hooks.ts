@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import type { Marker, WorldMap } from '../map/map';
 
 // useMediaQuery gives whether a media query matches, as it changes
 export function useMediaQuery(query: string): boolean {
@@ -20,6 +21,35 @@ export function useEvery<Value>(delay: number, read: () => Value): Value {
     return () => clearInterval(timer);
   }, [delay]);
   return read();
+}
+
+// useMarkers moves the elements of markers as the map draws them, rather than as the state changes,
+// so they keep up with every frame. It gives the ref for a marker's element, by the marker's ID.
+export function useMarkers(map: WorldMap): (id: string) => (element: HTMLElement | null) => void {
+  const elements = useRef(new Map<string, HTMLElement>());
+  useEffect(() => map.subscribeToMoves(() => {
+    const placed = new Map(map.markersOnMap().map(marker => [marker.id, marker]));
+    for (const [id, element] of elements.current) moveMarker(element, placed.get(id));
+  }), [map]);
+  return useCallback(id => element => {
+    if (!element) {
+      elements.current.delete(id);
+      return;
+    }
+    elements.current.set(id, element);
+    // A new one goes where it is straight away, rather than on the next move
+    moveMarker(element, map.markersOnMap().find(marker => marker.id === id));
+  }, [map]);
+}
+
+// moveMarker moves a marker's element to where the marker is on the screen, or hides it if it isn't
+// on the map
+function moveMarker(element: HTMLElement, marker: Marker | undefined) {
+  element.hidden = !marker;
+  if (!marker) return;
+  element.style.translate = `calc(${marker.at[0]}px - 50%) calc(${marker.at[1]}px - 50%)`;
+  element.toggleAttribute('data-covered', marker.covered);
+  element.toggleAttribute('data-named', marker.named);
 }
 
 // FOCUSABLE picks the controls that Tab stops at, unless they're in something that's `inert`

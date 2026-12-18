@@ -166,6 +166,15 @@ func storeChunks(from *world.World, r *http.Request, body []byte) (int, error) {
 	if err != nil {
 		return http.StatusInternalServerError, err
 	}
+	// Banners are kept on their own, so they're left out of tiles
+	err = from.Banners.ReplaceChunks(r.Context(), mapID, message)
+	if errors.Is(err, tile.ErrMapID) {
+		return http.StatusNotFound, err
+	}
+	if err != nil {
+		return http.StatusInternalServerError, err
+	}
+	leaveOutBanners(message)
 	setPassages(message, shown.Kind)
 
 	// Some tiles may have changed even if there's an error
@@ -182,6 +191,13 @@ func storeChunks(from *world.World, r *http.Request, body []byte) (int, error) {
 	}
 	slog.DebugContext(r.Context(), "stored chunks", "world", from.ID, "map", mapID, "chunks", len(message.Chunks))
 	return http.StatusNoContent, nil
+}
+
+// leaveOutBanners takes the banners out of each chunk
+func leaveOutBanners(message chunk.Message) {
+	for i := range message.Chunks {
+		message.Chunks[i].Banners = nil
+	}
 }
 
 // setPassages works out the passages through each chunk's sections on cave maps, replacing any that

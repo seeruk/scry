@@ -76,7 +76,8 @@ function Choice<Value extends string | number>({ label, value, options, onChange
   </div>;
 }
 
-function Toggle({ label, checked, disabled = false, onChange }: {
+// Toggle is a checkbox with its label, which can be clicked anywhere on its row
+export function Toggle({ label, checked, disabled = false, onChange }: {
   label: string;
   checked: boolean;
   disabled?: boolean;

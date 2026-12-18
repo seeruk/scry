@@ -64,7 +64,8 @@ public class ChunkSenderGameTest {
             new ConnectorConfig.Imports(100_000),
             new ConnectorConfig.Changes(Duration.ofSeconds(2), Duration.ofSeconds(10), 4),
             new ConnectorConfig.Status(Duration.ofSeconds(1)),
-            new ConnectorConfig.Players(true, true)
+            new ConnectorConfig.Players(true, true),
+            new ConnectorConfig.Banners(true)
         );
         final var sender = new ChunkSender(server, client, config, new ChangedChunks());
         sender.startAgain();

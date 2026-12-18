@@ -313,8 +313,8 @@ func newHandler(t *testing.T) (http.Handler, *world.World, string) {
 	must.NoError(t, err)
 
 	shown := status.Shown{Players: true, Stats: true}
-	one := world.New("one", "One", "one-key", false, shown, world.Listing{}, oneFolder)
-	old := world.New("old", "Old", "", true, shown, world.Listing{}, oldFolder)
+	one := world.New("one", "One", "one-key", false, shown, true, world.Listing{}, oneFolder)
+	old := world.New("old", "Old", "", true, shown, true, world.Listing{}, oldFolder)
 	return NewHandler(world.NewList(one, old), fstest.MapFS{}), one, folder
 }
 

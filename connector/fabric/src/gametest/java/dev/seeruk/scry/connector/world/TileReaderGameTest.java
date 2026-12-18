@@ -15,9 +15,10 @@ public class TileReaderGameTest {
         // Generates it, so that it's been explored
         nether.getChunk(0, 0);
 
+        final var reader = new TileReader(nether, MapKind.CAVE, Optional.empty(), new Workspace(), true);
         final var reading = CompletableFuture.supplyAsync(() -> {
             try {
-                return new TileReader(nether, MapKind.CAVE, Optional.empty(), new Workspace()).read(new Tile(0, 0));
+                return reader.read(new Tile(0, 0));
             } catch (InterruptedException e) {
                 throw new IllegalStateException(e);
             }
