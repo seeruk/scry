@@ -60,6 +60,7 @@ export function Controls({ map }: { map: WorldMap }) {
   const narrow = useMediaQuery(NARROW);
   const { opened, toggle, close } = useOpenPanel<Opened>();
   useAccent(state);
+  useTitle(state);
   const panels = { map, state, opened, toggle, close };
   return <>
     <Message state={state} />
@@ -265,6 +266,14 @@ function useAccent({ world, map }: MapState) {
     root.setProperty('--accent', accent);
     root.setProperty('--on-accent', isLight(accent) ? 'var(--base)' : 'var(--text)');
   }, [accent]);
+}
+
+// useTitle names the page's tab after the shown world, or just Scry until one's shown
+function useTitle({ world }: MapState) {
+  const title = world ? `${world.name} · Scry` : 'Scry';
+  useEffect(() => {
+    document.title = title;
+  }, [title]);
 }
 
 // isLight gives whether a colour, as `#rrggbb`, is light enough for dark text to be read on it

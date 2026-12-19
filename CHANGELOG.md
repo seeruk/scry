@@ -5,7 +5,9 @@ What's changed in each version of Scry, for its connectors and its service, whic
 
 ## Unreleased
 
-No changes yet.
+### Service
+
+- The page's tab is named after the world that's shown, e.g. "Cubic Oasis: Season 2 · Scry".
 
 ## 0.1.0
 
