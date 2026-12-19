@@ -3,7 +3,7 @@
 What's changed in each version of Scry, for its connectors and its service, which share a version
 (see ADR 0020).
 
-## Unreleased
+## 0.1.0
 
 The first release, for Fabric servers on 26.4 and 26.4.1, with `scryd` for Linux, macOS, and
 Windows, and a container image.
