@@ -126,7 +126,8 @@ func (b *Builder) Run(ctx context.Context) error {
 		}
 
 		if err := b.build(ctx); err != nil && ctx.Err() == nil {
-			slog.ErrorContext(ctx, "couldn't build reliefs, so import the map again if they're wrong", "error", err)
+			slog.ErrorContext(ctx, "couldn't build reliefs, so if they're wrong, delete the world's "+builtFile+
+				" and restart", "error", err)
 		}
 	}
 }
@@ -166,7 +167,7 @@ func (b *Builder) build(ctx context.Context) error {
 
 	start := time.Now()
 	for mapID, tiles := range outdated {
-		if err := b.buildMap(ctx, mapID, tiles); err != nil {
+		if err := b.buildMap(ctx, mapID, tiles, changed != nil); err != nil {
 			return errslog.Wrap(err, "build reliefs", "map", mapID)
 		}
 		slog.DebugContext(ctx, "built reliefs", "map", mapID, "tiles", len(tiles), "after", time.Since(start))
@@ -266,8 +267,11 @@ func (b *Builder) loadColours() (*Colours, error) {
 }
 
 // buildMap builds the reliefs of a map's tiles, then the levels above them, and says which are
-// different after each level, and if it stops early
-func (b *Builder) buildMap(ctx context.Context, mapID string, tiles map[tile.Pos]bool) error {
+// different after each level, and if it stops early. A relief is only made from the four below it,
+// so it's only built again when one of them is different, unless `everyLevel` is true. That's for
+// when every relief is built again, as one that comes out the same then may be from a build that
+// stopped part way, before the levels above it were built.
+func (b *Builder) buildMap(ctx context.Context, mapID string, tiles map[tile.Pos]bool, everyLevel bool) error {
 	var changed []Pos
 	defer func() { b.tellChanged(mapID, changed) }()
 
@@ -276,15 +280,15 @@ func (b *Builder) buildMap(ctx context.Context, mapID string, tiles map[tile.Pos
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		built, different, err := b.buildFromTile(ctx, mapID, pos)
+		different, err := b.buildFromTile(ctx, mapID, pos)
 		if err != nil {
 			return err
 		}
-		if built {
-			above[PosOfTile(pos).Above()] = true
-		}
 		if different {
 			changed = append(changed, PosOfTile(pos))
+		}
+		if different || everyLevel {
+			above[PosOfTile(pos).Above()] = true
 		}
 	}
 	b.tellChanged(mapID, changed)
@@ -303,7 +307,9 @@ func (b *Builder) buildMap(ctx context.Context, mapID string, tiles map[tile.Pos
 			if different {
 				changed = append(changed, pos)
 			}
-			next[pos.Above()] = true
+			if different || everyLevel {
+				next[pos.Above()] = true
+			}
 		}
 		b.tellChanged(mapID, changed)
 		changed = nil
@@ -319,24 +325,22 @@ func (b *Builder) tellChanged(mapID string, positions []Pos) {
 	}
 }
 
-// buildFromTile builds a tile's relief, and returns whether the tile's there, and whether the
-// relief is different
-func (b *Builder) buildFromTile(ctx context.Context, mapID string, pos tile.Pos) (bool, bool, error) {
+// buildFromTile builds a tile's relief if there's a tile, and returns whether the relief changed
+func (b *Builder) buildFromTile(ctx context.Context, mapID string, pos tile.Pos) (bool, error) {
 	data, err := b.tiles.Read(mapID, pos)
 	if errors.Is(err, fs.ErrNotExist) {
-		return false, false, nil
+		return false, nil
 	}
 	if err != nil {
-		return false, false, err
+		return false, err
 	}
 
 	message, err := chunk.Unmarshal(data)
 	if err != nil {
 		slog.WarnContext(ctx, "left out a damaged tile's relief", "map", mapID, "x", pos.X, "z", pos.Z, "error", err)
-		return false, false, nil
+		return false, nil
 	}
-	different, err := b.reliefs.Replace(mapID, PosOfTile(pos), FromTile(pos, message, b.colours))
-	return true, different, err
+	return b.reliefs.Replace(mapID, PosOfTile(pos), FromTile(pos, message, b.colours))
 }
 
 // buildFromQuarters builds a relief from the four below it, and returns whether it's different

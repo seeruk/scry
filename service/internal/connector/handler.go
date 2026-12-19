@@ -225,8 +225,8 @@ func storeChunks(from *world.World, r *http.Request, body []byte) (int, error) {
 	if errors.Is(err, tile.ErrMapID) {
 		return http.StatusNotFound, err
 	}
-	// Even the reliefs of tiles that are the same are built again, so an import puts back any that
-	// are wrong
+	// Even the reliefs of tiles that are the same are built again, so an import puts back any of
+	// theirs that are wrong
 	from.ReliefBuilder.Outdate(mapID, message.Chunks)
 	if err != nil {
 		return http.StatusInternalServerError, err

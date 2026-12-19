@@ -9,6 +9,8 @@ What's changed in each version of Scry, for its connectors and its service, whic
 
 - The page has an icon, a crystal ball with a map in it, for browsers' tabs and bookmarks, and
   for the Home Screen on iPhones and iPads.
+- Uses much less CPU as players change things. The reliefs above one that comes out the same
+  aren't made again, and reliefs are compressed more quickly, though they're about a tenth bigger.
 
 ## 0.1.1
 

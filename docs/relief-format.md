@@ -72,8 +72,8 @@ the rest is 0:
 ## When they're made
 
 The service makes a tile's relief again shortly after its chunks are stored, along with each level
-above it. Tiles that change close together are made together, so the levels above are only made
-once for all of them.
+above it, up to the first that comes out the same as before. Tiles that change close together are
+made together, so the levels above are only made once for all of them.
 
 Their colours come from the asset pack and biomes, so they're all made again when either changes.
 `reliefs.json` in each world's folder has what its reliefs were last made from. Deleting it has

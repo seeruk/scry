@@ -42,6 +42,19 @@ func TestBuilder(t *testing.T) {
 		must.Eq(t, there|grassGreen, loadRelief(t, b, Pos{Level: 1}).Colours[0])
 	})
 
+	t.Run("should only build a level again where one below it is different", func(t *testing.T) {
+		b := newBuilder(t, true)
+		b.Outdate("overworld", storeChunk(t, b, chunkAt(0, 0, "minecraft:stone")))
+		must.NoError(t, b.build(t.Context()))
+		must.NoError(t, b.folder.Replace("maps/overworld/reliefs/1/0/0.gz", Marshal(Relief{})))
+
+		// The same as before, so its relief is too
+		b.Outdate("overworld", storeChunk(t, b, chunkAt(0, 0, "minecraft:stone")))
+		must.NoError(t, b.build(t.Context()))
+
+		must.Eq(t, 0, loadRelief(t, b, Pos{Level: 1}).Colours[0])
+	})
+
 	t.Run("should say which reliefs are different once they're built", func(t *testing.T) {
 		b := newBuilder(t, true)
 		var changed []Pos
@@ -79,6 +92,23 @@ func TestBuilder(t *testing.T) {
 		b.CheckLooks()
 		must.NoError(t, b.build(t.Context()))
 		must.Eq(t, there|0x102030, loadRelief(t, b, Pos{}).Colours[0])
+	})
+
+	t.Run("should build every level again when the looks change, even above reliefs that are the same", func(t *testing.T) {
+		b := newBuilder(t, true)
+		storeChunk(t, b, chunkAt(0, 0, "minecraft:stone"))
+		b.CheckLooks()
+		must.NoError(t, b.build(t.Context()))
+		// As if building every relief stopped part way, after the tile's was built but not the one
+		// above it
+		must.NoError(t, b.folder.Replace("maps/overworld/reliefs/1/0/0.gz", Marshal(Relief{})))
+
+		// A grass colour of its own for plains, which stone doesn't use
+		storeLooks(t, b, `{"format": 1, "biomes": {"minecraft:plains": {"water": "#000000", "grass": "#102030"}}}`)
+		b.CheckLooks()
+		must.NoError(t, b.build(t.Context()))
+
+		must.Eq(t, there|stoneGrey, loadRelief(t, b, Pos{Level: 1}).Colours[0])
 	})
 
 	t.Run("should not build every relief again when the looks are the same", func(t *testing.T) {

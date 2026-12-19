@@ -58,7 +58,8 @@ func Marshal(relief Relief) []byte {
 	}
 
 	var zipped bytes.Buffer
-	writer, _ := gzip.NewWriterLevel(&zipped, gzip.BestCompression)
+	// The best compression takes about ten times as long, for files about a tenth smaller
+	writer := gzip.NewWriter(&zipped)
 	// Neither can fail when writing to memory
 	_, _ = writer.Write(data)
 	_ = writer.Close()
