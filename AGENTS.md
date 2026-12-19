@@ -28,7 +28,8 @@ its first ten steps are done.
 Run `./gradlew build` in `connector/` to build and test everything in it, for every game version
 in `settings.gradle.kts`. The tests use the game that Gradle downloads, and the connector's game
 tests start a server with it. To run one version's tasks, name its project, e.g.
-`./gradlew :fabric:26.4.1:build`.
+`./gradlew :fabric:26.4.1:build`. Then run `tools/check-jars.sh` to check that no jar has any of
+Mojang's files in it.
 
 Run `go test -race ./...` and `golangci-lint run ./...` in `service/`.
 

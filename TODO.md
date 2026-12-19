@@ -7,8 +7,6 @@ and everything can be imported again.
 
 Like bundle's, but tailored to the connector, the service, and their two licences:
 
-- **CI on every push and pull request,** building and testing the connector for every game version,
-  the service, and the page, with `golangci-lint`.
 - **Scripts for versions and changelogs,** to bump a version as a `-SNAPSHOT`, drop the
   `-SNAPSHOT` to release it, and name a changelog's Unreleased section after the version. Decide
   first whether the connector and the service share a version, or each has its own (they only

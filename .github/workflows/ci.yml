@@ -1,0 +1,96 @@
+name: CI
+
+on:
+  # Every game version is built from main (ADR 0015), so other branches are only built by their
+  # pull requests
+  push:
+    branches: ["main"]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch or pull request replaces a run that hasn't finished
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  connector:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: connector
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 25
+
+      # The basic cache is open source, where the default is a commercial library
+      - uses: gradle/actions/setup-gradle@d9d69bd53b82c40a04b07db222e699e178d0a04e # v6.5.0
+        with:
+          cache-provider: basic
+
+      # Before the build, as switching versions rewrites the code (ADR 0015)
+      - name: Check the vcsVersion is active
+        run: |
+          ./gradlew "Reset active project"
+          if ! git diff --quiet; then
+            git diff --stat
+            echo 'The code is for another game version, so run ./gradlew "Reset active project" in connector/, and commit that' >&2
+            exit 1
+          fi
+
+      # The game tests run with the rest. The build carries on past a failure, so every game
+      # version's failures are listed at the end, not only the first.
+      - name: Build and test
+        run: ./gradlew build --continue
+
+      - name: Check no jar has Mojang's files
+        run: ../tools/check-jars.sh
+
+  service:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: service
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: service/web/package.json
+          cache: npm
+          cache-dependency-path: service/web/package-lock.json
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: service/go.mod
+          cache-dependency-path: service/go.sum
+
+      # The page is built first, as the service has it built in
+      - name: Test and build the page
+        working-directory: service/web
+        run: |
+          npm ci
+          npm test
+          npm run check
+          npm run build
+
+      - name: Test the service
+        run: go test -race ./...
+
+      - uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
+        with:
+          version: v2.16.0
+          working-directory: service
+
+      - name: Build the service
+        run: go build ./cmd/scryd
