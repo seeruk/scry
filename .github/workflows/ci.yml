@@ -32,7 +32,7 @@ jobs:
           java-version: 25
 
       # The basic cache is open source, where the default is a commercial library
-      - uses: gradle/actions/setup-gradle@d9d69bd53b82c40a04b07db222e699e178d0a04e # v6.5.0
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           cache-provider: basic
 
