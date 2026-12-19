@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import dev.seeruk.scry.connector.config.ConnectorConfig;
 import dev.seeruk.scry.connector.looks.Lighting;
+import dev.seeruk.scry.connector.service.Formats;
 import dev.seeruk.scry.connector.service.Retries;
 import dev.seeruk.scry.connector.service.ServiceClient;
 import dev.seeruk.scry.connector.world.TileReader;
@@ -178,6 +179,7 @@ public final class ChunkSender {
             names.add(name);
         }
         final var json = new JsonObject();
+        json.addProperty("format", Formats.MAPS);
         json.add("maps", list);
         json.add("dimensions", names);
         return json.toString();

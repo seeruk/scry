@@ -19,15 +19,23 @@ it's stored when it starts, a version at a time, so the page only ever reads the
 fills in what an older format didn't have as well as it can, and each one is tested against what
 older versions stored. Importing a world again gives back anything that it couldn't.
 
-Until then, what's sent and stored changes as decisions are made, and everything's imported again,
-so nothing's kept for older connectors. Just before it, every format's version goes back to 1, and
-everything's imported fresh, so the first release starts at version 1 of each.
+The service only reads up to the newest versions that it knows, so it's updated before the
+connectors. Each connector checks first, with `GET /connector/formats`, which has the newest version
+of each format that the service reads, by name, e.g. `{"chunks": 1, "status": 1}`. If the service
+is too old for any of the connector's formats, or doesn't say, the connector logs which formats the
+service needs updating for, and sends nothing until the server restarts. Anything sent in a version
+that the service doesn't read gets a 415, saying the newest it does, which the connector logs.
+
+Until the first release, what's sent and stored changes as decisions are made, and everything's
+imported again, so nothing's kept for older connectors. Every format starts at version 1 in the
+first release.
 
 ## Consequences
 
 - Code can't be moved from `service/` to `connector/` without thinking about its licence. That's
   only simple while I've written all of it.
 - Until the first release, changing what's sent means importing every world again.
+- After it, the service has to be updated before the connectors, or they send nothing.
 
 ## Considered Options
 

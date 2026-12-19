@@ -30,8 +30,8 @@ var (
 		Banners: []Banner{{Block: 1, Colour: "red", Name: "Home"}},
 	}
 	plainsBytes = slices.Concat(
-		// Version 4, and -64
-		[]byte{4, 127},
+		// Version 1, and -64
+		[]byte{1, 127},
 		[]byte{3, 15}, []byte("minecraft:stone"), []byte{32}, []byte("minecraft:red_banner[rotation=0]"),
 		[]byte{18}, []byte("minecraft:seagrass"),
 		[]byte{1, 16}, []byte("minecraft:plains"),
@@ -127,7 +127,7 @@ func TestUnmarshal(t *testing.T) {
 	})
 
 	t.Run("should return ErrVersion for an older or newer version", func(t *testing.T) {
-		for _, other := range []byte{version - 1, version + 1} {
+		for _, other := range []byte{Version - 1, Version + 1} {
 			data := slices.Clone(plainsBytes)
 			data[0] = other
 

@@ -5,7 +5,7 @@ export const RELIEF_WIDTH = 128;
 // MAX_LEVEL is the highest level that the service makes reliefs at
 export const MAX_LEVEL = 12;
 
-const VERSION = 2;
+const VERSION = 1;
 
 // The planes that a relief is written in, each with a byte for every pixel
 const PLANES = 7;

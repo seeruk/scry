@@ -1,8 +1,7 @@
 package dev.seeruk.scry.connector.sending;
 
-import com.sun.net.httpserver.HttpServer;
 import dev.seeruk.scry.connector.config.ConnectorConfig;
-import dev.seeruk.scry.connector.service.ServiceClient;
+import dev.seeruk.scry.connector.service.FakeService;
 import dev.seeruk.scry.connector.world.MapKind;
 import dev.seeruk.scry.connector.world.TileReader;
 import dev.seeruk.scry.connector.world.Workspace;
@@ -16,9 +15,6 @@ import net.minecraft.world.level.block.Blocks;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.net.InetAddress;
-import java.net.InetSocketAddress;
-import java.net.URI;
 import java.nio.file.Files;
 import java.time.Duration;
 import java.time.Instant;
@@ -48,7 +44,7 @@ public class ChangeSenderGameTest {
         final var chunk = ChunkPos.pack(pos);
 
         final var requests = new AtomicInteger();
-        final var service = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        final var service = FakeService.create();
         service.createContext("/connector/worlds/one/maps/changes/chunks", exchange -> {
             exchange.getRequestBody().readAllBytes();
             requests.incrementAndGet();
@@ -57,8 +53,7 @@ public class ChangeSenderGameTest {
         });
         service.start();
 
-        final var address = URI.create("http://127.0.0.1:" + service.getAddress().getPort());
-        final var client = new ServiceClient(address, "one", "key");
+        final var client = FakeService.client(service);
         final var changed = new ChangedChunks();
         final var caughtUp = Files.createTempFile("scry-changes", ".json");
         final var sender = new ChangeSender(level.getServer(), client, changed, CONFIG, caughtUp);

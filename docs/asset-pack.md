@@ -38,9 +38,9 @@ PUT /connector/worlds/<world>/asset-pack
 Authorization: Bearer <key>
 ```
 
-The service replies with 415 if it doesn't know the pack's format, and 400 if it isn't a pack. It
-can be up to 128 MB. Visitors' browsers get it as it was sent, from
-`GET /worlds/<world>/asset-pack`.
+The service replies with 415 if it doesn't read the pack's `format`, saying the newest version it
+does, and 400 if it isn't a pack. It can be up to 128 MB. Visitors' browsers get it as it was sent,
+from `GET /worlds/<world>/asset-pack`.
 
 If the server can't make one (e.g. it's short on memory, or can't reach Mojang), make it on another
 machine, and put it in the service's storage folder as `asset-pack.zip`. Leave the connector's
@@ -214,6 +214,8 @@ the server starts, with `PUT /connector/worlds/<world>/biomes`. Visitors' browse
   }
 }
 ```
+
+The service replies with 415 if it doesn't read their `format`, saying the newest version it does.
 
 | Field | What it means |
 | --- | --- |

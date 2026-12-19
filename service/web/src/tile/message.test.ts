@@ -9,8 +9,8 @@ const bytes = (...values: number[]) => new Uint8Array(values);
 // One banner, which is the second block, with its colour and name
 const banners = [1, 1, 3, ...text('red'), 4, ...text('Home')];
 const plains = [
-  // Version 4, and -64
-  4, 127,
+  // Version 1, and -64
+  1, 127,
   3, 15, ...text('minecraft:stone'), 32, ...text('minecraft:red_banner[rotation=0]'),
   18, ...text('minecraft:seagrass'),
   1, 16, ...text('minecraft:plains'),
@@ -66,14 +66,14 @@ test('each side has the light in the space that it faces, even if another faces 
 
 test('a chunk with nothing visible is read', () => {
   const empty = [
-    4, 127, 0, 1, 16, ...text('minecraft:plains'), 1, 0, 0, ...new Array<number>(256).fill(0), 0, 0, 0, 0,
+    1, 127, 0, 1, 16, ...text('minecraft:plains'), 1, 0, 0, ...new Array<number>(256).fill(0), 0, 0, 0, 0,
   ];
   expect(readMessage(bytes(...empty)).chunks[0]!.positions).toHaveLength(0);
 });
 
 test('an older or newer version is refused', () => {
-  expect(() => readMessage(bytes(3, ...plains.slice(1)))).toThrow('version 3');
-  expect(() => readMessage(bytes(5, ...plains.slice(1)))).toThrow('version 5');
+  expect(() => readMessage(bytes(0, ...plains.slice(1)))).toThrow('version 0');
+  expect(() => readMessage(bytes(2, ...plains.slice(1)))).toThrow('version 2');
 });
 
 test("a fluid's corners for a block that isn't there are refused", () => {

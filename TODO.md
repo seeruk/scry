@@ -38,8 +38,6 @@ For other mods to put areas and markers on maps (ADR 0019), starting with Resour
 - **Support older game versions and other platforms,** as broadly as we can (ADR 0015), e.g.
   NeoForge, Quilt, and Paper. A second platform starts by moving what doesn't depend on Fabric to
   a `common` branch.
-- **Start every format at version 1,** just before the first release, and import everything
-  fresh (ADR 0005).
 - **Upgrade stores,** from the first change after the first release to what's sent or stored
   (ADR 0005). `store.json` has the layout's version, and each step is tested against older data.
 - **Choose what the service uses from each world** in its config (ADR 0010), as each thing that

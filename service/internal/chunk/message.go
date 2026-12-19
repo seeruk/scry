@@ -9,9 +9,10 @@ import (
 	"io"
 )
 
-const (
-	version = 4
+// Version is the version of the format that messages are read and written in
+const Version = 1
 
+const (
 	// maxMessageSize is how big a message can be once it's unzipped. A tile's is about 170 KB, so
 	// it's only to stop a small message from unzipping to more than fits in memory.
 	maxMessageSize = 16 << 20
@@ -43,7 +44,7 @@ func Marshal(message Message) ([]byte, error) {
 	}
 
 	// The names come first, but they're only known once all of the chunks have been written
-	header := binary.AppendUvarint(nil, version)
+	header := binary.AppendUvarint(nil, Version)
 	header = binary.AppendVarint(header, int64(message.MinY))
 	header = appendNames(header, writer.states.names)
 	header = appendNames(header, writer.biomes.names)
@@ -76,7 +77,7 @@ func Unmarshal(data []byte) (Message, error) {
 	}
 
 	reader := reader{left: unzipped}
-	if read := reader.number(); reader.err == nil && read != version {
+	if read := reader.number(); reader.err == nil && read != Version {
 		return Message{}, fmt.Errorf("%w: %d", ErrVersion, read)
 	}
 

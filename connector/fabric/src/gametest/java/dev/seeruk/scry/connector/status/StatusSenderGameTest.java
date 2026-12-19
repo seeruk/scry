@@ -1,16 +1,12 @@
 package dev.seeruk.scry.connector.status;
 
 import com.google.gson.JsonParser;
-import com.sun.net.httpserver.HttpServer;
 import dev.seeruk.scry.connector.config.ConnectorConfig;
-import dev.seeruk.scry.connector.service.ServiceClient;
+import dev.seeruk.scry.connector.service.FakeService;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 
 import java.io.IOException;
-import java.net.InetAddress;
-import java.net.InetSocketAddress;
-import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.time.Duration;
@@ -23,15 +19,14 @@ public class StatusSenderGameTest {
     public void sendsTheClocksThenThatTheServersStopping(GameTestHelper helper) throws IOException {
         final var server = helper.getLevel().getServer();
         final List<String> sent = new CopyOnWriteArrayList<>();
-        final var service = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        final var service = FakeService.create();
         service.createContext("/connector/worlds/one/status", exchange -> {
             sent.add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
             exchange.sendResponseHeaders(204, -1);
             exchange.close();
         });
         service.start();
-        final var address = URI.create("http://127.0.0.1:" + service.getAddress().getPort());
-        final var client = new ServiceClient(address, "one", "key");
+        final var client = FakeService.client(service);
         final var hidden = HiddenPlayers.read(Files.createTempDirectory("scry").resolve("hidden-players.json"));
         final var sender = new StatusSender(client, config(), Optional.of(hidden));
 

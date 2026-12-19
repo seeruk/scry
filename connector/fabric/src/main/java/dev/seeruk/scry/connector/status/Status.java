@@ -6,6 +6,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.mojang.authlib.properties.Property;
 import dev.seeruk.scry.connector.config.ConnectorConfig;
+import dev.seeruk.scry.connector.service.Formats;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
@@ -170,6 +171,7 @@ public record Status(boolean running, List<ClockTime> clocks, Optional<List<Play
      */
     public String toJson() {
         final var json = new JsonObject();
+        json.addProperty("format", Formats.STATUS);
         json.addProperty("running", running);
         final var clocksJson = new JsonArray();
         for (final var clock : clocks) {

@@ -19,13 +19,16 @@ const (
 	assetPackFile = "asset-pack.zip"
 	biomesFile    = "biomes.json"
 
-	// The versions of their formats that visitors' browsers can read
-	assetPackFormat = 1
-	biomesFormat    = 1
-
 	// maxDetailsSize is far more than an asset pack's details need. It's only to stop a damaged one
 	// from unzipping to more than fits in memory.
 	maxDetailsSize = 1 << 20
+)
+
+// The versions of the asset pack's and biomes' formats that are stored, and that visitors' browsers
+// can read
+const (
+	AssetPackFormat = 1
+	BiomesFormat    = 1
 )
 
 var (
@@ -69,7 +72,7 @@ func (s *Store) ReplaceAssetPack(data []byte) error {
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrDamaged, err)
 	}
-	if err := checkFormat(details, assetPackFormat); err != nil {
+	if err := checkFormat(details, AssetPackFormat); err != nil {
 		return err
 	}
 	return s.folder.Replace(assetPackFile, data)
@@ -94,7 +97,7 @@ func (s *Store) BiomesHash() (string, error) {
 // ReplaceBiomes stores the server's biomes, replacing the last ones. It returns ErrFormat or
 // ErrDamaged if visitors' browsers couldn't read them.
 func (s *Store) ReplaceBiomes(data []byte) error {
-	if err := checkFormat(data, biomesFormat); err != nil {
+	if err := checkFormat(data, BiomesFormat); err != nil {
 		return err
 	}
 	return s.folder.Replace(biomesFile, data)

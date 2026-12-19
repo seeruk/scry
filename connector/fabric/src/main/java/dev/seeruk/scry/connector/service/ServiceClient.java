@@ -1,11 +1,20 @@
 package dev.seeruk.scry.connector.service;
 
+import com.google.gson.Gson;
+import com.google.gson.JsonParseException;
+import com.google.gson.reflect.TypeToken;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.DigestOutputStream;
@@ -13,20 +22,35 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.util.HexFormat;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /**
- * Sends what's on the maps to the service, and what they're drawn with.
+ * Sends what's on the maps to the service, and what they're drawn with, once it's known that the
+ * service reads their formats.
  */
 public final class ServiceClient implements AutoCloseable {
+    private static final Logger LOGGER = LoggerFactory.getLogger(ServiceClient.class);
     private static final Duration TIMEOUT = Duration.ofSeconds(30);
     // An asset pack with big textures takes a while on a slow connection
     private static final Duration ASSET_PACK_TIMEOUT = Duration.ofMinutes(10);
+    private static final Gson GSON = new Gson();
+    private static final TypeToken<Map<String, Integer>> FORMATS = new TypeToken<>() {};
 
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(TIMEOUT).build();
     private final URI address;
     private final String world;
     private final String key;
+    // Only opened once the service is known to read every format that the connector sends
+    private final CountDownLatch formatsRead = new CountDownLatch(1);
+    private final Thread formatCheck = Thread.ofPlatform()
+        .name("Scry format check")
+        .daemon()
+        .unstarted(this::checkFormats);
 
     /**
      * @param address The service's address.
@@ -37,6 +61,58 @@ public final class ServiceClient implements AutoCloseable {
         this.address = address;
         this.world = world;
         this.key = key;
+    }
+
+    /**
+     * Starts checking, in the background, that the service reads every format that the connector
+     * sends, trying again until it can be reached. Nothing else is sent until it's been checked, and
+     * if the service is too old for them, nothing's sent at all. This can only be done once.
+     */
+    public void start() {
+        formatCheck.start();
+    }
+
+    private void checkFormats() {
+        final Optional<Map<String, Integer>> newest;
+        try {
+            newest = Retries.getUntilReplied("which formats it reads", this::newestFormats);
+        } catch (InterruptedException e) {
+            // It's been closed
+            return;
+        }
+        if (newest.isEmpty()) {
+            LOGGER.error("The service doesn't say which formats it reads, so it's too old for this version of the "
+                + "connector, or the address in config/scry/config.yml is wrong. Nothing is sent to it until that's "
+                + "fixed, and the server's restarted");
+            return;
+        }
+        final var tooNew = Formats.tooNew(newest.get());
+        if (!tooNew.isEmpty()) {
+            LOGGER.error("The service is too old for this version of the connector, as it only reads older versions "
+                + "of these formats: {}. Nothing is sent to it until it's updated, and the server's restarted",
+                String.join(", ", tooNew));
+            return;
+        }
+        formatsRead.countDown();
+    }
+
+    // The newest version of each format that the service reads, or nothing if it's too old to say
+    private Optional<Map<String, Integer>> newestFormats() throws IOException, InterruptedException {
+        final var response = reply(HttpRequest.newBuilder(resolve("/connector/formats")).timeout(TIMEOUT), true);
+        if (response.statusCode() == 404) {
+            return Optional.empty();
+        }
+        checkAccepted(response);
+        final Map<String, Integer> formats;
+        try {
+            formats = GSON.fromJson(response.body(), FORMATS);
+        } catch (JsonParseException e) {
+            throw new IOException("it replied with something that isn't a list of formats", e);
+        }
+        if (formats == null || formats.containsValue(null)) {
+            throw new IOException("it replied with something that isn't a list of formats");
+        }
+        return Optional.of(formats);
     }
 
     /**
@@ -151,16 +227,56 @@ public final class ServiceClient implements AutoCloseable {
             .header("Authorization", "Bearer " + key);
     }
 
-    // Closes the reply without reading it, as the timeout doesn't cover one that never ends
-    private HttpResponse<?> send(HttpRequest.Builder request) throws IOException, InterruptedException {
-        final var response = http.send(request.build(), HttpResponse.BodyHandlers.ofInputStream());
-        response.body().close();
-        return response;
+    // Waits until the service is known to read what's sent, then sends it
+    private HttpResponse<String> send(HttpRequest.Builder request) throws IOException, InterruptedException {
+        formatsRead.await();
+        return reply(request, false);
     }
 
-    private static void checkAccepted(HttpResponse<?> response) throws IOException {
+    // Sends a request, giving up on the reply if it doesn't end in time
+    private HttpResponse<String> reply(HttpRequest.Builder builder, boolean textWanted)
+        throws IOException, InterruptedException {
+        final var request = builder.build();
+        final var replying = http.sendAsync(request, text(textWanted));
+        // The request's timeout only lasts until the reply starts, so its text gets as long again
+        final var wait = request.timeout().orElse(TIMEOUT).plus(TIMEOUT);
+        try {
+            return replying.get(wait.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (ExecutionException e) {
+            throw e.getCause() instanceof IOException cause ? cause : new IOException(e.getCause());
+        } catch (TimeoutException e) {
+            throw new HttpTimeoutException("its reply didn't end in time");
+        } finally {
+            replying.cancel(true);
+        }
+    }
+
+    // Reads a reply's text if it's wanted, or if it says why the request was refused. Other replies
+    // are closed without being read, as one that never ends can't be read.
+    private static HttpResponse.BodyHandler<String> text(boolean wanted) {
+        return info -> {
+            if (wanted || info.statusCode() == 415) {
+                return HttpResponse.BodySubscribers.ofString(StandardCharsets.UTF_8);
+            }
+            return HttpResponse.BodySubscribers.mapping(
+                HttpResponse.BodySubscribers.ofInputStream(), ServiceClient::closeUnread
+            );
+        };
+    }
+
+    // Closes a reply without reading it, so it has no text
+    private static String closeUnread(InputStream body) {
+        try {
+            body.close();
+        } catch (IOException e) {
+            // There's nothing more to read from it anyway
+        }
+        return "";
+    }
+
+    private static void checkAccepted(HttpResponse<String> response) throws IOException {
         if (response.statusCode() / 100 != 2) {
-            throw new IOException(reason(response.statusCode()));
+            throw new IOException(reason(response));
         }
     }
 
@@ -169,17 +285,22 @@ public final class ServiceClient implements AutoCloseable {
         return URI.create(address.toString().replaceAll("/+$", "") + path);
     }
 
-    private static String reason(int status) {
-        return switch (status) {
+    private static String reason(HttpResponse<String> response) {
+        return switch (response.statusCode()) {
             case 401, 403 -> "it didn't accept the world and key in the connector's config, or the world is archived";
-            case 404 -> "it's too old for this version of the connector, or its address is wrong";
-            case 415 -> "it's too old for this version of the connector";
-            default -> "it replied with status " + status;
+            case 404 -> "its address is wrong";
+            // The service says which format it doesn't read, though a proxy may not
+            case 415 -> response.body().isBlank() ? "it doesn't read the format it was sent" : response.body().strip();
+            default -> "it replied with status " + response.statusCode();
         };
     }
 
+    /**
+     * Stops checking the service's formats, and stops anything that's being sent.
+     */
     @Override
     public void close() {
+        formatCheck.interrupt();
         http.shutdownNow();
     }
 }

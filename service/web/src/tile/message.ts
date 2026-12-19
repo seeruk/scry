@@ -1,7 +1,7 @@
 // Reads tiles in the format that docs/chunk-format.md describes
 
 // The format's version, which is the only one read
-const VERSION = 4;
+const VERSION = 1;
 
 // DOWN and UP are the bits for a block's bottom and top in its visible sides. They're in the order
 // of SIDES, then there's one for the inside.

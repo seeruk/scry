@@ -22,8 +22,6 @@ import java.util.zip.GZIPOutputStream;
  * Writes chunks to send to the service, in the format that {@code docs/chunk-format.md} describes.
  */
 public final class ChunkMessage {
-    static final int FORMAT = 4;
-
     private static final int LAYER = 16 * 16;
     // The bit in a block's sides that says it has some that show water
     private static final int SHOWS_WATER = 1 << 7;
@@ -62,7 +60,7 @@ public final class ChunkMessage {
     // Everything before the chunks, which is only known once they've all been added
     private byte[] header(int chunkCount) {
         final var out = new ByteArrayOutputStream();
-        writeNumber(out, FORMAT);
+        writeNumber(out, Formats.CHUNKS);
         writeSigned(out, minY);
         writeNames(out, states.keySet().stream().map(ChunkMessage::name).toList());
         writeNames(out, List.copyOf(biomes.keySet()));

@@ -22,8 +22,8 @@ import (
 const tilePath = "/worlds/one/maps/overworld/tiles/-1/2"
 
 // overworld is the list of maps that the handlers start with, as the connector would send it
-const overworld = `{"maps":[{"id":"overworld","name":"Overworld","dimension":"minecraft:overworld","kind":"surface",` +
-	`"scale":1,` + lit + `}]}`
+const overworld = `{"format":1,"maps":[{"id":"overworld","name":"Overworld","dimension":"minecraft:overworld",` +
+	`"kind":"surface","scale":1,` + lit + `}]}`
 
 // lit is a map's lighting, for lists that don't test it
 const lit = `"lighting":{"block_light_colour":"#ffd88c"}`
@@ -159,7 +159,7 @@ func TestHandler_worlds(t *testing.T) {
 
 	t.Run("should list maps and dimensions with the names and accents in the config", func(t *testing.T) {
 		handler, one, _ := newHandler(t)
-		list := `{"maps":[` +
+		list := `{"format":1,"maps":[` +
 			`{"id":"nether","name":"Nether","dimension":"minecraft:the_nether","kind":"cave","scale":8,` + lit + `},` +
 			`{"id":"aether","name":"Aether","dimension":"aether:the_aether","kind":"surface","scale":1,` + lit + `},` +
 			`{"id":"aether-caves","name":"Caves","dimension":"aether:the_aether","kind":"cave","scale":1,` + lit + `}` +
@@ -200,8 +200,8 @@ func TestHandler_worlds(t *testing.T) {
 	t.Run("should only serve maps in a world's list", func(t *testing.T) {
 		handler, one, folder := newHandler(t)
 		storeTile(t, one.Tiles, 100)
-		list := `{"maps":[{"id":"nether","name":"Nether","dimension":"minecraft:the_nether","kind":"cave","scale":8,` +
-			`"lighting":{"block_light_colour":"#ffd88c"}}]}`
+		list := `{"format":1,"maps":[{"id":"nether","name":"Nether","dimension":"minecraft:the_nether",` +
+			`"kind":"cave","scale":8,"lighting":{"block_light_colour":"#ffd88c"}}]}`
 		must.NoError(t, os.WriteFile(filepath.Join(folder, "worlds/one/maps.json"), []byte(list), 0o600))
 
 		must.Eq(t, http.StatusNotFound, get(handler, tilePath, "").Code)

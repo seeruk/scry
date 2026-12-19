@@ -4,7 +4,9 @@ package connector
 import (
 	"context"
 	"crypto/subtle"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -37,17 +39,28 @@ const (
 	retryAfter = "1"
 )
 
+// formats has the newest version that this service reads of each format that connectors send, by
+// the names that connectors know them by
+var formats = map[string]int{
+	"maps":       maplist.Format,
+	"chunks":     chunk.Version,
+	"asset_pack": looks.AssetPackFormat,
+	"biomes":     looks.BiomesFormat,
+	"status":     status.Format,
+}
+
 type handler struct {
 	worlds *world.List
 }
 
-// NewHandler returns a handler for connectors' requests, all under /connector/worlds/, for the
-// worlds in worlds. Requests for a world that isn't there, or is archived, or without its key, are
-// refused. What's stored has its reliefs built again by the world's relief builder.
+// NewHandler returns a handler for connectors' requests, all under /connector/, for the worlds in
+// worlds. Requests for a world that isn't there, or is archived, or without its key, are refused.
+// What's stored has its reliefs built again by the world's relief builder.
 func NewHandler(worlds *world.List) http.Handler {
 	h := &handler{worlds: worlds}
 
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /connector/formats", serveFormats)
 	mux.HandleFunc("PUT /connector/worlds/{world}/maps", h.receive("list of maps", maxMapsSize, storeMaps))
 	mux.HandleFunc("POST /connector/worlds/{world}/maps/{map}/chunks",
 		h.receive("chunks", maxChunksSize, storeChunks))
@@ -57,6 +70,13 @@ func NewHandler(worlds *world.List) http.Handler {
 	mux.HandleFunc("PUT /connector/worlds/{world}/biomes", h.receive("biomes", maxBiomesSize, storeBiomes))
 	mux.HandleFunc("PUT /connector/worlds/{world}/status", h.receive("status", maxStatusSize, storeStatus))
 	return mux
+}
+
+// serveFormats replies with the newest version of each format that this service reads
+func serveFormats(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	// A map of numbers can't fail to be written
+	_ = json.NewEncoder(w).Encode(formats)
 }
 
 // fromWorld returns a handler that passes each request to next, with the world it's from, unless
@@ -102,8 +122,8 @@ func hasKey(r *http.Request, key string) bool {
 }
 
 // receive returns a handler that passes each request's body to store, with the world it's from,
-// then replies with the status that store returns, and how long to wait if it's 429. In the log,
-// the body is called what.
+// then replies with the status that store returns, and how long to wait if it's 429, or why if it's
+// 415. In the log, the body is called what.
 func (h *handler) receive(
 	what string, maxSize int64, store func(from *world.World, r *http.Request, body []byte) (int, error),
 ) http.HandlerFunc {
@@ -129,11 +149,28 @@ func (h *handler) receive(
 		if err != nil {
 			slog.ErrorContext(r.Context(), "couldn't store what the connector sent",
 				"world", from.ID, "what", what, "status", status, "error", err)
-			http.Error(w, http.StatusText(status), status)
+			http.Error(w, reply(status, err), status)
 			return
 		}
 		w.WriteHeader(status)
 	})
+}
+
+// reply returns what to reply with when what the connector sent couldn't be stored, which says why
+// if it's in a format that this service doesn't read
+func reply(status int, err error) string {
+	if status == http.StatusUnsupportedMediaType {
+		return err.Error()
+	}
+	return http.StatusText(status)
+}
+
+// unsupportedFormat returns the status and error for something sent in a version of a format that
+// this service doesn't read, saying the newest version that it does. The format is its name in
+// `formats`.
+func unsupportedFormat(err error, format string) (int, error) {
+	return http.StatusUnsupportedMediaType,
+		fmt.Errorf("%w. This service reads %s up to version %d, so it needs updating", err, format, formats[format])
 }
 
 // readBody returns what's in a request, or the status to reply with if there's an error.
@@ -155,7 +192,7 @@ func storeChunks(from *world.World, r *http.Request, body []byte) (int, error) {
 
 	message, err := chunk.Unmarshal(body)
 	if errors.Is(err, chunk.ErrVersion) {
-		return http.StatusUnsupportedMediaType, err
+		return unsupportedFormat(err, "chunks")
 	}
 	if err != nil {
 		return http.StatusBadRequest, err
@@ -213,6 +250,9 @@ func setPassages(message chunk.Message, kind maplist.Kind) {
 
 func storeStatus(from *world.World, _ *http.Request, body []byte) (int, error) {
 	err := from.Status.Replace(body)
+	if errors.Is(err, status.ErrFormat) {
+		return unsupportedFormat(err, "status")
+	}
 	if errors.Is(err, status.ErrTooSoon) {
 		return http.StatusTooManyRequests, err
 	}
@@ -224,6 +264,9 @@ func storeStatus(from *world.World, _ *http.Request, body []byte) (int, error) {
 
 func storeMaps(from *world.World, r *http.Request, body []byte) (int, error) {
 	err := from.Maps.Replace(body)
+	if errors.Is(err, maplist.ErrFormat) {
+		return unsupportedFormat(err, "maps")
+	}
 	if errors.Is(err, maplist.ErrDamaged) {
 		return http.StatusBadRequest, err
 	}
@@ -254,7 +297,11 @@ func warnAboutHiddenMaps(ctx context.Context, from *world.World) {
 }
 
 func storeAssetPack(from *world.World, r *http.Request, body []byte) (int, error) {
-	if err := from.Looks.ReplaceAssetPack(body); err != nil {
+	err := from.Looks.ReplaceAssetPack(body)
+	if errors.Is(err, looks.ErrFormat) {
+		return unsupportedFormat(err, "asset_pack")
+	}
+	if err != nil {
 		return looksStatus(err), err
 	}
 	from.ReliefBuilder.CheckLooks()
@@ -263,7 +310,11 @@ func storeAssetPack(from *world.World, r *http.Request, body []byte) (int, error
 }
 
 func storeBiomes(from *world.World, r *http.Request, body []byte) (int, error) {
-	if err := from.Looks.ReplaceBiomes(body); err != nil {
+	err := from.Looks.ReplaceBiomes(body)
+	if errors.Is(err, looks.ErrFormat) {
+		return unsupportedFormat(err, "biomes")
+	}
+	if err != nil {
 		return looksStatus(err), err
 	}
 	from.ReliefBuilder.CheckLooks()
@@ -271,16 +322,13 @@ func storeBiomes(from *world.World, r *http.Request, body []byte) (int, error) {
 	return http.StatusNoContent, nil
 }
 
-// looksStatus returns the status to reply with when what maps are drawn with can't be stored.
+// looksStatus returns the status to reply with when what maps are drawn with can't be stored, other
+// than for a format that this service doesn't read.
 func looksStatus(err error) int {
-	switch {
-	case errors.Is(err, looks.ErrFormat):
-		return http.StatusUnsupportedMediaType
-	case errors.Is(err, looks.ErrDamaged):
+	if errors.Is(err, looks.ErrDamaged) {
 		return http.StatusBadRequest
-	default:
-		return http.StatusInternalServerError
 	}
+	return http.StatusInternalServerError
 }
 
 // describeAssetPack replies with the hash of a world's asset pack, so that its connector can tell

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"net/http"
@@ -37,7 +38,8 @@ func TestHandler_chunks(t *testing.T) {
 
 	t.Run("should work out passages for cave maps, and leave them out for others", func(t *testing.T) {
 		handler, folder := newHandler(t)
-		list := `{"maps":[{"id":"caves","name":"Caves","kind":"cave","scale":1,"lighting":{"block_light_colour":"#ffd88c"}}]}`
+		list := `{"format":1,"maps":[{"id":"caves","name":"Caves","kind":"cave","scale":1,` +
+			`"lighting":{"block_light_colour":"#ffd88c"}}]}`
 		must.Eq(t, http.StatusNoContent, send(handler, request(http.MethodPut, "maps", []byte(list))).Code)
 		floor := chunk.Chunk{Blocks: []chunk.Block{{X: 0, Y: -64, Z: 0, Sides: chunk.Up}}, Light: []byte{0xF0}}
 		// Passages that are sent aren't kept on either map
@@ -214,13 +216,18 @@ func TestHandler_biomes(t *testing.T) {
 }
 
 func TestHandler_maps(t *testing.T) {
-	list := `{"maps":[{"id":"end","name":"End","kind":"cave","scale":1,"lighting":{"block_light_colour":"#ffd88c"}}]}`
+	list := `{"format":1,"maps":[{"id":"end","name":"End","kind":"cave","scale":1,` +
+		`"lighting":{"block_light_colour":"#ffd88c"}}]}`
 	tests := map[string]struct {
 		body string
 		want int
 	}{
-		"a list":  {body: list, want: http.StatusNoContent},
-		"damaged": {body: `{"maps":[{"id":"../up","name":"Up","scale":1}]}`, want: http.StatusBadRequest},
+		"a list":             {body: list, want: http.StatusNoContent},
+		"unsupported format": {body: `{"format":2,"maps":[]}`, want: http.StatusUnsupportedMediaType},
+		"damaged": {
+			body: `{"format":1,"maps":[{"id":"../up","name":"Up","scale":1}]}`,
+			want: http.StatusBadRequest,
+		},
 	}
 
 	for name, tt := range tests {
@@ -244,10 +251,11 @@ func TestHandler_status(t *testing.T) {
 		want int
 	}{
 		"status": {
-			body: `{"running":true,"clocks":[{"id":"minecraft:overworld","ticks":1000,"ticks_per_second":20}]}`,
+			body: `{"format":1,"running":true,"clocks":[{"id":"minecraft:overworld","ticks":1000,"ticks_per_second":20}]}`,
 			want: http.StatusNoContent,
 		},
-		"damaged": {body: `{"running":true,"clocks":[{"ticks":1000}]}`, want: http.StatusBadRequest},
+		"unsupported format": {body: `{"format":2,"running":true}`, want: http.StatusUnsupportedMediaType},
+		"damaged":            {body: `{"format":1,"running":true,"clocks":[{"ticks":1000}]}`, want: http.StatusBadRequest},
 	}
 
 	for name, tt := range tests {
@@ -261,11 +269,33 @@ func TestHandler_status(t *testing.T) {
 		handler, _ := newHandler(t)
 		var reply *httptest.ResponseRecorder
 		for range 5 {
-			reply = send(handler, request(http.MethodPut, "status", []byte(`{"running":true}`)))
+			reply = send(handler, request(http.MethodPut, "status", []byte(`{"format":1,"running":true}`)))
 		}
 
 		must.Eq(t, http.StatusTooManyRequests, reply.Code)
 		must.Eq(t, "1", reply.Header().Get("Retry-After"))
+	})
+}
+
+func TestHandler_formats(t *testing.T) {
+	t.Run("should list the newest version of each format that it reads, without a key", func(t *testing.T) {
+		handler, _ := newHandler(t)
+
+		reply := send(handler, httptest.NewRequest(http.MethodGet, "/connector/formats", nil))
+
+		must.Eq(t, http.StatusOK, reply.Code)
+		var listed map[string]int
+		must.NoError(t, json.Unmarshal(reply.Body.Bytes(), &listed))
+		must.Eq(t, map[string]int{"maps": 1, "chunks": 1, "asset_pack": 1, "biomes": 1, "status": 1}, listed)
+	})
+
+	t.Run("should say which version it reads up to when it refuses a format", func(t *testing.T) {
+		handler, _ := newHandler(t)
+
+		reply := send(handler, request(http.MethodPut, "status", []byte(`{"format":2,"running":true}`)))
+
+		must.Eq(t, http.StatusUnsupportedMediaType, reply.Code)
+		must.StrContains(t, reply.Body.String(), "2. This service reads status up to version 1")
 	})
 }
 

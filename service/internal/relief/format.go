@@ -8,7 +8,7 @@ import (
 	"io"
 )
 
-const version = 2
+const version = 1
 
 // The planes that a relief is written in, each with a byte for every pixel
 const (

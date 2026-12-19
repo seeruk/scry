@@ -27,7 +27,7 @@ const (
 	builtFile = "reliefs.json"
 	// drawing is the version of how reliefs are drawn from tiles. Raise it when that changes, so every
 	// relief is built again, even though their format hasn't changed.
-	drawing = 5
+	drawing = 1
 )
 
 // Changed is told which of a map's reliefs are different, once they've been built.

@@ -3,6 +3,7 @@ package dev.seeruk.scry.connector.looks;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.mojang.serialization.JsonOps;
+import dev.seeruk.scry.connector.service.Formats;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.RegistryOps;
@@ -13,8 +14,6 @@ import net.minecraft.world.level.biome.BiomeSpecialEffects.GrassColorModifier;
  * Writes how a server's biomes look as JSON, in the format that {@code docs/asset-pack.md} has.
  */
 final class BiomeLooks {
-    private static final int FORMAT = 1;
-
     private BiomeLooks() {}
 
     /**
@@ -27,7 +26,7 @@ final class BiomeLooks {
             biomes.add(biome.key().identifier().toString(), look(biome.value(), ops)));
 
         final var json = new JsonObject();
-        json.addProperty("format", FORMAT);
+        json.addProperty("format", Formats.BIOMES);
         json.add("biomes", biomes);
         return json.toString();
     }

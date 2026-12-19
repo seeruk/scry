@@ -13,7 +13,12 @@ import (
 	"time"
 )
 
+// Format is the version of the format that statuses are sent in
+const Format = 1
+
 var (
+	// ErrFormat is returned for a status in another version of the format.
+	ErrFormat = errors.New("unsupported version of the status's format")
 	// ErrDamaged is returned for a status that isn't one at all.
 	ErrDamaged = errors.New("not a status")
 	// ErrTooSoon is returned for a status that came too soon after the last ones.
@@ -99,6 +104,7 @@ type sentPlayer struct {
 
 // sentStatus is a status as the connector sends it
 type sentStatus struct {
+	Format  int     `json:"format"`
 	Running bool    `json:"running"`
 	Clocks  []Clock `json:"clocks"`
 	// Players is nil if the connector doesn't send players
@@ -161,12 +167,16 @@ func (s *Store) HasSkin(hash string) bool {
 }
 
 // Replace stores the status that the connector sends, replacing the latest, and tells listeners. If
-// it says the server's stopping, the world's offline straight away. It returns ErrDamaged if it
-// isn't a status, or ErrTooSoon if more have come recently than are allowed.
+// it says the server's stopping, the world's offline straight away. It returns ErrFormat if it's in
+// another version of the format, ErrDamaged if it isn't a status, or ErrTooSoon if more have come
+// recently than are allowed.
 func (s *Store) Replace(data []byte) error {
 	var sent sentStatus
 	if err := json.Unmarshal(data, &sent); err != nil {
 		return fmt.Errorf("%w: %w", ErrDamaged, err)
+	}
+	if sent.Format != Format {
+		return fmt.Errorf("%w: %d", ErrFormat, sent.Format)
 	}
 	if err := check(sent); err != nil {
 		return fmt.Errorf("%w: %w", ErrDamaged, err)

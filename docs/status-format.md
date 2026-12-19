@@ -16,6 +16,7 @@ Content-Type: application/json
 
 ```json
 {
+  "format": 1,
   "running": true,
   "clocks": [{"id": "minecraft:overworld", "ticks": 6000.5, "ticks_per_second": 20}],
   "players": [
@@ -30,6 +31,9 @@ Content-Type: application/json
   ]
 }
 ```
+
+`format` is the version of the status's format, which is 1 here. The service replies with 415 if
+it doesn't read that version, saying the newest one it does.
 
 A clock's `ticks` is the time since it started, and `ticks_per_second` is how fast it's going,
 which is 0 if it's stopped, e.g. by a game rule.

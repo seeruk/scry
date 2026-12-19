@@ -2,6 +2,7 @@ package dev.seeruk.scry.connector.status;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.seeruk.scry.connector.service.Formats;
 import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
 
@@ -78,6 +79,13 @@ public class StatusTest {
 
         assertTrue(json.get("running").getAsBoolean());
         assertFalse(json.has("players"));
+    }
+
+    @Test
+    void saysWhichFormatItsIn() {
+        final var json = JsonParser.parseString(Status.stopping().toJson()).getAsJsonObject();
+
+        assertEquals(Formats.STATUS, json.get("format").getAsInt());
     }
 
     @Test

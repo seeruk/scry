@@ -58,8 +58,8 @@ public class ChunkMessageTest {
         );
 
         final var expected = new ByteArrayOutputStream();
-        // Format 4, and -64
-        expected.writeBytes(new byte[]{4, 127});
+        // Format 1, and -64
+        expected.writeBytes(new byte[]{1, 127});
         expected.writeBytes(new byte[]{3, 15});
         expected.writeBytes("minecraft:stone".getBytes());
         expected.write(32);

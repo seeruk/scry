@@ -1,8 +1,7 @@
 package dev.seeruk.scry.connector.sending;
 
-import com.sun.net.httpserver.HttpServer;
 import dev.seeruk.scry.connector.config.ConnectorConfig;
-import dev.seeruk.scry.connector.service.ServiceClient;
+import dev.seeruk.scry.connector.service.FakeService;
 import dev.seeruk.scry.connector.world.MapKind;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -10,8 +9,6 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.storage.LevelResource;
 
 import java.io.IOException;
-import java.net.InetAddress;
-import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -37,7 +34,7 @@ public class ChunkSenderGameTest {
 
         final var requests = new AtomicInteger();
         final var list = new AtomicReference<String>("");
-        final var service = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        final var service = FakeService.create();
         service.createContext("/connector/worlds/one/maps", exchange -> {
             list.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
             exchange.sendResponseHeaders(204, -1);
@@ -52,7 +49,7 @@ public class ChunkSenderGameTest {
         service.start();
 
         final var address = URI.create("http://127.0.0.1:" + service.getAddress().getPort());
-        final var client = new ServiceClient(address, "one", "key");
+        final var client = FakeService.client(service);
         final var config = new ConnectorConfig(
             new ConnectorConfig.Service(Optional.of(address), "one", "key"),
             List.of(OVERWORLD),

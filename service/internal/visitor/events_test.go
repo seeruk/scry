@@ -50,7 +50,7 @@ func TestHandler_events(t *testing.T) {
 		events.next(t)
 
 		offline := events.next(t)
-		must.NoError(t, one.Status.Replace([]byte(`{"running":true,"players":[]}`)))
+		must.NoError(t, one.Status.Replace([]byte(`{"format":1,"running":true,"players":[]}`)))
 		online := events.next(t)
 
 		must.Eq(t, "status", offline.name)

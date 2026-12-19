@@ -3,7 +3,7 @@
 The connector sends the service what can be seen of each explored chunk, several at a time. The
 service stores its [tiles](#tiles) in the same format.
 
-This is how version 4 is sent:
+This is how version 1 is sent:
 
 ```
 POST /connector/worlds/<world>/maps/<map>/chunks
@@ -17,9 +17,9 @@ and both only have a to z, 0 to 9, - and _ in them. The `<key>` is the world's s
 connector's and the service's config. Each chunk replaces everything the service had for it.
 
 The connector sends the same message again, waiting longer each time (up to a minute), until it gets
-a status from 200 to 299. It doesn't read the rest of the reply. A service should reply with 401 if
-the world isn't in its config, is archived, or has another key, and 415 if it doesn't know the
-format's version.
+a status from 200 to 299. It doesn't read the rest of the reply, unless it's 415. A service should
+reply with 401 if the world isn't in its config, is archived, or has another key, and 415 if it
+doesn't read the message's version, saying the newest one it does.
 
 A message can have up to 1,024 chunks, and be up to 4 MB, or 16 MB once it's unzipped. That's far
 more than a tile needs.
@@ -192,16 +192,20 @@ PUT /connector/worlds/<world>/maps
 Authorization: Bearer <key>
 Content-Type: application/json
 
-{"maps": [{"id": "nether", "name": "Nether", "dimension": "minecraft:the_nether", "kind": "cave", "scale": 8}],
+{"format": 1,
+ "maps": [{"id": "nether", "name": "Nether", "dimension": "minecraft:the_nether", "kind": "cave", "scale": 8}],
  "dimensions": [{"id": "minecraft:the_nether", "name": "Hell"}]}
 ```
 
-The `name` is what visitors see. The `kind` is `surface` or `cave`, as in the connector's config
-(see [ADR 0011](adr/0011-surface-maps-and-cave-maps.md)). The `scale` is how far apart things are in
-the dimension, compared to others, as in the game, so a place's X and Z times its `scale` are where
-it is in a dimension with a scale of 1. Maps of dimensions the server doesn't have are left out.
-The `dimensions` are the names that the connector's config gives the maps' dimensions, and only
-those, so a dimension may have no name here.
+The `format` is the version of the list's format, which is 1 here. The service replies with 415 if
+it doesn't read that version, saying the newest one it does.
+
+Each map's `name` is what visitors see. The `kind` is `surface` or `cave`, as in the connector's
+config (see [ADR 0011](adr/0011-surface-maps-and-cave-maps.md)). The `scale` is how far apart things
+are in the dimension, compared to others, as in the game, so a place's X and Z times its `scale` are
+where it is in a dimension with a scale of 1. Maps of dimensions the server doesn't have are left
+out. The `dimensions` are the names that the connector's config gives the maps' dimensions, and
+only those, so a dimension may have no name here.
 
 Each map also has its `lighting`, which is how the game lights its dimension:
 

@@ -1,10 +1,13 @@
 package dev.seeruk.scry.connector.looks;
 
+import dev.seeruk.scry.connector.service.Formats;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -70,6 +73,15 @@ public class AssetExporterTest {
             assertEquals(
                 "dev.seeruk.scry.exporter.Main", jar.getManifest().getMainAttributes().getValue("Main-Class")
             );
+        }
+    }
+
+    @Test
+    void makesAssetPacksInTheFormatThatTheConnectorSends() throws Exception {
+        final var jar = Files.write(folder.resolve("asset-exporter.jar"), AssetExporter.bundled());
+        try (final var loader = new URLClassLoader(new URL[]{jar.toUri().toURL()}, null)) {
+            final var assetPack = loader.loadClass("dev.seeruk.scry.exporter.pack.AssetPack");
+            assertEquals(Formats.ASSET_PACK, assetPack.getField("FORMAT").getInt(null));
         }
     }
 

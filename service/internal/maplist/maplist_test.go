@@ -11,8 +11,8 @@ import (
 // lit is a map's lighting, for lists that don't test it
 const lit = `"lighting":{"block_light_colour":"#ffd88c"}`
 
-const nether = `{"maps":[{"id":"nether","name":"Nether","dimension":"minecraft:the_nether","kind":"cave","scale":8,` +
-	lit + `}]}`
+const nether = `{"format":1,"maps":[{"id":"nether","name":"Nether","dimension":"minecraft:the_nether",` +
+	`"kind":"cave","scale":8,` + lit + `}]}`
 
 func newStore(t *testing.T) (*Store, *storage.Folder) {
 	t.Helper()
@@ -49,7 +49,7 @@ func TestStore_Replace(t *testing.T) {
 
 func TestStore_DimensionNames(t *testing.T) {
 	store, folder := newStore(t)
-	list := `{"maps":[],"dimensions":[{"id":"aether:the_aether","name":"The Aether"}]}`
+	list := `{"format":1,"maps":[],"dimensions":[{"id":"aether:the_aether","name":"The Aether"}]}`
 	must.NoError(t, store.Replace([]byte(list)))
 
 	want := map[string]string{"aether:the_aether": "The Aether"}
@@ -74,7 +74,7 @@ func TestStore_DimensionNames_noneSent(t *testing.T) {
 
 func TestStore_Replace_lighting(t *testing.T) {
 	store, _ := newStore(t)
-	list := `{"maps":[{"id":"overworld","name":"Overworld","kind":"surface","scale":1,` +
+	list := `{"format":1,"maps":[{"id":"overworld","name":"Overworld","kind":"surface","scale":1,` +
 		`"lighting":{"block_light_colour":"#ffd88c",` +
 		`"day":{"clock":"minecraft:overworld","ticks":24000,"strengths":[1,0.24],"colours":["#ffffff","#7a7aff"]}}}]}`
 	must.NoError(t, store.Replace([]byte(list)))
@@ -111,22 +111,31 @@ func TestStore_Has(t *testing.T) {
 	must.False(t, has)
 }
 
+func TestStore_Replace_format(t *testing.T) {
+	store, _ := newStore(t)
+	for _, data := range []string{`{"maps":[]}`, `{"format":2,"maps":[]}`} {
+		must.ErrorIs(t, store.Replace([]byte(data)), ErrFormat, must.Sprint(data))
+	}
+}
+
 func TestStore_Replace_damaged(t *testing.T) {
 	store, _ := newStore(t)
 	for _, data := range []string{
 		`not json`,
-		`{}`,
-		`{"maps":[{"id":"../up","name":"Up","kind":"surface","scale":1,` + lit + `}]}`,
-		`{"maps":[{"id":"nameless","kind":"surface","scale":1,` + lit + `}]}`,
-		`{"maps":[{"id":"flat","name":"Flat","kind":"surface","scale":0,` + lit + `}]}`,
-		`{"maps":[{"id":"kindless","name":"Kindless","scale":1,` + lit + `}]}`,
-		`{"maps":[{"id":"sky","name":"Sky","kind":"sky","scale":1,` + lit + `}]}`,
-		`{"maps":[{"id":"unlit","name":"Unlit","kind":"surface","scale":1}]}`,
-		`{"maps":[{"id":"grey","name":"Grey","kind":"surface","scale":1,"lighting":{"block_light_colour":"grey"}}]}`,
-		`{"maps":[{"id":"short","name":"Short","kind":"surface","scale":1,"lighting":{"block_light_colour":"#ffd88c",` +
+		`{"format":1}`,
+		`{"format":1,"maps":[{"id":"../up","name":"Up","kind":"surface","scale":1,` + lit + `}]}`,
+		`{"format":1,"maps":[{"id":"nameless","kind":"surface","scale":1,` + lit + `}]}`,
+		`{"format":1,"maps":[{"id":"flat","name":"Flat","kind":"surface","scale":0,` + lit + `}]}`,
+		`{"format":1,"maps":[{"id":"kindless","name":"Kindless","scale":1,` + lit + `}]}`,
+		`{"format":1,"maps":[{"id":"sky","name":"Sky","kind":"sky","scale":1,` + lit + `}]}`,
+		`{"format":1,"maps":[{"id":"unlit","name":"Unlit","kind":"surface","scale":1}]}`,
+		`{"format":1,"maps":[{"id":"grey","name":"Grey","kind":"surface","scale":1,` +
+			`"lighting":{"block_light_colour":"grey"}}]}`,
+		`{"format":1,"maps":[{"id":"short","name":"Short","kind":"surface","scale":1,` +
+			`"lighting":{"block_light_colour":"#ffd88c",` +
 			`"day":{"clock":"minecraft:overworld","ticks":24000,"strengths":[1,0.24],"colours":["#ffffff"]}}}]}`,
-		`{"maps":[],"dimensions":[{"id":"aether:the_aether"}]}`,
-		`{"maps":[],"dimensions":[{"name":"The Aether"}]}`,
+		`{"format":1,"maps":[],"dimensions":[{"id":"aether:the_aether"}]}`,
+		`{"format":1,"maps":[],"dimensions":[{"name":"The Aether"}]}`,
 	} {
 		must.ErrorIs(t, store.Replace([]byte(data)), ErrDamaged, must.Sprint(data))
 	}

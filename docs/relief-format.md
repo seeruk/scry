@@ -40,7 +40,7 @@ there.
 ## The format
 
 Each relief is stored and sent compressed with gzip. Once it's unzipped, it has a byte for its
-format's version, which is 2, then 7 planes of 16,384 bytes. Each plane has a byte for every pixel,
+format's version, which is 1, then 7 planes of 16,384 bytes. Each plane has a byte for every pixel,
 from north to south, then from west to east:
 
 1. Red.

@@ -109,6 +109,7 @@ public final class ScryConnector implements ModInitializer {
             config.service().address().get(), config.service().world(), config.service().key()
         );
         service = Optional.of(client);
+        client.start();
         sender = Optional.of(new ChunkSender(server, client, config, changed.orElseThrow()));
         sender.get().start();
         looks = Optional.of(new LooksSender(

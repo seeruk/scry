@@ -18,8 +18,15 @@ import (
 // listFile is where the list is kept, in the storage folder
 const listFile = "maps.json"
 
-// ErrDamaged is returned for a list that isn't one at all, or has a map that can't be used.
-var ErrDamaged = errors.New("not a list of maps")
+// Format is the version of the format that the list is sent and stored in
+const Format = 1
+
+var (
+	// ErrFormat is returned for a list in another version of the format.
+	ErrFormat = errors.New("unsupported version of the list of maps' format")
+	// ErrDamaged is returned for a list that isn't one at all, or has a map that can't be used.
+	ErrDamaged = errors.New("not a list of maps")
+)
 
 // Map is one of the maps that visitors can see.
 type Map struct {
@@ -92,7 +99,8 @@ type Store struct {
 
 // list is the list of maps as the connector sends it
 type list struct {
-	Maps []Map `json:"maps"`
+	Format int   `json:"format"`
+	Maps   []Map `json:"maps"`
 	// Dimensions is the names of the maps' dimensions that the connector's config names, which
 	// connectors didn't always send.
 	Dimensions []Dimension `json:"dimensions"`
@@ -168,7 +176,7 @@ func (s *Store) Has(id string) (bool, error) {
 }
 
 // Replace stores a list, as the connector sends it, replacing the one that was there. It returns
-// ErrDamaged if it's not a list of maps.
+// ErrFormat if it's in another version of the format, or ErrDamaged if it's not a list of maps.
 func (s *Store) Replace(data []byte) error {
 	parsed, err := parse(data)
 	if err != nil {
@@ -188,6 +196,9 @@ func parse(data []byte) (*list, error) {
 	var parsed list
 	if err := json.Unmarshal(data, &parsed); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrDamaged, err)
+	}
+	if parsed.Format != Format {
+		return nil, fmt.Errorf("%w: %d", ErrFormat, parsed.Format)
 	}
 	if parsed.Maps == nil {
 		return nil, fmt.Errorf("%w: it has no maps field", ErrDamaged)

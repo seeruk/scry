@@ -7,7 +7,7 @@ import { readRelief, RELIEF_WIDTH, reliefAbove, reliefsBelow } from './relief';
 function example(): Uint8Array {
   const pixels = RELIEF_WIDTH * RELIEF_WIDTH;
   const bytes = new Uint8Array(1 + 7 * pixels);
-  bytes[0] = 2;
+  bytes[0] = 1;
   const planes = [
     [0x10, 0x20, 0xd0], [0x20, 0x00, 0xe0], [0x30, 0xe0, 0xf0], [0xff, 0x00, 0x01], [0x0f, 0xf4, 0xfd],
     [0x40, 0xfe, 0xc2], [0x00, 0xff, 0xff],
@@ -27,8 +27,8 @@ test('what the service writes is read', () => {
 
 test('another version, or a damaged relief, is refused', () => {
   const newer = example();
-  newer[0] = 3;
-  expect(() => readRelief(newer)).toThrow('version 3');
+  newer[0] = 2;
+  expect(() => readRelief(newer)).toThrow('version 2');
   expect(() => readRelief(example().subarray(0, 100))).toThrow('100 bytes');
 });
 

@@ -211,6 +211,10 @@ imports have got. They're backed up with the world.
 
 ## Updating
 
+Update the service first, then the connectors. A service reads what older connectors send, but
+when the server starts, a connector checks that the service reads what it sends. If it doesn't, the
+connector logs which formats the service needs updating for, and sends nothing until a restart.
+
 Until the first release, what the connector sends and the service stores can change with any
 update ([ADR 0005](adr/0005-one-repo-with-two-licences.md)). Update both parts together, then run
 `/scry import` to import everything again.
