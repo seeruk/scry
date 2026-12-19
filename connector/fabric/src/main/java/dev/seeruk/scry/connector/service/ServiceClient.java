@@ -6,11 +6,13 @@ import com.google.gson.reflect.TypeToken;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
+import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
@@ -98,14 +100,14 @@ public final class ServiceClient implements AutoCloseable {
 
     // The newest version of each format that the service reads, or nothing if it's too old to say
     private Optional<Map<String, Integer>> newestFormats() throws IOException, InterruptedException {
-        final var response = reply(HttpRequest.newBuilder(resolve("/connector/formats")).timeout(TIMEOUT), true);
-        if (response.statusCode() == 404) {
+        final var listed = reply(HttpRequest.newBuilder(resolve("/connector/formats")).timeout(TIMEOUT), true);
+        if (listed.status() == 404) {
             return Optional.empty();
         }
-        checkAccepted(response);
+        checkAccepted(listed);
         final Map<String, Integer> formats;
         try {
-            formats = GSON.fromJson(response.body(), FORMATS);
+            formats = GSON.fromJson(listed.text(), FORMATS);
         } catch (JsonParseException e) {
             throw new IOException("it replied with something that isn't a list of formats", e);
         }
@@ -149,19 +151,19 @@ public final class ServiceClient implements AutoCloseable {
      * @throws IOException if the service can't be reached, or doesn't accept it
      */
     public Optional<Duration> sendStatus(String status) throws IOException, InterruptedException {
-        final var response = send(request("/status")
+        final var reply = send(request("/status")
             .header("Content-Type", "application/json")
             .PUT(HttpRequest.BodyPublishers.ofString(status)));
-        if (response.statusCode() == 429) {
-            return Optional.of(retryAfter(response));
+        if (reply.status() == 429) {
+            return Optional.of(retryAfter(reply));
         }
-        checkAccepted(response);
+        checkAccepted(reply);
         return Optional.empty();
     }
 
     // A second, unless the service says to wait longer, up to a minute
-    private static Duration retryAfter(HttpResponse<?> response) {
-        final var seconds = response.headers().firstValue("Retry-After")
+    private static Duration retryAfter(Reply reply) {
+        final var seconds = reply.headers().firstValue("Retry-After")
             .filter(value -> value.matches("\\d{1,9}"))
             .map(Long::parseLong)
             .orElse(1L);
@@ -199,13 +201,13 @@ public final class ServiceClient implements AutoCloseable {
     }
 
     private boolean hasAssetPack(String hash) throws IOException, InterruptedException {
-        final var response = send(request("/asset-pack").HEAD());
-        if (response.statusCode() == 404) {
+        final var reply = send(request("/asset-pack").HEAD());
+        if (reply.status() == 404) {
             return false;
         }
-        checkAccepted(response);
+        checkAccepted(reply);
         // Proxies can add to an ETag, e.g. to say that they've compressed the reply
-        return response.headers().firstValue("ETag").orElse("").contains(hash);
+        return reply.headers().firstValue("ETag").orElse("").contains(hash);
     }
 
     private static String sha256(Path file) throws IOException {
@@ -228,20 +230,25 @@ public final class ServiceClient implements AutoCloseable {
     }
 
     // Waits until the service is known to read what's sent, then sends it
-    private HttpResponse<String> send(HttpRequest.Builder request) throws IOException, InterruptedException {
+    private Reply send(HttpRequest.Builder request) throws IOException, InterruptedException {
         formatsRead.await();
         return reply(request, false);
     }
 
-    // Sends a request, giving up on the reply if it doesn't end in time
-    private HttpResponse<String> reply(HttpRequest.Builder builder, boolean textWanted)
-        throws IOException, InterruptedException {
+    // A reply from the service, with its text if it was read
+    private record Reply(int status, HttpHeaders headers, String text) {}
+
+    // Sends a request, giving up on the reply if it doesn't end in time. Its text is only read if
+    // it's wanted, or if it says why the request was refused, as a reply that never ends can't be
+    // read.
+    private Reply reply(HttpRequest.Builder builder, boolean textWanted) throws IOException, InterruptedException {
         final var request = builder.build();
-        final var replying = http.sendAsync(request, text(textWanted));
+        final var replying = http.sendAsync(request, info -> bodySubscriber(readsText(textWanted, info.statusCode())));
         // The request's timeout only lasts until the reply starts, so its text gets as long again
         final var wait = request.timeout().orElse(TIMEOUT).plus(TIMEOUT);
+        final HttpResponse<InputStream> response;
         try {
-            return replying.get(wait.toMillis(), TimeUnit.MILLISECONDS);
+            response = replying.get(wait.toMillis(), TimeUnit.MILLISECONDS);
         } catch (ExecutionException e) {
             throw e.getCause() instanceof IOException cause ? cause : new IOException(e.getCause());
         } catch (TimeoutException e) {
@@ -249,34 +256,35 @@ public final class ServiceClient implements AutoCloseable {
         } finally {
             replying.cancel(true);
         }
-    }
 
-    // Reads a reply's text if it's wanted, or if it says why the request was refused. Other replies
-    // are closed without being read, as one that never ends can't be read.
-    private static HttpResponse.BodyHandler<String> text(boolean wanted) {
-        return info -> {
-            if (wanted || info.statusCode() == 415) {
-                return HttpResponse.BodySubscribers.ofString(StandardCharsets.UTF_8);
-            }
-            return HttpResponse.BodySubscribers.mapping(
-                HttpResponse.BodySubscribers.ofInputStream(), ServiceClient::closeUnread
-            );
-        };
-    }
-
-    // Closes a reply without reading it, so it has no text
-    private static String closeUnread(InputStream body) {
-        try {
-            body.close();
-        } catch (IOException e) {
-            // There's nothing more to read from it anyway
+        // Only closed once the reply's been given, as closing a reply that isn't read cancels it,
+        // which can fail it before then
+        try (final var body = response.body()) {
+            final var text = readsText(textWanted, response.statusCode())
+                ? new String(body.readAllBytes(), StandardCharsets.UTF_8)
+                : "";
+            return new Reply(response.statusCode(), response.headers(), text);
         }
-        return "";
     }
 
-    private static void checkAccepted(HttpResponse<String> response) throws IOException {
-        if (response.statusCode() / 100 != 2) {
-            throw new IOException(reason(response));
+    private static boolean readsText(boolean wanted, int status) {
+        return wanted || status == 415;
+    }
+
+    // A reply whose text is read is only given once it's all been read, so reading it then doesn't
+    // wait. One that isn't read is given as soon as it starts.
+    private static HttpResponse.BodySubscriber<InputStream> bodySubscriber(boolean readsText) {
+        if (!readsText) {
+            return HttpResponse.BodySubscribers.ofInputStream();
+        }
+        return HttpResponse.BodySubscribers.mapping(
+            HttpResponse.BodySubscribers.ofByteArray(), ByteArrayInputStream::new
+        );
+    }
+
+    private static void checkAccepted(Reply reply) throws IOException {
+        if (reply.status() / 100 != 2) {
+            throw new IOException(reason(reply));
         }
     }
 
@@ -285,13 +293,13 @@ public final class ServiceClient implements AutoCloseable {
         return URI.create(address.toString().replaceAll("/+$", "") + path);
     }
 
-    private static String reason(HttpResponse<String> response) {
-        return switch (response.statusCode()) {
+    private static String reason(Reply reply) {
+        return switch (reply.status()) {
             case 401, 403 -> "it didn't accept the world and key in the connector's config, or the world is archived";
             case 404 -> "its address is wrong";
             // The service says which format it doesn't read, though a proxy may not
-            case 415 -> response.body().isBlank() ? "it doesn't read the format it was sent" : response.body().strip();
-            default -> "it replied with status " + response.statusCode();
+            case 415 -> reply.text().isBlank() ? "it doesn't read the format it was sent" : reply.text().strip();
+            default -> "it replied with status " + reply.status();
         };
     }
 
