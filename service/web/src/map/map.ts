@@ -4,7 +4,7 @@ import type { Reply, Request } from '../tile/worker';
 import { type Place, readPlace, type Time, type View, writePlace } from './address';
 import { areaAt, type PlacedArea, placeAreas } from './areas';
 import { fetchBanners, type NamedBanner } from './banners';
-import { type Angle, Camera, GROUND, MAX_ZOOM, MIN_ZOOM, nextCorner } from './camera';
+import { type Angle, Camera, GROUND, MAX_ZOOM, MIN_ZOOM, nextCorner, type Ray } from './camera';
 import { type Change, ChangeStream } from './changes';
 import { type ClockTime, Clocks, type DayTime, dayTimeOf } from './clocks';
 import { listenForGestures, listenForPointing, listenForTaps } from './gestures';
@@ -81,6 +81,14 @@ const BANNER_HEIGHT = 0.5;
 
 // How far in front of what's marked a block has to be to cover its marker, in blocks
 const COVERING_GAP = 1;
+
+// How far in front of an area's box a block has to be to hide it, in blocks, as the height of the
+// block's surface is rounded when it's picked
+const HIDING_GAP = 0.05;
+
+// How far inside an area's box a place found on it is put, in blocks, so it's in one of the area's
+// blocks
+const INSIDE_BOX = 0.01;
 
 // How often markers are checked for being covered while they glide, in milliseconds
 const MARKER_PICK_DELAY = 250;
@@ -281,6 +289,8 @@ export class WorldMap {
   private around: { at: Point; until: number } | undefined;
   // found is what the last pick found, and picking is the spots that are being picked
   private found: Found[] = [];
+  // pointerBlock is the block that the last pick found under the pointer, if it found one
+  private pointerBlock: PickedBlock | undefined;
   private picking: Spot[] = [];
   // pickWanted is whether the spots have to be picked again, as they or the map have moved, and
   // pickFrame is the frame that they're picked on, or checked for on the graphics chip
@@ -1051,14 +1061,35 @@ export class WorldMap {
   // Gives the area to name: the one under the pointer, if there is one, or else the one where a
   // finger last tapped, with where its name goes on the screen
   private areaToName(): NamedArea | undefined {
-    if (this.pointer && this.pointed) {
-      const area = areaAt(this.areas, this.pointed.x, this.pointed.z);
+    if (this.pointer) {
+      const area = this.areaPointedAt(this.pointer);
       if (area) return { area, at: this.pointer };
     }
     const place = this.areaTap?.place;
     if (!place) return undefined;
     const area = areaAt(this.areas, Math.floor(place[0]), Math.floor(place[2]));
     return area && { area, at: this.camera.screenPointOf(...place) };
+  }
+
+  // Gives the area under the pointer: the one whose box it's over, unless a block's in front of it,
+  // or else the one that the block under it is in
+  private areaPointedAt(pointer: Point): PlacedArea | undefined {
+    const box = this.boxSeenAt(pointer, this.pointerBlock);
+    if (box) return box.area;
+    return this.pointed && areaAt(this.areas, this.pointed.x, this.pointed.z);
+  }
+
+  // Gives the area whose box is seen at a point on the screen, with a place a tiny way inside it,
+  // unless the block that was picked there is in front of it. Seen from straight above, including
+  // from reliefs, the column of blocks at the point is in the same area, so no box is looked for.
+  private boxSeenAt(at: Point, block: PickedBlock | undefined): { area: PlacedArea; place: Position } | undefined {
+    if (this.isFromAbove()) return undefined;
+    const ray = this.camera.rayAt(...at);
+    const box = this.renderer.areaAlong(ray);
+    if (!box) return undefined;
+    if (block && distanceToHeight(ray, block.surface) < box.distance - HIDING_GAP) return undefined;
+    const { from, way } = ray, along = box.distance + INSIDE_BOX;
+    return { area: box.area, place: [from[0] + way[0] * along, from[1] + way[1] * along, from[2] + way[2] * along] };
   }
 
   // tapAt names the marker nearest where a finger tapped or the mouse clicked, if one's near enough,
@@ -1161,6 +1192,8 @@ export class WorldMap {
     this.changeState({ turnIsCovered: this.isTurnCovered() });
     this.recordCovered(blocks);
     this.recordAreaTap(blocks);
+    const pointer = this.picking.findIndex(({ kind }) => kind === 'pointer');
+    this.pointerBlock = pointer >= 0 ? blocks[pointer] : undefined;
     if (!this.readoutPoint() || this.isFromAbove()) return;
     const readout = this.picking.findIndex(({ kind }) => kind === (this.pointer ? 'pointer' : 'middle'));
     if (readout >= 0) this.showPointed(blocks[readout]);
@@ -1194,14 +1227,17 @@ export class WorldMap {
     return blockTowards - camera.towards(...place) > COVERING_GAP;
   }
 
-  // Keeps the surface that was picked where a finger last tapped to name an area, or forgets the
-  // tap if there was nothing there. One that was picked for an earlier tap is ignored.
+  // Keeps where a finger last tapped to name an area: on the area's box seen there, or else on the
+  // surface that was picked, forgetting the tap if there's neither. A surface that was picked for
+  // an earlier tap is ignored.
   private recordAreaTap(blocks: (PickedBlock | undefined)[]) {
     const tap = this.areaTap;
     const spot = this.picking.findIndex(({ kind, at }) => kind === 'area' && at === tap?.at);
     if (!tap || spot < 0) return;
     const block = blocks[spot];
-    this.areaTap = block && { at: tap.at, place: [block.x + 0.5, block.surface, block.z + 0.5] };
+    const box = this.boxSeenAt(tap.at, block);
+    const place: Position | undefined = box ? box.place : block && [block.x + 0.5, block.surface, block.z + 0.5];
+    this.areaTap = place && { at: tap.at, place };
     this.moveMarkersSoon();
   }
 
@@ -1404,3 +1440,7 @@ function reducedMotion(): boolean {
   return matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
+// Gives how far along a ray it is to where it's at a height
+function distanceToHeight({ from, way }: Ray, y: number): number {
+  return (y - from[1]) / way[1];
+}

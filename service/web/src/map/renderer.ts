@@ -8,16 +8,17 @@ import {
   type TilePos,
 } from '../tile/mesh';
 import type { BuiltTile } from '../tile/worker';
-import { type AreaGrid, areaGrid, type PlacedArea } from './areas';
-import type { Camera } from './camera';
+import { AreaBoxRenderer } from './area-box-renderer';
+import { type AreaGrid, areaGrid, type PlacedArea, rgbOf } from './areas';
+import type { Camera, Ray } from './camera';
 import type { CaveCulling } from './cave-culling';
 import { PixelReader } from './pixel-reader';
 import { GpuTimer } from './gpu-timer';
 import type { Colour, Light } from './lighting';
 import type { Resolution, Settings } from './settings';
 import {
-  FACES_WIDTH, fragmentShader, NOTHING_PICKED, pickFragmentShader, RELIEF_FRAGMENT_SHADER, RELIEF_VERTEX_SHADER,
-  SHAPES_WIDTH, SURFACE_STEPS, VERTEX_SHADER,
+  AREA_FRAGMENT_SHADER, AREA_VERTEX_SHADER, FACES_WIDTH, fragmentShader, NOTHING_PICKED, pickFragmentShader,
+  RELIEF_FRAGMENT_SHADER, RELIEF_VERTEX_SHADER, SHAPES_WIDTH, SURFACE_STEPS, VERTEX_SHADER,
 } from './shaders';
 
 // Drawing at more than this many pixels for each CSS pixel is a lot slower, and looks much the same
@@ -69,11 +70,11 @@ const MOST_RUNS = 16;
 const FACES_UNIT = 5;
 const TINTS_UNIT = 6;
 const ORDERS_UNIT = 7;
-// The texture units of which areas are in what's drawn, and of every area's colour
+// The texture units of which areas are in a relief, and of every area's colour
 const AREAS_UNIT = 8;
 const AREA_COLOURS_UNIT = 9;
 
-// EDGE_WIDTH is how wide an area's edge is, in CSS pixels, unless that's wider than a block, or a
+// EDGE_WIDTH is how wide an area's edge is on a relief, in CSS pixels, unless that's wider than a
 // relief's pixel
 const EDGE_WIDTH = 2;
 
@@ -85,14 +86,13 @@ const FACE_VERTICES = 6;
 interface BlockProgram {
   program: WebGLProgram;
   uniforms: Record<
-    'matrix' | 'offset' | 'tipped' | 'smoothEdges' | 'daylight' | 'blockLight' | 'sky' | 'order' | 'corner'
-      | 'hasAreas' | 'edgeWidth',
+    'matrix' | 'offset' | 'tipped' | 'smoothEdges' | 'daylight' | 'blockLight' | 'sky' | 'order' | 'corner',
     WebGLUniformLocation | null
   >;
 }
 
-// AreasIn is which areas are in a tile or relief, on the graphics chip, for the areas that were
-// drawn when it was made. Its texture is undefined if none of them are in it.
+// AreasIn is which areas are in a relief, on the graphics chip, for the areas that were drawn when
+// it was made. Its texture is undefined if none of them are in it.
 interface AreasIn {
   areas: PlacedArea[];
   texture: WebGLTexture | undefined;
@@ -150,10 +150,12 @@ export class Renderer {
   private readonly mostFaces: number;
   // looks has the textures of what tiles are drawn with, once they've been given
   private looks: { shapes: WebGLTexture; atlas: WebGLTexture } | undefined;
-  // areas are the areas that are drawn, and areasIn which of them are in each tile and relief.
-  // noAreas stands in for the texture of what has none, and areaColours has each area's colour.
+  // areas are the areas that are drawn, and areasIn which of them are in each relief. noAreas
+  // stands in for the texture of a relief with none, and areaColours has each area's colour.
+  // Blocks have them drawn as boxes instead.
   private areas: PlacedArea[] = [];
-  private readonly areasIn = new WeakMap<DrawnTile | DrawnRelief, AreasIn>();
+  private readonly areasIn = new WeakMap<DrawnRelief, AreasIn>();
+  private readonly boxes: AreaBoxRenderer;
   private readonly noAreas: WebGLTexture;
   private areaColours: WebGLTexture;
   private background: Colour = [0, 0, 0];
@@ -169,8 +171,9 @@ export class Renderer {
     { antialiasing, smoothEdges }: Pick<Settings, 'antialiasing' | 'smoothEdges'>,
     resolution: Resolution,
   ) {
+    // The stencil buffer is for areas' boxes
     const gl = canvas.getContext('webgl2', {
-      alpha: false, antialias: antialiasing, powerPreference: 'high-performance',
+      alpha: false, antialias: antialiasing, stencil: true, powerPreference: 'high-performance',
     });
     if (!gl) throw new Error('this browser, or its graphics chip, can\'t use WebGL 2');
     this.gl = gl;
@@ -197,6 +200,7 @@ export class Renderer {
     // Every sampler needs a texture of its kind, even if it isn't read
     this.noAreas = this.uploadAreas(new Uint16Array(1), 1);
     this.areaColours = this.uploadAreaColours([]);
+    this.boxes = new AreaBoxRenderer(gl, link(gl, AREA_VERTEX_SHADER, AREA_FRAGMENT_SHADER));
 
     this.blocks = {
       solid: linkBlocks(gl, fragmentShader('solid')),
@@ -287,7 +291,7 @@ export class Renderer {
   add(pos: TilePos, { mesh, passages }: BuiltTile): DrawnTile {
     const bytes = LAYERS.reduce((sum, layer) => sum + mesh[layer].words.byteLength + mesh[layer].ends.byteLength, 0);
     const translucent = this.upload(mesh.translucent);
-    return {
+    const drawn: DrawnTile = {
       pos, bottom: mesh.bottom, top: mesh.top, chunkBottoms: mesh.chunkBottoms, chunkTops: mesh.chunkTops,
       bytes: bytes + mesh.orders.byteLength + mesh.tints.byteLength + mesh.chunkBottoms.byteLength
         + mesh.chunkTops.byteLength + (passages?.byteLength ?? 0),
@@ -296,19 +300,28 @@ export class Renderer {
       tints: this.uploadTints(mesh.tints),
       layers: mesh.layers,
     };
+    this.boxes.addTile(drawn);
+    return drawn;
   }
 
   remove(tile: DrawnTile) {
     for (const layer of LAYERS) this.gl.deleteTexture(tile.faces[layer].texture);
     this.gl.deleteTexture(tile.orders);
     this.gl.deleteTexture(tile.tints);
-    this.forgetAreasIn(tile);
+    this.boxes.removeTile(tile);
+  }
+
+  // areaAlong gives the area whose box a ray goes into first, and how far along the ray it does, if
+  // it goes into any
+  areaAlong(ray: Ray): { area: PlacedArea; distance: number } | undefined {
+    return this.boxes.areaAlong(ray);
   }
 
   // setAreas draws areas, from the next frame, in place of those that were drawn. Later ones are
   // drawn over earlier ones.
   setAreas(areas: PlacedArea[]) {
     this.areas = areas;
+    this.boxes.setAreas(areas);
     this.gl.deleteTexture(this.areaColours);
     this.areaColours = this.uploadAreaColours(areas);
   }
@@ -392,7 +405,8 @@ export class Renderer {
     gl.enable(gl.DEPTH_TEST);
     gl.depthMask(true);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    const matrix = camera.matrix(tiles);
+    this.boxes.updateIfOutdated();
+    const matrix = camera.matrix(this.boxes.reaching(tiles));
     const shown = facingsShown(camera);
     const onScreen = tiles.map(tile => ({ tile, chunks: chunksOnScreen(camera, tile) }));
 
@@ -403,11 +417,12 @@ export class Renderer {
     gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
 
     // These are drawn over what's behind them, without hiding each other, so they're drawn from the
-    // back to the front
+    // back to the front, then areas over all of it
     gl.enable(gl.BLEND);
     gl.depthMask(false);
     const backToFront = onScreen.toSorted((a, b) => camera.nearness(a.tile.pos) - camera.nearness(b.tile.pos));
     this.drawLayer(camera, matrix, shown, backToFront, caves, 'translucent');
+    this.boxes.draw(camera, matrix);
   }
 
   // startPick draws the blocks at up to `MOST_PICKED` pixels, measured from the screen's middle in
@@ -567,17 +582,14 @@ export class Renderer {
     gl.uniform1f(uniforms.tipped, camera.tipped());
     gl.uniform1i(uniforms.smoothEdges, this.smoothEdges ? 1 : 0);
     gl.uniform1i(uniforms.order, orderOf(layer, shown));
-    gl.uniform1f(uniforms.edgeWidth, EDGE_WIDTH / camera.zoom);
-    this.useAreaColours();
     for (const { tile, chunks } of tiles) {
-      this.useAreasIn(tile, tileGrid(tile.pos), uniforms.hasAreas);
       this.drawFaces(camera, tile, layer, this.runsOf(tile, layer, shown, caves, chunks), uniforms.offset);
     }
   }
 
-  // Gives the graphics chip which areas are in a tile or relief, if it doesn't have them for the
-  // areas that are drawn, and has them drawn with it
-  private useAreasIn(drawn: DrawnTile | DrawnRelief, grid: AreaGrid, hasAreas: WebGLUniformLocation | null) {
+  // Gives the graphics chip which areas are in a relief, if it doesn't have them for the areas that
+  // are drawn, and has them drawn with it
+  private useAreasIn(drawn: DrawnRelief, grid: AreaGrid, hasAreas: WebGLUniformLocation | null) {
     let areasIn = this.areasIn.get(drawn);
     if (areasIn?.areas !== this.areas) {
       this.forgetAreasIn(drawn);
@@ -598,8 +610,8 @@ export class Renderer {
     return cells.some(area => area > 0) ? this.uploadAreas(cells, grid.size) : undefined;
   }
 
-  // Takes which areas are in a tile or relief off the graphics chip, if it has them
-  private forgetAreasIn(drawn: DrawnTile | DrawnRelief) {
+  // Takes which areas are in a relief off the graphics chip, if it has them
+  private forgetAreasIn(drawn: DrawnRelief) {
     const texture = this.areasIn.get(drawn)?.texture;
     if (texture) this.gl.deleteTexture(texture);
     this.areasIn.delete(drawn);
@@ -759,8 +771,6 @@ function linkBlocks(gl: WebGL2RenderingContext, fragmentShader: string): BlockPr
   gl.uniform1i(gl.getUniformLocation(program, 'faces'), FACES_UNIT);
   gl.uniform1i(gl.getUniformLocation(program, 'tints'), TINTS_UNIT);
   gl.uniform1i(gl.getUniformLocation(program, 'orders'), ORDERS_UNIT);
-  gl.uniform1i(gl.getUniformLocation(program, 'areas'), AREAS_UNIT);
-  gl.uniform1i(gl.getUniformLocation(program, 'areaColours'), AREA_COLOURS_UNIT);
   return {
     program,
     uniforms: {
@@ -773,26 +783,14 @@ function linkBlocks(gl: WebGL2RenderingContext, fragmentShader: string): BlockPr
       sky: gl.getUniformLocation(program, 'sky'),
       order: gl.getUniformLocation(program, 'order'),
       corner: gl.getUniformLocation(program, 'corner'),
-      hasAreas: gl.getUniformLocation(program, 'hasAreas'),
-      edgeWidth: gl.getUniformLocation(program, 'edgeWidth'),
     },
   };
-}
-
-// tileGrid gives the grid of a tile's blocks, with a block around it on each side
-function tileGrid({ x, z }: TilePos): AreaGrid {
-  return { west: x * TILE_WIDTH - 1, north: z * TILE_WIDTH - 1, size: TILE_WIDTH + 2, scale: 1 };
 }
 
 // reliefGrid gives the grid of a relief's pixels, with a pixel around it on each side
 function reliefGrid({ level, x, z }: ReliefPos): AreaGrid {
   const scale = 2 ** level, width = RELIEF_WIDTH * scale;
   return { west: x * width - scale, north: z * width - scale, size: RELIEF_WIDTH + 2, scale };
-}
-
-// rgbOf gives the red, green, and blue of a colour, as `#rrggbb`, from 0 to 255 each
-function rgbOf(colour: string): [red: number, green: number, blue: number] {
-  return [1, 3, 5].map(at => parseInt(colour.slice(at, at + 2), 16)) as [number, number, number];
 }
 
 function link(gl: WebGL2RenderingContext, vertexShader: string, fragmentShader: string): WebGLProgram {

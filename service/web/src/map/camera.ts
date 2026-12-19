@@ -174,6 +174,20 @@ export class Camera {
     return [x - this.x, y - GROUND, z - this.z];
   }
 
+  // rayAt gives the line through the world that's seen at a point on the screen, measured from its
+  // middle in CSS pixels. It goes away from the visitor, from where it's as far towards them as the
+  // block in the middle of the screen at sea level.
+  rayAt(right: number, down: number): Ray {
+    const { right: across, up, back } = this.axes();
+    const sideways = right / this.zoom, upwards = -down / this.zoom;
+    const from: Axis = [
+      this.x + across[0] * sideways + up[0] * upwards,
+      GROUND + across[1] * sideways + up[1] * upwards,
+      this.z + across[2] * sideways + up[2] * upwards,
+    ];
+    return { from, way: [-back[0], -back[1], -back[2]] };
+  }
+
   // columnAt gives the column of blocks at a point on the screen, measured from its middle in CSS
   // pixels, when the camera's looking straight down
   columnAt(right: number, down: number): { x: number; z: number } {
@@ -211,8 +225,14 @@ export class Camera {
     return this.offsetOf(squareOfRelief(pos));
   }
 
+  // blockOffset is how far a block's north-western corner is from the camera's position, at a Y
+  // of 0
+  blockOffset(x: number, z: number): [x: number, y: number, z: number] {
+    return [x - this.x, -GROUND, z - this.z];
+  }
+
   private offsetOf({ west, north }: Square): [x: number, y: number, z: number] {
-    return [west - this.x, -GROUND, north - this.z];
+    return this.blockOffset(west, north);
   }
 
   // canSee is whether any of a tile could be on the screen, if it goes from `bottom` to `top`. It's
@@ -379,7 +399,14 @@ export class Camera {
   }
 }
 
-type Axis = readonly [x: number, y: number, z: number];
+export type Axis = readonly [x: number, y: number, z: number];
+
+// Ray is a line through the world, from a point, going one way. `way` is a block long, so a point
+// on the ray is `from` plus `way` times how far along it the point is, in blocks.
+export interface Ray {
+  from: Axis;
+  way: Axis;
+}
 
 // ScreenArea is a rectangle on the screen, from its middle, in CSS pixels
 interface ScreenArea {

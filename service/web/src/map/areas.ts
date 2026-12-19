@@ -20,6 +20,11 @@ export function layerColour(layer: ModLayer, place: number): string {
   return layer.colour ?? PALETTE[place % PALETTE.length]!;
 }
 
+// rgbOf gives the red, green, and blue of a colour, as `#rrggbb`, from 0 to 255 each
+export function rgbOf(colour: string): [red: number, green: number, blue: number] {
+  return [1, 3, 5].map(at => parseInt(colour.slice(at, at + 2), 16)) as [number, number, number];
+}
+
 // placeAreas gives the areas in a dimension, from the layers that are shown, in the order they're
 // drawn in, so later ones go over earlier ones, as they do in the world's list. Any past
 // `MOST_AREAS` are left out.

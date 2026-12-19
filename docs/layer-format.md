@@ -3,7 +3,7 @@
 Layers are what other mods put on maps through the API. Each has areas, which have a name, maybe a
 description, and the blocks they cover. The connector sends every layer at once, and the service
 passes them on to pages. [ADR 0019](adr/0019-other-mods-use-an-api-of-its-own.md) and
-[ADR 0021](adr/0021-mods-layers-are-sent-whole-and-drawn-on-the-ground.md) say why.
+[ADR 0021](adr/0021-mods-layers-are-sent-whole-and-drawn-as-boxes.md) say why.
 
 ## From the connector
 

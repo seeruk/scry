@@ -290,6 +290,18 @@ test('centring on a point puts it in the middle of the screen, at any height', (
   }
 });
 
+test('the ray at a point on the screen goes through what is drawn there, away from the visitor', () => {
+  for (const camera of [isometric(-300, 200), topDown()]) {
+    const [right, down] = camera.screenPointOf(-280.5, 90, 215.5);
+    const { from, way } = camera.rayAt(right, down);
+    const along = (90 - from[1]) / way[1];
+    expect(from[0] + way[0] * along).toBeCloseTo(-280.5, 6);
+    expect(from[2] + way[2] * along).toBeCloseTo(215.5, 6);
+    expect(camera.towards(from[0] + way[0], from[1] + way[1], from[2] + way[2]))
+      .toBeLessThan(camera.towards(...from));
+  }
+});
+
 test("what's nearer the visitor is further towards them", () => {
   const camera = isometric();
   expect(camera.towards(0, GROUND + 1, 0)).toBeGreaterThan(camera.towards(0, GROUND, 0));
