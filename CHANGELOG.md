@@ -5,7 +5,10 @@ What's changed in each version of Scry, for its connectors and its service, whic
 
 ## Unreleased
 
-No changes yet.
+### Service
+
+- The page has an icon, a crystal ball with a map in it, for browsers' tabs and bookmarks, and
+  for the Home Screen on iPhones and iPads.
 
 ## 0.1.1
 
