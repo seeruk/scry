@@ -7,15 +7,8 @@ and everything can be imported again.
 
 Like bundle's, but tailored to the connector, the service, and their two licences:
 
-- **One version for Scry** (ADR 0020), in a `VERSION` file at the top of the repo, which Gradle
-  reads, and `scryd --version` prints. `CHANGELOG.md`, next to it, has what changed in the
-  connector and the service, and how to upgrade.
-- **Scripts for versions and changelogs,** e.g. `tools/bump-version.sh`, to bump the version as a
-  `-SNAPSHOT`, drop the `-SNAPSHOT` to release it, and name the changelog's Unreleased section
-  after the version.
-- **A check in CI** that fails if a released version's tag is on another commit.
-- **A release workflow,** run on push, that releases a version with no tag yet, with its changelog's
-  section as the notes:
+- **A release workflow,** run on push, that releases Scry's version if it has no tag yet (ADR 0020),
+  with its section of `CHANGELOG.md` as the notes:
   - a connector jar for each line of the game (ADR 0015), e.g. `scry-fabric-0.1.0+26.4.jar`, with
     the asset exporter in it;
   - `scryd` for Linux, macOS, and Windows, on amd64 and arm64, with the page built in, in a

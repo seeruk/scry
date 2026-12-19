@@ -31,7 +31,7 @@ Build the connector in `connector/`:
 ```
 
 Its jar for each game version is in `connector/fabric/versions/<version>/build/libs`, e.g.
-`scry-fabric-0.1.0+26.4.1.jar`. Use the one for your server's version.
+`scry-fabric-0.1.0-SNAPSHOT+26.4.1.jar`. Use the one for your server's version.
 
 The service has the page built into it, so build the page first, in `service/web/`:
 
@@ -39,11 +39,11 @@ The service has the page built into it, so build the page first, in `service/web
 npm ci && npm run build
 ```
 
-Then build the service in `service/`. Set `GOOS` and `GOARCH` for another kind of machine, e.g.
-`linux` and `amd64` for most Linux servers:
+Then build the service in `service/`, with Scry's version. Set `GOOS` and `GOARCH` for another
+kind of machine, e.g. `linux` and `amd64` for most Linux servers:
 
 ```bash
-GOOS=linux GOARCH=amd64 go build -o scryd ./cmd/scryd
+GOOS=linux GOARCH=amd64 go build -ldflags "-X main.version=$(cat ../VERSION)" -o scryd ./cmd/scryd
 ```
 
 That makes `scryd`, which is everything the service needs, in one file.

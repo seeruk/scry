@@ -4,7 +4,9 @@ plugins {
     alias(libs.plugins.loom)
 }
 
-version = "0.1.0+${sc.current.version}"
+// Scry's version, shared with the service (see ADR 0020), and the game version it's built for
+val scryVersion = providers.fileContents(rootProject.layout.projectDirectory.file("../VERSION")).asText.get().trim()
+version = "$scryVersion+${sc.current.version}"
 
 base {
     archivesName = "scry-exporter"

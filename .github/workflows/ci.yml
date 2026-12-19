@@ -16,6 +16,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      # With every commit and tag, to compare with the version's release
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check the version is new if it needs to be
+        run: tools/check-version.sh
+
   connector:
     runs-on: ubuntu-latest
     defaults:
@@ -93,4 +105,4 @@ jobs:
           working-directory: service
 
       - name: Build the service
-        run: go build ./cmd/scryd
+        run: go build -ldflags "-X main.version=$(cat ../VERSION)" ./cmd/scryd

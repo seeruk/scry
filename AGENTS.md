@@ -61,6 +61,9 @@ as the game makes it, in a store of its own, to look around and try the controls
 - **What's sent and stored can change freely until the first release** (ADR 0005). Change the
   connector, the service, and the page together, and import everything again, with nothing kept for
   older connectors. After the first release, the service has to keep reading what they send.
+- **List changes owners would notice in `CHANGELOG.md`** (ADR 0020), in its Unreleased section,
+  under `### Upgrading`, `### Connector`, or `### Service`. CI fails once the connector or the
+  service changes after a release, until `tools/bump-version.sh` has moved the version on.
 - **Commit with the `vcsVersion` active** (ADR 0015). Stonecutter keeps the connector's code as
   it is for one game version, and switching versions rewrites it, so run
   `./gradlew "Reset active project"` in `connector/` before committing.

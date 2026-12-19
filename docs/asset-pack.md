@@ -52,7 +52,7 @@ it'll replace yours with its own.
 ```bash
 cd connector
 ./gradlew :exporter:26.4:jar
-java -jar exporter/versions/26.4/build/libs/scry-exporter-0.1.0+26.4.jar --game-files run/game-files --accept-eula run/assets.zip
+java -jar exporter/versions/26.4/build/libs/scry-exporter-0.1.0-SNAPSHOT+26.4.jar --game-files run/game-files --accept-eula run/assets.zip
 ```
 
 Use the game version that the server's connector is built for, at the end of its jar's name, in

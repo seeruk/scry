@@ -6,6 +6,10 @@ the connector's build and the service's both read. `CHANGELOG.md`, next to it, h
 each part, and how to upgrade. A connector's jar adds the line of the game it's for, e.g.
 `scry-fabric-0.1.0+26.4.jar` (see ADR 0015).
 
+Between releases, the version is the next one as a `-SNAPSHOT`, e.g. `0.2.0-SNAPSHOT`, so nothing
+built from `main` can be mistaken for a release. Once the connector or the service has changed
+since a release, CI fails until the version's moved on.
+
 The version doesn't say which connectors work with which service. The formats do that, each with a
 version of its own, and the connector checks them when the server starts (see ADR 0005). So an owner
 can run a connector and a service of different versions, as long as the service is the newer one.
