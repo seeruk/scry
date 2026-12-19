@@ -49,7 +49,14 @@ tasks.test {
     useJUnitPlatform()
 }
 
+// Released versions are signed with the key in the Gradle properties `signingInMemoryKey` and
+// `signingInMemoryKeyPassword`, but snapshots aren't, so they can be published to the local Maven
+// repository without it. Publishing to Maven Central needs a token in `mavenCentralUsername` and
+// `mavenCentralPassword`.
 mavenPublishing {
+    publishToMavenCentral()
+    signAllPublications()
+
     coordinates("dev.seeruk.scry", "scry-api", version.toString())
     configure(JavaLibrary(javadocJar = JavadocJar.Javadoc(), sourcesJar = SourcesJar.Sources()))
 

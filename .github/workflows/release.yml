@@ -3,6 +3,8 @@
 # attestation that it was built by this workflow, from that commit. Everything's built and tested
 # before any of it is released.
 #
+# The API is released the same way, at its own version, on Maven Central (ADR 0019).
+#
 # Started by hand, it builds everything without releasing any of it, to try it out. The files are
 # kept with the run, and the image isn't pushed.
 name: Release
@@ -29,6 +31,8 @@ jobs:
     outputs:
       version: ${{ steps.due.outputs.version }}
       release: ${{ steps.due.outputs.release }}
+      api_version: ${{ steps.due.outputs.api_version }}
+      api_release: ${{ steps.due.outputs.api_release }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,9 +40,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # It's only released when pushed, and the changelog is checked first, so a run doesn't build
-      # everything to then fail on it
-      - name: Find whether the version is due for release
+      # They're only released when pushed. What Scry's release needs is checked first, so a run
+      # doesn't build everything to then fail on it.
+      - name: Find whether the versions are due for release
         id: due
         env:
           EVENT: ${{ github.event_name }}
@@ -48,8 +52,22 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           if [[ $EVENT == push && $version != *-SNAPSHOT ]] && ! tag_exists "$(release_tag)"; then
             tools/release-notes.sh > /dev/null
+            # The connector's jars have the API in them, so it can't be a snapshot, or have changed
+            # since its version was released (which CI checks too)
+            tools/check-version.sh
+            if [[ $(api_version) == *-SNAPSHOT ]]; then
+              echo "Scry $version can't be released with the API at $(api_version), so release it too" >&2
+              exit 1
+            fi
             echo "release=true" >> "$GITHUB_OUTPUT"
             echo "Releasing $version"
+          fi
+
+          api=$(api_version)
+          echo "api_version=$api" >> "$GITHUB_OUTPUT"
+          if [[ $EVENT == push && $api != *-SNAPSHOT ]] && ! tag_exists "$(api_release_tag)"; then
+            echo "api_release=true" >> "$GITHUB_OUTPUT"
+            echo "Releasing the API's $api"
           fi
 
   connector:
@@ -134,9 +152,65 @@ jobs:
           path: scryd/*
           if-no-files-found: error
 
+  # A version on Maven Central can't be changed or removed, so it's only tagged once Central has
+  # checked it, and one that's already in Central's repository isn't sent again
+  api:
+    needs: plan
+    if: needs.plan.outputs.api_release == 'true'
+    runs-on: ubuntu-latest
+    environment: maven-central
+    permissions:
+      contents: write # Creates the tag
+    env:
+      VERSION: ${{ needs.plan.outputs.api_version }}
+    defaults:
+      run:
+        working-directory: connector
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 25
+
+      # Without a cache, so nothing another run left in one can end up in a release
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-disabled: true
+
+      - name: Build and test
+        run: ./gradlew :api:build
+
+      - name: Release on Maven Central
+        env:
+          ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.SIGNING_KEY }}
+          ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+        run: |
+          pom="https://repo1.maven.org/maven2/dev/seeruk/scry/scry-api/$VERSION/scry-api-$VERSION.pom"
+          if curl --silent --fail --output /dev/null "$pom"; then
+            echo "Already released $VERSION"
+            exit 0
+          fi
+          ./gradlew :api:publishAndReleaseToMavenCentral
+
+      - name: Tag it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/api-v$VERSION" -f sha="$GITHUB_SHA" > /dev/null
+          echo "Tagged api-v$VERSION"
+
+  # After the API's release, if there is one, so the connector's jars never have a version of it in
+  # them that isn't on Maven Central
   release:
-    needs: [plan, connector, service]
-    if: needs.plan.outputs.release == 'true'
+    needs: [plan, connector, service, api]
+    if: ${{ !cancelled() && !failure() && needs.plan.outputs.release == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write # Creates the tag and the release

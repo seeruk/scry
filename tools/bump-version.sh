@@ -6,15 +6,20 @@
 # A -SNAPSHOT is only moved up to that kind of version, so no version is skipped, e.g. "minor" makes
 # 0.1.3-SNAPSHOT into 0.2.0-SNAPSHOT, but leaves 0.2.0-SNAPSHOT as it is.
 #
-# "release" drops the -SNAPSHOT instead, and names the Unreleased section after the version.
+# "release" drops the -SNAPSHOT instead, and names the Unreleased section after the version. Scry's
+# connectors have the API in them, so they're only released with a version of the API that's
+# released too.
 #
-# Usage: tools/bump-version.sh major|minor|patch|release
+# With --api, it bumps the API's version in connector/api/VERSION instead (see ADR 0019). The API
+# has no changelog of its own, so CHANGELOG.md is left as it is.
+#
+# Usage: tools/bump-version.sh [--api] major|minor|patch|release
 set -euo pipefail
 
 source "$(dirname "$0")/versions.sh"
 
 usage() {
-    echo "Usage: $0 major|minor|patch|release" >&2
+    echo "Usage: $0 [--api] major|minor|patch|release" >&2
     exit 1
 }
 
@@ -93,21 +98,38 @@ name_unreleased() {
     printf '%s\n' "$updated" > "$changelog"
 }
 
+api=false
+if [[ ${1:-} == --api ]]; then
+    api=true
+    shift
+fi
 [[ $# -eq 1 && $1 =~ ^(major|minor|patch|release)$ ]] || usage
 part=$1
 
-# Everything's checked before anything's changed, so a mistake leaves both files as they were
-current=$(scry_version)
+if [[ $api == true ]]; then
+    file=$api_version_file
+    current=$(api_version)
+    tag=$(api_release_tag)
+else
+    file=$version_file
+    current=$(scry_version)
+    tag=$(release_tag)
+fi
+
+# Everything's checked before anything's changed, so a mistake leaves the files as they were
 next=$(next_version "$part" "$current")
 if [[ $part == release && $current != *-SNAPSHOT ]]; then
     fail "$current is already released"
 fi
 # A version moved past before it's released would never be released
-if [[ $part != release && $current != *-SNAPSHOT ]] && ! tag_exists "$(release_tag)"; then
+if [[ $part != release && $current != *-SNAPSHOT ]] && ! tag_exists "$tag"; then
     fail "$current isn't released yet, so wait for its release, then run git fetch --tags"
 fi
-if [[ $part == release ]]; then
+if [[ $api == false && $part == release ]]; then
     lists_unreleased || fail "CHANGELOG.md lists no unreleased changes"
+    if [[ $(api_version) == *-SNAPSHOT ]]; then
+        fail "The API is at $(api_version), so release it too, with tools/bump-version.sh --api release"
+    fi
 fi
 
 if [[ $next == "$current" ]]; then
@@ -115,10 +137,10 @@ if [[ $next == "$current" ]]; then
     exit 0
 fi
 
-if [[ $part == release ]]; then
+if [[ $api == false && $part == release ]]; then
     name_unreleased "$next"
-else
+elif [[ $api == false ]]; then
     start_unreleased
 fi
-echo "$next" > "$version_file"
+echo "$next" > "$file"
 echo "$current -> $next"

@@ -26,6 +26,8 @@ repository, with `publishToMavenLocal`, and mods trying it out read it from ther
 - Its layers are kept in its jar, so mods can set them at any time, whether or not the connector's
   started yet. They're only kept while the game runs, so mods set them each time a server starts.
 - Mods only break when the API changes, not whenever the connector does.
+- Scry is only released with a version of the API that's released too, as its connectors have the
+  API inside them.
 - A version on Maven Central can't be changed or removed, so a mistake in one is fixed in the next.
 - Mods can only be released against a version on Maven Central, as their release workflows can't
   read anyone's local repository.

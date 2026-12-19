@@ -66,7 +66,8 @@ its own too. Put `--version` and a game version first to run that version's serv
   older connectors. After the first release, the service has to keep reading what they send.
 - **List changes owners would notice in `CHANGELOG.md`** (ADR 0020), in its Unreleased section,
   under `### Upgrading`, `### Connector`, or `### Service`. CI fails once the connector or the
-  service changes after a release, until `tools/bump-version.sh` has moved the version on.
+  service changes after a release, until `tools/bump-version.sh` has moved the version on, and once
+  the API changes after its release, until `tools/bump-version.sh --api` has moved its version on.
 - **Commit with the `vcsVersion` active** (ADR 0015). Stonecutter keeps the connector's code as
   it is for one game version, and switching versions rewrites it, so run
   `./gradlew "Reset active project"` in `connector/` before committing.

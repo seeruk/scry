@@ -29,6 +29,10 @@ and have the mod read it from `mavenLocal()`:
 ./gradlew :api:publishToMavenLocal
 ```
 
+The release workflow releases it on Maven Central once its version has no `-SNAPSHOT`, and no tag
+yet, e.g. after `tools/bump-version.sh --api release`. Scry can only be released with a version of
+the API that's released too.
+
 ## Licence
 
 [MPL 2.0](LICENSE)
