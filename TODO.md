@@ -9,15 +9,21 @@ and everything can be imported again.
 
 ## API
 
-For other mods to put areas and markers on maps (ADR 0019), starting with Resource Zones' zones:
+For other mods to put areas on maps (ADR 0019 and ADR 0021), starting with Resource Zones' zones,
+with markers later:
 
-- **Build `scry-api` locally,** after deciding how areas get to the service, in an ADR and a
-  format doc. It's in `connector/api/`, nested in each connector's jar, and published with
-  `publishToMavenLocal`, and the connector, the service, and the page change with it. Resource
-  Zones tries it out on a branch, until there's a version on Maven Central for bundle's CI to read.
+- **Send, keep, and serve layers,** as `docs/layer-format.md` says. The connector sends them all
+  when the server starts and whenever one changes, with a game test that sets a layer from a test
+  mod. The service keeps them in a file, serves them, and tells pages when they change. Both
+  configs can hide them, and the service's can set a layer's name and colour again, by its ID.
+- **Try `scry-api` in Resource Zones,** on a branch, read from the local Maven repository, until
+  there's a version on Maven Central for bundle's CI to read.
+- **Draw areas on the page,** on the ground as `lab/prototype-map` does, in both views and in
+  reliefs. Mods' layers go in the layers popover, and pointing at an area or tapping it shows its
+  name and description. The test worlds get a scene with areas.
 - **Release `scry-api` on Maven Central,** as soon as Resource Zones works with it, so bundle's mods
-  can be released against it. The release workflow releases it like the rest, at a version with no
-  tag yet, signed with the key in its secrets.
+  can be released against it. The release workflow releases it at a version with no tag yet,
+  tagged apart from Scry's, e.g. `api-v0.1.0`, signed with the key in its secrets.
 
 ## Worlds
 

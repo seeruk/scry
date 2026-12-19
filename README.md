@@ -27,6 +27,8 @@ downloads the game from Mojang, and makes what it needs on your own machine.
   zoomed out.
 - [docs/status-format.md](docs/status-format.md) describes what's live on a server, e.g. its
   players, as it's sent to the service and on to pages.
+- [docs/layer-format.md](docs/layer-format.md) describes what other mods put on maps, as it's sent
+  to the service and on to pages.
 - [docs/adr/](docs/adr) has the decisions behind Scry, and why we made them.
 - [TODO.md](TODO.md) has what's next.
 

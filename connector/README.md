@@ -18,6 +18,17 @@ for the first version of each line of the game, to `build/release`.
 
 To build for one game version, name its project, e.g. `./gradlew :fabric:26.4.1:build`.
 
+## The API
+
+`api/` is the API for other mods, `dev.seeruk.scry:scry-api`, which each connector's jar has inside
+it. It's one jar for every game version and platform, built for Java 21, with a version of its own
+in `api/VERSION`. To try a change to it in another mod, publish it to the local Maven repository,
+and have the mod read it from `mavenLocal()`:
+
+```sh
+./gradlew :api:publishToMavenLocal
+```
+
 ## Licence
 
 [MPL 2.0](LICENSE)

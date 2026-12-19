@@ -2,8 +2,11 @@
 
 [versions]
 java = "25"
+# The API is built for an older Java, so mods for older game versions can use it too
+api-java = "21"
 fabric-loader = "0.20.1"
 loom = "1.19-SNAPSHOT"
+maven-publish = "0.37.0"
 gson = "2.15.0"
 junit = "5.10.0"
 snakeyaml-engine = "3.2"
@@ -18,3 +21,4 @@ snakeyaml-engine = { module = "org.snakeyaml:snakeyaml-engine", version.ref = "s
 
 [plugins]
 loom = { id = "net.fabricmc.fabric-loom", version.ref = "loom" }
+maven-publish = { id = "com.vanniktech.maven.publish", version.ref = "maven-publish" }

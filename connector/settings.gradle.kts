@@ -24,6 +24,9 @@ require(releasedVersions.all { it in gameVersions }) {
 }
 gradle.extra["releasedVersions"] = releasedVersions
 
+// The API for other mods, which is one jar for every game version and platform (ADR 0019)
+include("api")
+
 stonecutter {
     create(rootProject) {
         branch("exporter") { versions(*gameVersions) }

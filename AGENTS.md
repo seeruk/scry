@@ -6,8 +6,8 @@ and the browser draws them with WebGL. What's next is in `TODO.md`, in order.
 ## Layout
 
 - `connector/` (MPL 2.0) is for everything that runs with Minecraft's code: `fabric/`, the connector
-  for Fabric, `exporter/`, the asset exporter, and `test-worlds/`, which makes worlds to check the
-  maps against.
+  for Fabric, `exporter/`, the asset exporter, `api/`, the API for other mods, and `test-worlds/`,
+  which makes worlds to check the maps against.
 - `service/` (AGPL 3.0) is for the Go service, with the web page it serves in `web/`.
 - `lab/` is for prototypes, kept to learn from. Nothing in it is shipped, or used by the rest.
 - `docs/asset-pack.md` describes the formats of the asset pack and biomes, which `AssetPack.java`,
@@ -19,6 +19,8 @@ and the browser draws them with WebGL. What's next is in `TODO.md`, in order.
   `internal/relief` and the page's `src/relief/` have to match. They test the same example too.
 - `docs/status-format.md` describes the status, which the connector's `status` package, the
   service's `internal/status`, and the page's `src/map/status.ts` have to match.
+- `docs/layer-format.md` describes the layers that other mods put on maps, which the connector, the
+  service, and the page have to match.
 - The connector and service share a format, not code. Before moving code between them, check
   ADR 0005, as their licences differ.
 

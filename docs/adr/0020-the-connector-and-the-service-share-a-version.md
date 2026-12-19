@@ -21,7 +21,8 @@ only changes when the API does.
 
 - Each release has a new version of every part, even one that hasn't changed, so its changelog
   says when one hasn't.
-- One tag releases everything, so the release workflow only has to find one version with no tag.
+- One tag releases all of Scry, so the release workflow only looks for two versions with no tag:
+  Scry's, and the API's (see ADR 0019).
 
 ## Considered Options
 

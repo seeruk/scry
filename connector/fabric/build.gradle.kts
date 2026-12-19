@@ -29,6 +29,10 @@ dependencies {
     implementation(libs.snakeyaml.engine)
     include(libs.snakeyaml.engine)
 
+    // A mod of its own, nested in the jar, so other mods can depend on it (ADR 0019)
+    implementation(project(":api"))
+    include(project(":api"))
+
     assetExporter(project(":exporter:${sc.current.project}"))
 
     testImplementation(libs.fabric.loader.junit)

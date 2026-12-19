@@ -24,6 +24,7 @@
         "java": ">=25",
         "minecraft": "${minecraft}",
         "fabricloader": ">=0.20.1",
-        "fabric-api": "*"
+        "fabric-api": "*",
+        "scry-api": "*"
     }
 }

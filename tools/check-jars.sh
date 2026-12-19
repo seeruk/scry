@@ -34,8 +34,11 @@ check_jar() {
     return $failed
 }
 
-jars=("$root"/connector/*/versions/*/build/libs/*.jar)
-if [[ ! -e ${jars[0]} ]]; then
+# Every game version's jars, and the API's, which is one jar for all of them
+shopt -s nullglob
+jars=("$root"/connector/*/versions/*/build/libs/*.jar "$root"/connector/api/build/libs/*.jar)
+shopt -u nullglob
+if [[ ${#jars[@]} -eq 0 ]]; then
     echo "There are no jars to check, so build the connector first" >&2
     exit 1
 fi

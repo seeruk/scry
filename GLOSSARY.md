@@ -101,7 +101,8 @@ A point on a **Map** with a name, e.g. where a **Player** is, or a named banner.
 _Avoid_: Pin, icon, waypoint
 
 **Area**:
-A part of a **Map** with a name and an outline, e.g. a claim, or one of Resource Zones' zones.
+A part of a **Map** with a name, an outline, and sometimes a description, e.g. a claim, or one of
+Resource Zones' zones.
 _Avoid_: Zone, claim, region (which is a Minecraft file)
 
 **Layer**:
