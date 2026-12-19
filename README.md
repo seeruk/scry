@@ -39,6 +39,7 @@ mods, and connectors for other platforms, might come later.
 
 ## Docs
 
+- [docs/hosting.md](docs/hosting.md) says how to set Scry up for a Minecraft server.
 - [GLOSSARY.md](GLOSSARY.md) has what our words mean.
 - [docs/asset-pack.md](docs/asset-pack.md) describes what maps are drawn with.
 - [docs/chunk-format.md](docs/chunk-format.md) describes what the connector sends to the service,

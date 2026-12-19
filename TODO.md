@@ -3,6 +3,24 @@
 What's next, in order. Scry isn't released yet, so any of these can change what's sent or stored,
 and everything can be imported again.
 
+## Releases
+
+Like bundle's, but tailored to the connector, the service, and their two licences:
+
+- **CI on every push and pull request,** building and testing the connector for every game version,
+  the service, and the page, with `golangci-lint`.
+- **Scripts for versions and changelogs,** to bump a version as a `-SNAPSHOT`, drop the
+  `-SNAPSHOT` to release it, and name a changelog's Unreleased section after the version. Decide
+  first whether the connector and the service share a version, or each has its own (they only
+  share a format, ADR 0005).
+- **A release workflow,** run on push, that releases each part at a version with no tag yet, with
+  its changelog's section as the notes, and an attestation for each file:
+  - a connector jar for each game version, e.g. `scry-fabric-0.1.0+26.4.jar`;
+  - `scryd` for Linux, macOS, and Windows, on amd64 and arm64, with the page built in;
+  - maybe a container image for the service.
+- **Steps to check a release** in the README, with `gh attestation verify`, as bundle has.
+- **Publish the connector on Modrinth** too, maybe.
+
 ## Worlds
 
 - **Support older game versions and other platforms,** as broadly as we can (ADR 0015), e.g.

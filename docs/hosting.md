@@ -1,0 +1,216 @@
+# Hosting Scry
+
+How to set Scry up for a Minecraft server that people play on. There are two parts to it:
+
+- The **connector**, a mod on the Minecraft server, which sends what can be seen on its maps.
+- The **service**, which stores the maps and serves them to visitors. It can be on the same
+  machine as the Minecraft server, or another.
+
+The maps are public ([ADR 0008](adr/0008-the-map-is-public.md)), so anyone with the service's
+address can see them, with no sign-in. Think about what's shown before sharing it, e.g. players,
+their health, and cave maps.
+
+## What you need
+
+- A Fabric server on 26.4 or 26.4.1, with [Fabric API](https://modrinth.com/mod/fabric-api) and
+  Fabric Loader 0.20.1 or newer. It runs on Java 25.
+- A machine for the service, on Linux, macOS, or Windows, that visitors can reach. It doesn't need
+  much: the maps are drawn in visitors' browsers, so it mostly serves files.
+- A domain name and a reverse proxy, for HTTPS, if the service is reached over the internet.
+
+## Getting Scry
+
+There are no releases yet, so build both parts from this repo for now. Building needs
+[Java 25](https://adoptium.net), [Node.js](https://nodejs.org) 22.12 or newer, and
+[Go](https://go.dev) 1.27 or newer.
+
+Build the connector in `connector/`:
+
+```bash
+./gradlew build
+```
+
+Its jar for each game version is in `connector/fabric/versions/<version>/build/libs`, e.g.
+`scry-fabric-0.1.0+26.4.1.jar`. Use the one for your server's version.
+
+The service has the page built into it, so build the page first, in `service/web/`:
+
+```bash
+npm ci && npm run build
+```
+
+Then build the service in `service/`. Set `GOOS` and `GOARCH` for another kind of machine, e.g.
+`linux` and `amd64` for most Linux servers:
+
+```bash
+GOOS=linux GOARCH=amd64 go build -o scryd ./cmd/scryd
+```
+
+That makes `scryd`, which is everything the service needs, in one file.
+
+## Setting up the service
+
+Put `scryd` in a folder of its own, e.g. `/opt/scry`, with a `config.yml` next to it. Copy
+[`config.dist.yml`](../service/config.dist.yml) to start from, as its comments say what each
+setting does. A world needs an ID, a name, and a key, which is a secret its connector sends to say
+which world it is:
+
+```yaml
+http:
+  # Only the reverse proxy can reach it on this machine
+  address: "127.0.0.1:8080"
+
+storage:
+  path: /opt/scry/data
+
+worlds:
+  - id: cubic-oasis-2
+    name: "Cubic Oasis: Season 2"
+    key: "something long and secret"
+```
+
+Make a key with e.g. `openssl rand -hex 32`. Each world needs a key of its own.
+
+Then run it:
+
+```bash
+./scryd -config=/opt/scry/config.yml
+```
+
+It logs as JSON, and stops cleanly on `SIGTERM` or `SIGINT`. On Linux, a systemd unit keeps it
+running, e.g. in `/etc/systemd/system/scry.service`, as a user called `scry` who owns the folder:
+
+```ini
+[Unit]
+Description=Scry
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=scry
+WorkingDirectory=/opt/scry
+ExecStart=/opt/scry/scryd -config=/opt/scry/config.yml
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Then start it with `systemctl enable --now scry`. Restart it after changing its config.
+
+## Putting it behind a reverse proxy
+
+The connector sends its key with everything, so use HTTPS for anything that crosses the internet.
+If the Minecraft server is on the same machine as the service, its connector can use
+`http://127.0.0.1:8080` directly, and the proxy only serves visitors.
+
+With [Caddy](https://caddyserver.com), which gets a certificate by itself, that's all it needs:
+
+```
+map.example.com {
+	reverse_proxy 127.0.0.1:8080
+}
+```
+
+With nginx, let through the asset pack, which the connector sends in one request:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name map.example.com;
+    # ssl_certificate and ssl_certificate_key, e.g. from Certbot
+
+    # The asset pack can be up to 128 MB
+    client_max_body_size 128m;
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+    }
+}
+```
+
+Pages keep a stream open to hear about changes, which needs nothing more from nginx. The service
+tells nginx not to buffer it, and sends something every 30 seconds, within nginx's usual 60 second
+timeout. Keep any other proxy's timeout above 30 seconds too.
+
+## Setting up the connector
+
+1. Put the connector's jar in the Minecraft server's `mods` folder, along with Fabric API.
+2. Make `config/scry/config.yml` in the server's folder, with the service's address, and the
+   world's ID and key from the service's config:
+
+   ```yaml
+   service:
+     address: "https://map.example.com"
+     world: "cubic-oasis-2"
+     key: "something long and secret"
+
+   asset_pack:
+     accept_minecraft_eula: true
+   ```
+
+   The connector writes its defaults to `config/scry/config.dist.yml` each time the server starts,
+   with what every setting does, e.g. which maps there are, and what's sent about players.
+   Anything in `config.yml` is used over them.
+
+3. Start the server.
+
+Setting `accept_minecraft_eula` to true says you accept the
+[Minecraft EULA](https://aka.ms/MinecraftEULA). The connector then downloads the game from Mojang
+(about 110 MB) and makes an asset pack from it, with any resource packs in its config, which takes
+a few minutes the first time. It's kept in the server's `scry` folder, and only made again when the
+game, the connector, or the resource packs change. The maps can't be drawn until there's one.
+
+## The first import
+
+Once the server's started, the connector imports every map: it sends each explored chunk to the
+service, and tells the service which maps there are. The maps fill in as it goes, so they can be
+looked at straight away. Its progress is logged, e.g. `Importing overworld: 120 of 948 regions
+done, and 98304 chunks sent`.
+
+An import sends 100 chunks a second at most, and less when the server's struggling to keep up, so
+it barely affects players. A big world can still take a few hours. Change `chunks_per_second` in
+`import` to make it slower or faster. If the server stops, the import carries on from where it got
+to the next time it starts.
+
+After that, the connector only sends what changes, every few seconds, along with the server's
+status every second.
+
+## Commands
+
+Ops of level 3 or more can use these:
+
+| Command | What it does |
+| --- | --- |
+| `/scry import` | Imports every map again |
+| `/scry import <map>` | Imports one map again, e.g. `/scry import nether` |
+| `/scry players hide <player>` | Hides a player on the maps |
+| `/scry players hide <player> completely` | Stops sending a player at all |
+| `/scry players show <player>` | Shows a hidden player again |
+| `/scry players hidden` | Lists the hidden players |
+
+## More than one world
+
+One service can show several worlds, e.g. a server's seasons, or a creative server next to a
+survival one. Add each to the service's `worlds`, with a key of its own, then set its connector up
+the same way. The first world in the list is the one visitors see to begin with.
+
+A world that's no longer played can be `archived` in the service's config. Its maps stay, but its
+connector is refused.
+
+## Backups
+
+The storage folder has everything the service keeps, so back it up if you have archived worlds.
+Other worlds' maps can always be made again from their saves with `/scry import`, but an archived
+world's are only in the storage folder, unless its save is run on a server again.
+
+The connector keeps its own files in the world's `scry` folder, e.g. who's hidden, and how far
+imports have got. They're backed up with the world.
+
+## Updating
+
+Until the first release, what the connector sends and the service stores can change with any
+update ([ADR 0005](adr/0005-one-repo-with-two-licences.md)). Update both parts together, then run
+`/scry import` to import everything again.
