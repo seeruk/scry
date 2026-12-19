@@ -8,7 +8,8 @@ How to set Scry up for a Minecraft server that people play on. There are two par
 
 The maps are public ([ADR 0008](adr/0008-the-map-is-public.md)), so anyone with the service's
 address can see them, with no sign-in. Think about what's shown before sharing it, e.g. players,
-their health, and cave maps.
+their health, named banners, other mods' areas, and cave maps, and see
+[what visitors see](#what-visitors-see) for how to turn each off.
 
 ## What you need
 
@@ -38,6 +39,7 @@ Unpack `scryd`'s archive in a folder of its own, e.g. `/opt/scry`, and copy its 
 to `config.yml` next to it, as its comments say what each setting does:
 
 ```bash
+mkdir -p /opt/scry
 tar -xzf scryd-0.1.0-linux-amd64.tar.gz -C /opt/scry --strip-components=1
 cp /opt/scry/config.dist.yml /opt/scry/config.yml
 ```
@@ -56,10 +58,11 @@ storage:
 worlds:
   - id: cubic-oasis-2
     name: "Cubic Oasis: Season 2"
-    key: "something long and secret"
+    key: "change-this-to-a-long-secret"
 ```
 
-Make a key with e.g. `openssl rand -hex 32`. Each world needs a key of its own.
+Make a key with e.g. `openssl rand -hex 32`. It can't have spaces in it, and each world needs a key
+of its own.
 
 Then run it:
 
@@ -67,8 +70,9 @@ Then run it:
 ./scryd -config=/opt/scry/config.yml
 ```
 
-It logs as JSON, and stops cleanly on `SIGTERM` or `SIGINT`. On Linux, a systemd unit keeps it
-running, e.g. in `/etc/systemd/system/scry.service`, as a user called `scry` who owns the folder:
+It logs as JSON, or as plain text when it's run in a terminal, and stops cleanly on `SIGTERM` or
+`SIGINT`. On Linux, a systemd unit keeps it running, e.g. in `/etc/systemd/system/scry.service`, as
+a user called `scry` who owns the folder:
 
 ```ini
 [Unit]
@@ -162,7 +166,7 @@ timeout. Keep any other proxy's timeout above 30 seconds too.
    service:
      address: "https://map.example.com"
      world: "cubic-oasis-2"
-     key: "something long and secret"
+     key: "change-this-to-a-long-secret"
 
    asset_pack:
      accept_minecraft_eula: true
@@ -194,6 +198,31 @@ to the next time it starts.
 
 After that, the connector only sends what changes, every few seconds, along with the server's
 status every second.
+
+## What visitors see
+
+Visitors see the maps in the connector's config, along with what's live on the server, in layers
+that they can switch on and off:
+
+- **Players**, where they are, with their health and armour. The service downloads their skins
+  from Mojang, to show their faces. Spectators and invisible players aren't shown, and ops can hide
+  others with [commands](#commands).
+- **Named banners**, i.e. banners that players have named in an anvil, where they can be seen.
+- **Other mods' areas**, e.g. Resource Zones' zones, drawn as boxes, with the names and
+  descriptions that the mods give them.
+
+Each can be turned off in the connector's config, so it's not sent at all, or in a world's settings
+in the service's config, so it's kept but not shown:
+
+| What | Connector | Service |
+| --- | --- | --- |
+| Players | `players.show` | `show_players` |
+| Players' health and armour | `players.show_stats` | `show_player_stats` |
+| Named banners | `banners.show` | `show_banners` |
+| Other mods' layers | `layers.hidden`, by their IDs | `show_layers` |
+
+A world's `layers` in the service's config can also give mods' layers names and colours of your
+own, by their IDs.
 
 ## Commands
 
@@ -228,9 +257,10 @@ imports have got. They're backed up with the world.
 
 ## Updating
 
-Update the service first, then the connectors. A service reads what older connectors send, but
-when the server starts, a connector checks that the service reads what it sends. If it doesn't, the
-connector logs which formats the service needs updating for, and sends nothing until a restart.
+Update the service first, then the connectors. `scryd -version` says which version you have. A
+service reads what older connectors send, but when the server starts, a connector checks that the
+service reads what it sends. If it doesn't, the connector logs which formats the service needs
+updating for, and sends nothing until a restart.
 
 Before updating, read the Upgrading section of each release's notes since yours, in
 [`CHANGELOG.md`](../CHANGELOG.md), or on the

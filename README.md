@@ -10,7 +10,8 @@ open source, and made to be light on your server, with very little to store.
 - The **service** stores it, and serves the maps. It can be on the same machine, or another.
 - The **browser** draws the maps, from above or at an angle.
 
-Blocks that can't be seen never leave your server, so ores, caves, and sealed bases stay secret.
+Blocks that can't be seen never leave your server, so ores, caves, and sealed bases stay secret,
+unless you choose to show caves on a map of their own.
 
 You run all of it yourself. Scry doesn't come with any of Minecraft's textures or models. Once
 you've accepted the [Minecraft EULA](https://www.minecraft.net/en-us/eula) in its config, it

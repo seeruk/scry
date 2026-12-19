@@ -68,8 +68,9 @@ The connector leaves out areas in a dimension that has no map in its config, and
 is in `hidden` in its config's `layers`.
 
 The message can be up to 1 MB. The service replies with 400 if any of it is wrong, e.g. a name
-that's too long, or a rectangle whose west is east of its east. It takes two messages at once for
-each world, then one a second, and replies to any more with 429, with how many seconds to wait in
+that's too long, a rectangle whose west is east of its east, an area whose `dimension` isn't a
+namespace and a path, or two layers with the same `id`. It takes two messages at once for each
+world, then one a second, and replies to any more with 429, with how many seconds to wait in
 `Retry-After`. If the connector can't send them, it tries again, waiting longer each time (up to a
 minute), always with the newest layers.
 
@@ -87,8 +88,8 @@ GET /worlds/<world>/layers
 ```
 
 They're as the connector sent them, without `format`, and the list is empty if the world's
-`show_layers` is false in the service's config. Pages are told whenever they change, on the stream
-of events that they keep open, from `GET /worlds/<world>/events` (see
+`show_layers` is false in the service's config. Pages are told whenever they're different, on the
+stream of events that they keep open, from `GET /worlds/<world>/events` (see
 [ADR 0016](adr/0016-pages-are-told-what-changed.md)):
 
 ```

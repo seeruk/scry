@@ -38,12 +38,12 @@ Run `npm test`, `npm run check`, and `npm run build` in `service/web/`. The serv
 built into it, so build the page before the service.
 
 Run `connector/test-worlds/make.sh` to make the test worlds and import them into a store of their
-own. One has every block state, and the other has scenes for fluids, biomes, light, and mods'
-areas, which a mod that only the test worlds' server has sets through the API. Look at both, in both
-views, after changing how maps are drawn. Run it with `explore` to make a bigger world as the game
-makes it, in a store of its own, with areas over its terrain, to look around and try the controls
-in. Run it with `world` and a zip of a world someone's played to import that, in a store of its own
-too. Put `--version` and a game version first to run that version's server.
+own. One has every block state, and the other has scenes for fluids, biomes, light, named banners,
+and mods' areas, which a mod that only the test worlds' server has sets through the API. Look at
+both, in both views, after changing how maps are drawn. Run it with `explore` to make a bigger world
+as the game makes it, in a store of its own, with areas over its terrain, to look around and try the
+controls in. Run it with `world` and a zip of a world someone's played to import that, in a store of
+its own too. Put `--version` and a game version first to run that version's server.
 
 ## Before changing things
 

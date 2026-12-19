@@ -11,11 +11,11 @@ them by their IDs, which never change. That way, an archived world's maps can st
 a server and the service can be run by different people. How the service shows a world is only in
 its config, e.g. the colour of its selected controls, which each map can set too.
 
-Some things can be turned off on both sides, e.g. players and their stats, and later areas. The
-connector decides what leaves the server, and each world in the service's config decides which of
-that the service uses. Visitors only see something if both allow it, so either can turn it off, and
-an owner can still hide something in a world whose server is gone. The service's config only has
-what it needs to run, besides its worlds.
+Some things can be turned off on both sides, e.g. players and their stats, named banners, and mods'
+layers. The connector decides what leaves the server, and each world in the service's config decides
+which of that the service uses. Visitors only see something if both allow it, so either can turn it
+off, and an owner can still hide something in a world whose server is gone. The service's config
+only has what it needs to run, besides its worlds.
 
 Anything that's turned off doesn't exist as far as visitors can tell: it isn't sent to them, and the
 page has no button for it. What's left can be shown or hidden on the page, which only changes what

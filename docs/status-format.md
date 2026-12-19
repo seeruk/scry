@@ -33,7 +33,12 @@ Content-Type: application/json
 ```
 
 `format` is the version of the status's format, which is 1 here. The service replies with 415 if
-it doesn't read that version, saying the newest one it does.
+it doesn't read that version, saying the newest one it does. The status can be up to 1 MB, and the
+service replies with 400 if any of it is wrong, e.g. a player whose `id` isn't a UUID in lower case,
+a `colour` that isn't like `#33d6b4`, or more than 32 stats.
+
+The last status, as the server's stopping, has no `clocks` or `players`. The service stops the
+clocks it had where they've got to.
 
 A clock's `ticks` is the time since it started, and `ticks_per_second` is how fast it's going,
 which is 0 if it's stopped, e.g. by a game rule.
@@ -66,7 +71,8 @@ then one every 250 ms. It replies to any more with 429, with how many seconds to
 
 The service keeps each world's latest status in memory. Pages get it on the stream of events that
 they keep open for changes, from `GET /worlds/<world>/events` (see
-[ADR 0016](adr/0016-pages-are-told-what-changed.md)), when it's opened, and whenever it changes:
+[ADR 0016](adr/0016-pages-are-told-what-changed.md)), when it's opened, and whenever it changes.
+An archived world has no stream, as nothing in it changes:
 
 ```
 event: status

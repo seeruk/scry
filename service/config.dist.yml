@@ -18,8 +18,8 @@ storage:
 # config, and a `name`, which is what visitors see. Restart the service after changing them.
 #
 # Each world's connector is known by its `key`, which has to be the same as in its config, and
-# different from every other world's. To keep a key in a file of its own instead, use the file's
-# path, e.g. `secret://file//run/secrets/scry_key`.
+# different from every other world's, with no spaces in it. To keep a key in a file of its own
+# instead, use the file's path, e.g. `secret://file//run/secrets/scry_key`.
 #
 # A world that's no longer played can be `archived`. Its connector is refused, so it doesn't need a
 # key, and visitors can't see the time on its server.
@@ -38,7 +38,7 @@ storage:
 #   worlds:
 #     - id: cubic-oasis-2
 #       name: "Cubic Oasis: Season 2"
-#       key: "something long and secret"
+#       key: "change-this-to-a-long-secret"
 #       show_player_stats: false
 #       maps:
 #         - id: nether

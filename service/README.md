@@ -52,8 +52,9 @@ Run `npm run dev` in `web/`, with the service running too. It serves the page on
 `http://localhost:5173`, and shows changes as you make them. It gets maps from the service at
 `http://127.0.0.1:8080`, or at `SCRY_SERVICE` if that's set.
 
-To see every block, and scenes for fluids, biomes, and light, run `connector/test-worlds/make.sh`
-from the top of the repo. It makes test worlds, then says how to serve them.
+To see every block, and scenes for fluids, biomes, light, named banners, and mods' areas, run
+`connector/test-worlds/make.sh` from the top of the repo. It makes test worlds, then says how to
+serve them.
 
 ## Storage
 
@@ -78,6 +79,11 @@ Which maps visitors can see is in `maps.json`, which the connector sends when th
 starts. A map that's been taken out of its config keeps its folder, in case it's put back, so the
 service warns about it then. Delete its folder if it isn't needed. A world that's been taken out of
 the service's config keeps its folder too.
+
+Each map's named banners are in `banners.json` in its folder. They're sent with the chunks they're
+in, so importing the map again finds them again. Other mods' layers are in the world's
+`layers.json`, which the connector sends when the Minecraft server starts, and whenever a mod
+changes them.
 
 Each world's status, with the time on the Minecraft server's clocks and its players, is only kept
 in memory, as the connector sends it every second. Players' faces are kept in `faces`, which can be

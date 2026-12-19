@@ -1,17 +1,18 @@
 # The browser draws the map
 
 The service sends visible blocks, and the browser turns them into models and draws them, with WebGL.
-Top-down, isometric, and 3D are different cameras on the same blocks, and the time of day is only a
-setting, so the service stores one small copy of the world that does for all of them.
+Top-down and isometric are different cameras on the same blocks, as a 3D view would be, and the
+time of day is only a setting, so the service stores one small copy of the world that does for all
+of them.
 
 Zoomed out, there'd be too much to draw, so the browser switches to reliefs from the service, which
 are small images with a colour and a height for each block, or group of blocks. Each level is half
 the size of the last, so the whole world can fit on the screen without being any slower.
 
-The reliefs are only drawn flat, from straight above. As a visitor zooms out of the isometric or 3D
-view, the camera tips over smoothly until it's looking straight down, and only then does the map
-switch to the reliefs. The 3D view's perspective flattens on the way too, so the two line up and
-there's no jump. The blocks fade into the reliefs' look on the way: their textures fade into their
+The reliefs are only drawn flat, from straight above. As a visitor zooms out of the isometric view,
+the camera tips over smoothly until it's looking straight down, and only then does the map switch
+to the reliefs, so the two line up and there's no jump. A 3D view's perspective would flatten on the
+way too. The blocks fade into the reliefs' look on the way: their textures fade into their
 average colours, and the darker corners where blocks meet, as in the game, fade into hillshading.
 Hillshading is weaker the more light from blocks there is, so what glows, and what it lights, isn't
 shaded. Shadows only come from the daylight that reaches each block, and maps with no day (e.g. the

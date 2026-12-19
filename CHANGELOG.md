@@ -5,4 +5,29 @@ What's changed in each version of Scry, for its connectors and its service, whic
 
 ## Unreleased
 
-The first release.
+The first release, for Fabric servers on 26.4 and 26.4.1, with `scryd` for Linux, macOS, and
+Windows, and a container image.
+
+### Connector
+
+- Sends the service what can be seen of each map in its config, each a surface or cave map of any
+  dimension, including mods' (the Overworld, the Nether, and the End to start with). It imports
+  what's already there a little at a time, then sends changes as they happen. Blocks that can't be
+  seen never leave the server.
+- Makes what maps are drawn with from the game's own files, once you've accepted the Minecraft EULA
+  in its config.
+- Sends the time of day, the players that are online (unless they're hidden with `/scry players`),
+  and named banners.
+- Comes with an API, `scry-api`, for other mods to put areas on maps, e.g. Resource Zones' zones.
+
+### Service
+
+- Keeps the maps of several worlds, each from its own connector, and serves them to pages, telling
+  them what's changed as it happens.
+- The page draws maps in the browser like the game, from above or at an angle, from close up out
+  to the whole world. Day and night follow the server's clock, and caves that daylight doesn't
+  reach are blacked out.
+- Players, named banners, and mods' areas are shown in layers that can be switched on and off.
+  Pointing at one, or tapping it, shows its name.
+- The page's address holds the world, map, place, and view, so a link to it shows just what you
+  were looking at.

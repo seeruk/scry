@@ -4,7 +4,7 @@
 #   service:
 #     address: "http://localhost:8080"
 #     world: "cubic-oasis-2"
-#     key: "something long and secret"
+#     key: "change-this-to-a-long-secret"
 
 # The service that stores your maps, and shows them to visitors.
 service:

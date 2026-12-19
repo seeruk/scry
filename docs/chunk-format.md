@@ -19,7 +19,8 @@ connector's and the service's config. Each chunk replaces everything the service
 The connector sends the same message again, waiting longer each time (up to a minute), until it gets
 a status from 200 to 299. It doesn't read the rest of the reply, unless it's 415. A service should
 reply with 401 if the world isn't in its config, is archived, or has another key, and 415 if it
-doesn't read the message's version, saying the newest one it does.
+doesn't read the message's version, saying the newest one it does, or if it isn't zipped with gzip.
+It replies with 413 if the message is too big, and 400 if it can't be read.
 
 A message can have up to 1,024 chunks, and be up to 4 MB, or 16 MB once it's unzipped. That's far
 more than a tile needs.
@@ -170,11 +171,12 @@ block, as every section above that is open, from every side to every other.
 
 ### Banners
 
-Banners that players have named, e.g. in an anvil, are sent with the chunk they're in, but only if
-their block is visible, so a banner in a hidden room stays hidden. That's banners standing on the
-ground and on walls. Their names are plain text, without any colours or styles, and with the spaces
-at each end trimmed. A name over 50 characters is cut to its first 49, then "…". A banner whose
-name is empty once it's trimmed isn't sent.
+If `banners.show` is true in the connector's config, banners that players have named, e.g. in an
+anvil, are sent with the chunk they're in, but only if their block is visible, so a banner in a
+hidden room stays hidden. That's banners standing on the ground and on walls. Their names are plain
+text, without any colours or styles, and with the spaces at each end trimmed. A name over 50
+characters is cut to its first 49, with any spaces at the end trimmed, then "…". A banner whose name
+is empty once it's trimmed isn't sent.
 
 First there's a number for how many there are. Then for each banner, there's a number for how far
 its block's index is from the last banner's (or from 0 for the first), then its colour as text, and
@@ -185,7 +187,8 @@ has any.
 
 ## The list of maps
 
-Before any chunks, the connector sends the list of maps in its config, each time the server starts:
+Before any chunks, the connector sends the list of maps in its config, each time the server starts,
+and each time an import's started again, e.g. with `/scry import`:
 
 ```
 PUT /connector/worlds/<world>/maps
@@ -267,6 +270,23 @@ service's config doesn't show the world's banners.
 
 Pages are told when any banner changes by a `banners` event, with `{}` as its data, in the world's
 stream of events from `GET /worlds/<world>/events`.
+
+## Which versions the service reads
+
+Before it sends anything, the connector asks the service for the newest version of each format that
+it reads, with no key:
+
+```
+GET /connector/formats
+```
+
+```json
+{"maps": 1, "chunks": 1, "asset_pack": 1, "biomes": 1, "status": 1, "layers": 1}
+```
+
+If the service replies with 404, or reads an older version of any format than the connector sends,
+the connector logs which, and sends nothing until the server's restarted. If anything else goes
+wrong, it asks again, waiting longer each time.
 
 ## Changing it
 
