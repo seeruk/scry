@@ -21,6 +21,18 @@ Like bundle's, but tailored to the connector, the service, and their two licence
 - **Steps to check a release** in the README, with `gh attestation verify`, as bundle has.
 - **Publish the connector on Modrinth** too, maybe.
 
+## API
+
+For other mods to put areas and markers on maps (ADR 0019), starting with Resource Zones' zones:
+
+- **Build `scry-api` locally,** after deciding how areas get to the service, in an ADR and a
+  format doc. It's in `connector/api/`, nested in each connector's jar, and published with
+  `publishToMavenLocal`, and the connector, the service, and the page change with it. Resource
+  Zones tries it out on a branch, until there's a version on Maven Central for bundle's CI to read.
+- **Release `scry-api` on Maven Central,** as soon as Resource Zones works with it, so bundle's mods
+  can be released against it. The release workflow releases it like the rest, at a version with no
+  tag yet, signed with the key in its secrets.
+
 ## Worlds
 
 - **Support older game versions and other platforms,** as broadly as we can (ADR 0015), e.g.

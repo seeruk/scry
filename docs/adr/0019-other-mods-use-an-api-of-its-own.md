@@ -1,0 +1,39 @@
+# Other mods use an API of its own
+
+Other mods put things on maps through Scry's API, e.g. Resource Zones' zones as areas, in a layer of
+their own. The API is a small jar, `scry-api`, in `connector/api/`, under the MPL 2.0
+(see ADR 0005). It doesn't use the game or any platform, so one jar works with every game version
+and platform (see ADR 0015), and it has its own version, apart from the connector's. Each
+connector's jar has it nested inside, as a mod of its own on Fabric, so owners still install one
+jar. Mods only compile against it, and check its version, not the connector's.
+
+A mod sets everything in its own layers whenever they change, and Scry sends what it's given. Only
+the mod knows which of its things are secret, so leaving them out is up to it (see ADR 0007).
+
+The API's released on Maven Central, as `dev.seeruk.scry:scry-api`, so other mods can build against
+it with no repository or login of their own. While it's being built, it's published to the local
+Maven repository, with `publishToMavenLocal`, and mods trying it out read it from there.
+
+## Consequences
+
+- Mods pass the game's things as plain values, e.g. a dimension as its ID (`minecraft:overworld`),
+  and an outline as the x and z of its blocks.
+- Mods only break when the API changes, not whenever the connector does.
+- A version on Maven Central can't be changed or removed, so a mistake in one is fixed in the next.
+- Mods can only be released against a version on Maven Central, as their release workflows can't
+  read anyone's local repository.
+- Releasing the API needs the `dev.seeruk` namespace on Maven Central, a key to sign with, and a
+  token to upload with.
+
+## Considered Options
+
+- **The API in the connector's jar**: there'd be nothing else to build, but mods would compile
+  against the whole connector, for one game version, and could break with each release of it.
+- **The game's own types in the API** (e.g. `ResourceKey<Level>`): Fabric mods could pass what they
+  already have, but there'd be a jar for each game version and platform, built with Stonecutter.
+- **GitHub Packages**: it'd suit the release workflow, but reading from it needs a token, even for
+  public packages.
+- **Modrinth's Maven repository**: it only has mods published on Modrinth, so mods would get the
+  whole connector, for one game version.
+- **A composite build** (`includeBuild`) while it's being built: there'd be nothing to publish, but
+  each mod's build would load the connector's whole Stonecutter build.
