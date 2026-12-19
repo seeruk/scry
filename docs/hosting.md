@@ -20,40 +20,30 @@ their health, and cave maps.
 
 ## Getting Scry
 
-There are no releases yet, so build both parts from this repo for now. Building needs
-[Java 25](https://adoptium.net), [Node.js](https://nodejs.org) 26, and
-[Go](https://go.dev) 1.27 or newer.
+Download both parts from the [latest release](https://github.com/seeruk/scry/releases/latest), and
+[check them](../README.md#checking-a-release) if you'd like to:
 
-Build the connector in `connector/`:
+- The connector's jar for your server's line of the game, e.g. `scry-fabric-0.1.0+26.4.jar` for
+  26.4 or 26.4.1.
+- `scryd` for the machine the service runs on, e.g. `scryd-0.1.0-linux-amd64.tar.gz` for most Linux
+  servers. It's everything the service needs, in one file, with the page built in. You can run
+  [its container image](#with-the-container-image) instead.
 
-```bash
-./gradlew build
-```
-
-Its jar for each game version is in `connector/fabric/versions/<version>/build/libs`, e.g.
-`scry-fabric-0.1.0-SNAPSHOT+26.4.1.jar`. Use the one for your server's version.
-
-The service has the page built into it, so build the page first, in `service/web/`:
-
-```bash
-npm ci && npm run build
-```
-
-Then build the service in `service/`, with Scry's version. Set `GOOS` and `GOARCH` for another
-kind of machine, e.g. `linux` and `amd64` for most Linux servers:
-
-```bash
-GOOS=linux GOARCH=amd64 go build -ldflags "-X main.version=$(cat ../VERSION)" -o scryd ./cmd/scryd
-```
-
-That makes `scryd`, which is everything the service needs, in one file.
+To build them yourself, see how in the [connector's README](../connector/README.md) and the
+[service's README](../service/README.md).
 
 ## Setting up the service
 
-Put `scryd` in a folder of its own, e.g. `/opt/scry`, with a `config.yml` next to it. Copy
-[`config.dist.yml`](../service/config.dist.yml) to start from, as its comments say what each
-setting does. A world needs an ID, a name, and a key, which is a secret its connector sends to say
-which world it is:
+Unpack `scryd`'s archive in a folder of its own, e.g. `/opt/scry`, and copy its `config.dist.yml`
+to `config.yml` next to it, as its comments say what each setting does:
+
+```bash
+tar -xzf scryd-0.1.0-linux-amd64.tar.gz -C /opt/scry --strip-components=1
+cp /opt/scry/config.dist.yml /opt/scry/config.yml
+```
+
+A world needs an ID, a name, and a key, which is a secret that its connector sends to say which
+world it is:
 
 ```yaml
 http:
@@ -97,6 +87,33 @@ WantedBy=multi-user.target
 ```
 
 Then start it with `systemctl enable --now scry`. Restart it after changing its config.
+
+### With the container image
+
+The service's image is `ghcr.io/seeruk/scry`, for amd64 and arm64. It's tagged with each version,
+e.g. `0.1.0`, each minor version, e.g. `0.1`, for its newest patch, and `latest`. It reads its
+config from `/etc/scry/config.yml`, and keeps the maps in `/data`, so mount both, as in this
+example for Docker Compose:
+
+```yaml
+services:
+  scry:
+    image: ghcr.io/seeruk/scry:0.1
+    restart: unless-stopped
+    ports:
+      # Only the reverse proxy can reach it on this machine
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./config.yml:/etc/scry/config.yml:ro
+      - scry-data:/data
+
+volumes:
+  scry-data:
+```
+
+It always listens on port 8080, and keeps the maps in `/data`, whatever `http` and `storage` say in
+the config. It runs as user 65532, so a folder mounted at `/data` in place of a volume has to be
+theirs, e.g. after `chown 65532:65532 data`.
 
 ## Putting it behind a reverse proxy
 
@@ -215,6 +232,6 @@ Update the service first, then the connectors. A service reads what older connec
 when the server starts, a connector checks that the service reads what it sends. If it doesn't, the
 connector logs which formats the service needs updating for, and sends nothing until a restart.
 
-Until the first release, what the connector sends and the service stores can change with any
-update ([ADR 0005](adr/0005-one-repo-with-two-licences.md)). Update both parts together, then run
-`/scry import` to import everything again.
+Before updating, read the Upgrading section of each release's notes since yours, in
+[`CHANGELOG.md`](../CHANGELOG.md), or on the
+[releases page](https://github.com/seeruk/scry/releases).

@@ -32,6 +32,20 @@ what's in the file, or instead of one with `-config=`:
 | `SCRY_LOGGER_LEVEL` | `logger.level` |
 | `SCRY_STORAGE_PATH` | `storage.path` |
 
+## Building it
+
+It needs [Go](https://go.dev) 1.27 or newer. Build the page first, as above, then build `scryd` with
+Scry's version. Set `GOOS` and `GOARCH` for another kind of machine, e.g. `linux` and `amd64` for
+most Linux servers:
+
+```sh
+GOOS=linux GOARCH=amd64 go build -ldflags "-X main.version=$(cat ../VERSION)" -o scryd ./cmd/scryd
+```
+
+That makes `scryd`, which is everything the service needs, in one file. `tools/build-scryd.sh`
+builds it for every kind of machine that's released, in archives, as releases have it.
+`Dockerfile` makes the container image from those archives' `scryd` for Linux.
+
 ## Working on the page
 
 Run `npm run dev` in `web/`, with the service running too. It serves the page on

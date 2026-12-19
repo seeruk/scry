@@ -1,0 +1,253 @@
+# Releases Scry's version if it has no tag yet on GitHub (ADR 0020), tagging the pushed commit: the
+# connector's jars, scryd for each kind of machine, and the service's container image, each with an
+# attestation that it was built by this workflow, from that commit. Everything's built and tested
+# before any of it is released.
+#
+# Started by hand, it builds everything without releasing any of it, to try it out. The files are
+# kept with the run, and the image isn't pushed.
+name: Release
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions: {}
+
+# One release run at a time, so two can't release the same version. A push's run waits for the one
+# in progress, and replaces any run already waiting, as the newer run releases what's due at its
+# commit.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.due.outputs.version }}
+      release: ${{ steps.due.outputs.release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Every tag, for finding whether the version's released
+          fetch-depth: 0
+          persist-credentials: false
+
+      # It's only released when pushed, and the changelog is checked first, so a run doesn't build
+      # everything to then fail on it
+      - name: Find whether the version is due for release
+        id: due
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          source tools/versions.sh
+          version=$(scry_version)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [[ $EVENT == push && $version != *-SNAPSHOT ]] && ! tag_exists "$(release_tag)"; then
+            tools/release-notes.sh > /dev/null
+            echo "release=true" >> "$GITHUB_OUTPUT"
+            echo "Releasing $version"
+          fi
+
+  connector:
+    needs: plan
+    if: needs.plan.outputs.release == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: connector
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 25
+
+      # Without a cache, so nothing another run left in one can end up in a release
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-disabled: true
+
+      - name: Build and test
+        run: ./gradlew build releaseJars --continue
+
+      - name: Check no jar has Mojang's files
+        run: ../tools/check-jars.sh
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: connector
+          path: connector/build/release/*.jar
+          if-no-files-found: error
+
+  service:
+    needs: plan
+    if: needs.plan.outputs.release == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: service
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Without caches, so nothing another run left in one can end up in a release
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: service/web/package.json
+          package-manager-cache: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: service/go.mod
+          cache: false
+
+      # The page is built first, as the service has it built in
+      - name: Test and build the page
+        working-directory: service/web
+        run: |
+          npm ci
+          npm test
+          npm run check
+          npm run build
+
+      - name: Test the service
+        run: go test -race ./...
+
+      - name: Build scryd
+        run: ../tools/build-scryd.sh ../scryd
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scryd
+          path: scryd/*
+          if-no-files-found: error
+
+  release:
+    needs: [plan, connector, service]
+    if: needs.plan.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # Creates the tag and the release
+      id-token: write # Signs the attestations
+      attestations: write # Stores the attestations
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: release
+          merge-multiple: true
+
+      - name: Add the checksums
+        working-directory: release
+        run: sha256sum -- * > SHA256SUMS
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: release/*
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="v$VERSION"
+          # Released by an earlier attempt of this run, which failed after releasing it
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "Already released $tag"
+            exit 0
+          fi
+
+          tools/release-notes.sh > notes.md
+          gh release create "$tag" release/* --target "$GITHUB_SHA" --title "Scry $VERSION" \
+            --notes-file notes.md --latest
+          echo "Released $tag"
+
+  # After the release, so an image is only pushed for a version that's released. Started by hand, it
+  # only checks the image builds.
+  image:
+    needs: [plan, service, release]
+    if: ${{ !cancelled() && !failure() && needs.service.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write # Pushes the image
+      id-token: write # Signs the attestation
+      attestations: write # Stores the attestation
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      PUSH: ${{ needs.plan.outputs.release == 'true' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: scryd
+          path: scryd
+
+      # What service/Dockerfile copies in: scryd for each architecture, from its Linux archives
+      - name: Lay out the image's files
+        id: files
+        run: |
+          mkdir -p image/data
+          for arch in amd64 arm64; do
+            name="scryd-$VERSION-linux-$arch"
+            mkdir "image/linux-$arch"
+            tar -xzf "scryd/$name.tar.gz" -C "image/linux-$arch" --strip-components=1 "$name/scryd"
+          done
+          cp service/LICENSE image/
+          # The version, its minor version (e.g. 0.1), and latest
+          {
+            echo "tags<<EOF"
+            echo "ghcr.io/seeruk/scry:$VERSION"
+            echo "ghcr.io/seeruk/scry:${VERSION%.*}"
+            echo "ghcr.io/seeruk/scry:latest"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: env.PUSH == 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      # Its provenance is attested by GitHub, as the files' is, so BuildKit doesn't add its own
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        id: build
+        with:
+          context: image
+          file: service/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          build-args: VERSION=${{ env.VERSION }}
+          tags: ${{ steps.files.outputs.tags }}
+          push: ${{ env.PUSH == 'true' }}
+          provenance: false
+          sbom: false
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: env.PUSH == 'true'
+        with:
+          subject-name: ghcr.io/seeruk/scry
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true

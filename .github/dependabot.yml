@@ -8,3 +8,9 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+
+  # The service's base image, which is pinned to a digest
+  - package-ecosystem: docker
+    directory: "/service"
+    schedule:
+      interval: weekly

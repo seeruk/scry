@@ -5,21 +5,7 @@ and everything can be imported again.
 
 ## Releases
 
-Like bundle's, but tailored to the connector, the service, and their two licences:
-
-- **A release workflow,** run on push, that releases Scry's version if it has no tag yet (ADR 0020),
-  with its section of `CHANGELOG.md` as the notes:
-  - a connector jar for each line of the game (ADR 0015), e.g. `scry-fabric-0.1.0+26.4.jar`, with
-    the asset exporter in it;
-  - `scryd` for Linux, macOS, and Windows, on amd64 and arm64, with the page built in, in a
-    `.tar.gz` (or a `.zip` for Windows) with its licence;
-  - a container image of the service, `ghcr.io/seeruk/scry`, for amd64 and arm64, tagged with the
-    version and its minor version, e.g. `0.1.0` and `0.1`;
-  - `SHA256SUMS`, and an attestation for each file.
-- **Steps to check a release** in the README, with `gh attestation verify`, as bundle has.
-- **Install from releases in `docs/hosting.md`,** instead of building, with the container image
-  as another way to run the service.
-- **Publish the connector on Modrinth** too, maybe.
+- **Publish the connector on Modrinth** too, maybe, from the release workflow.
 
 ## API
 

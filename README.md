@@ -30,6 +30,27 @@ downloads the game from Mojang, and makes what it needs on your own machine.
 - [docs/adr/](docs/adr) has the decisions behind Scry, and why we made them.
 - [TODO.md](TODO.md) has what's next.
 
+## Checking a release
+
+Each [release](https://github.com/seeruk/scry/releases) has `SHA256SUMS`, with a checksum for each
+of its files. To check the files you've downloaded, run this in the folder they're in (or
+`shasum -a 256 -c SHA256SUMS --ignore-missing` on macOS):
+
+```bash
+sha256sum -c SHA256SUMS --ignore-missing
+```
+
+Each file, and the container image, also has an attestation that it was built by this repo's
+release workflow, from the commit that the release's tag points at. To check one with the
+[GitHub CLI](https://cli.github.com):
+
+```bash
+gh attestation verify scry-fabric-0.1.0+26.4.jar --repo seeruk/scry \
+  --signer-workflow seeruk/scry/.github/workflows/release.yml
+gh attestation verify oci://ghcr.io/seeruk/scry:0.1.0 --repo seeruk/scry \
+  --signer-workflow seeruk/scry/.github/workflows/release.yml
+```
+
 ## Licences
 
 Everything in `connector/` is under the [MPL 2.0](connector/LICENSE), and everything in `service/`

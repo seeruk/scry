@@ -49,16 +49,20 @@ it'll replace yours with its own.
 
 ## Making one yourself
 
+The asset exporter is in the connector's jar, as `scry/asset-exporter.jar`. Take it out of the jar
+that the server has, as it's built for the same game version, then run it:
+
 ```bash
-cd connector
-./gradlew :exporter:26.4:jar
-java -jar exporter/versions/26.4/build/libs/scry-exporter-0.1.0-SNAPSHOT+26.4.jar --game-files run/game-files --accept-eula run/assets.zip
+unzip -p scry-fabric-0.1.0+26.4.jar scry/asset-exporter.jar > asset-exporter.jar
+java -jar asset-exporter.jar --game-files game-files --accept-eula assets.zip
 ```
 
-Use the game version that the server's connector is built for, at the end of its jar's name, in
-place of 26.4. It needs Java 25, and downloads about 110 MB from Mojang the first time.
+It needs Java 25, and downloads about 110 MB from Mojang the first time.
 `--accept-eula` means that you accept the [Minecraft EULA](https://aka.ms/MinecraftEULA). Add
 `--resource-pack <pack>` to use a resource pack, or several, with the top one first.
+
+To build it from this repo instead, run `./gradlew :exporter:26.4:jar` in `connector/`, with the
+connector's game version in place of 26.4. It's then in `exporter/versions/26.4/build/libs`.
 
 The same game and resource packs always make the same file. Nobody else can be given it, as it's
 made from Mojang's files (see [ADR 0002](adr/0002-nothing-of-mojangs-is-published.md)).

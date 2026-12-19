@@ -16,6 +16,13 @@ plugins {
 // The game versions everything's built for. Only the first version of each line of the game (e.g.
 // 26.4) is released, and its later versions are only built to test that its jars work on them.
 val gameVersions = arrayOf("26.4", "26.4.1")
+// The first version of each line, which are released (ADR 0015). A line that's split, as its jar
+// doesn't work on a later version, has that version added here.
+val releasedVersions = listOf("26.4")
+require(releasedVersions.all { it in gameVersions }) {
+    "Every released version has to be in gameVersions: $releasedVersions"
+}
+gradle.extra["releasedVersions"] = releasedVersions
 
 stonecutter {
     create(rootProject) {

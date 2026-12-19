@@ -15,3 +15,13 @@ abstract class GameTestSlots : BuildService<BuildServiceParameters.None>
 gradle.sharedServices.registerIfAbsent("gameTestSlots", GameTestSlots::class) {
     maxParallelUsages = 4
 }
+
+val releasedVersions: List<String> by gradle.extra
+
+// Copies the connector's jar for each released version to `build/release`
+tasks.register<Sync>("releaseJars") {
+    for (version in releasedVersions) {
+        from(project(":fabric:$version").tasks.named("jar"))
+    }
+    into(layout.buildDirectory.dir("release"))
+}
