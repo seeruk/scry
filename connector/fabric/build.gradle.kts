@@ -1,3 +1,5 @@
+import java.time.Duration
+
 plugins {
     `java-library`
 
@@ -120,4 +122,6 @@ val deleteGameTestWorld = tasks.register<Delete>("deleteGameTestWorld") {
 tasks.named { it == "runGameTest" }.configureEach {
     dependsOn(deleteGameTestWorld)
     usesService(gradle.sharedServices.registrations.getByName("gameTestSlots").service)
+    // A run takes a minute or two, so one that's still going after this has a test that's stuck
+    timeout = Duration.ofMinutes(10)
 }

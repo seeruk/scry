@@ -74,6 +74,8 @@ jobs:
     needs: plan
     if: needs.plan.outputs.release == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
+    # A run takes a few minutes, so one that's still going after this is stuck
+    timeout-minutes: 30
     permissions:
       contents: read
     defaults:
