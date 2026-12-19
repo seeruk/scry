@@ -1,0 +1,45 @@
+{
+  "layers": [
+    {
+      "id": "scry-test:claims",
+      "name": "Claims",
+      "colour": "#e8801a",
+      "areas": [
+        {
+          "dimension": "minecraft:overworld",
+          "name": "Ring",
+          "description": "A claim with a hole in the middle, over a hill",
+          "rectangles": [[-200, 160, -168, 167], [-200, 185, -168, 192], [-200, 168, -193, 184], [-175, 168, -168, 184]]
+        },
+        {
+          "dimension": "minecraft:overworld",
+          "name": "Corner",
+          "rectangles": [[-160, 160, -140, 170], [-160, 171, -150, 190]]
+        }
+      ]
+    },
+    {
+      "id": "scry-test:zones",
+      "name": "Zones",
+      "areas": [
+        {
+          "dimension": "minecraft:overworld",
+          "name": "Zone",
+          "description": "Chunks, with one over a claim, and some over a pond",
+          "rectangles": [[-160, 176, -145, 191], [-144, 176, -129, 191], [-144, 192, -129, 207]]
+        },
+        {
+          "dimension": "minecraft:overworld",
+          "name": "Tiny",
+          "description": "A single block, which is still drawn from far away",
+          "rectangles": [[-120, 152, -120, 152]]
+        },
+        {
+          "dimension": "minecraft:the_nether",
+          "name": "Nether room",
+          "rectangles": [[-2, -2, 2, 2]]
+        }
+      ]
+    }
+  ]
+}

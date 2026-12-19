@@ -734,6 +734,35 @@ button[aria-pressed='true'] .tag {
   visibility: visible;
 }
 
+/* An area's name goes below where it's pointed at, clear of the mouse's arrow */
+.area-name {
+  position: absolute;
+  top: calc(50% + 22px);
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  width: max-content;
+  max-width: 240px;
+  padding: 3px 9px;
+  border: 1px solid var(--border);
+  border-left-width: 4px;
+  border-radius: 6px;
+  background: rgb(34 41 38 / 96%);
+  font-size: 12px;
+}
+
+.area-name[hidden] {
+  display: none;
+}
+
+.area-name .name {
+  font-weight: 500;
+}
+
+.area-name .description {
+  color: var(--muted);
+}
+
 /* A banner's marker is a dot in its colour, with a dark edge so a light one shows on snow */
 .banner-dot {
   box-sizing: border-box;
@@ -965,6 +994,17 @@ kbd {
 .layers {
   align-self: stretch;
   min-width: 160px;
+}
+
+/* A mod's layer's colour goes at the end of its row */
+.layer-swatch {
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  flex: none;
+  margin-left: auto;
+  border: 2px solid;
+  border-radius: 3px;
 }
 
 /* Messages and crosshairs over the map */

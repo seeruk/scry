@@ -1,0 +1,22 @@
+{
+  "layers": [
+    {
+      "id": "scry-test:zones",
+      "name": "Zones",
+      "areas": [
+        {
+          "dimension": "minecraft:overworld",
+          "name": "Coast",
+          "description": "Chunks over the sea, a beach, and a forest",
+          "rectangles": [[112, 112, 239, 175], [144, 176, 239, 207], [240, 144, 271, 191]]
+        },
+        {
+          "dimension": "minecraft:overworld",
+          "name": "Lake",
+          "description": "Around a lake in the hills",
+          "rectangles": [[-320, 32, -241, 111]]
+        }
+      ]
+    }
+  ]
+}

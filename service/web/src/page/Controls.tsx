@@ -5,6 +5,7 @@ import {
 import type { MapState, WorldMap } from '../map/map';
 import { isMiddle, type Point, SCREEN_MIDDLE } from '../map/picks';
 import { crosshairOn } from '../map/settings';
+import { AreaName } from './Areas';
 import { BannerMarkers, BannersButton, BannersList } from './Banners';
 import { CameraControls } from './CameraControls';
 import { useEvery, useMediaQuery, useOpenPanel } from './hooks';
@@ -12,7 +13,7 @@ import { Close, Eye, Keyboard, MapIcon, MapPin, SettingsCog } from './icons';
 import { Following, PlayerMarkers, PlayersButton, PlayersList } from './Players';
 import { SettingsPanel } from './SettingsPanel';
 import {
-  CopyLink, LayersButton, LayersPicker, MARKER_KIND_NAMES, MARKER_KINDS, type MarkerKind, markerKinds, Shortcuts,
+  CopyLink, hasLayers, LayersButton, LayersPicker, MARKER_KIND_NAMES, MARKER_KINDS, type MarkerKind, Shortcuts,
   shownTimes, TimeButton, TimePicker, ViewPicker,
 } from './ViewControls';
 import { MapPicker, WorldPanel } from './WorldPanel';
@@ -62,6 +63,7 @@ export function Controls({ map }: { map: WorldMap }) {
   const panels = { map, state, opened, toggle, close };
   return <>
     <Message state={state} />
+    <AreaName map={map} />
     <BannerMarkers map={map} state={state} />
     <PlayerMarkers map={map} state={state} />
     <Crosshairs state={state} />
@@ -189,7 +191,7 @@ function ViewSheet({ map, state }: { map: WorldMap; state: MapState }) {
     {shownTimes(state).length > 0 && <TimePicker map={map} state={state} />}
     <CopyLink labelled />
     <Shortcuts />
-    {markerKinds(state).length > 0 && <LayersPicker map={map} state={state} />}
+    {hasLayers(state) && <LayersPicker map={map} state={state} />}
   </div>;
 }
 

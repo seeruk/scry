@@ -1,7 +1,9 @@
 import { type ComponentType, Fragment, type SVGProps, useEffect, useState } from 'react';
 import type { Time, View } from '../map/address';
+import { layerColour } from '../map/areas';
 import type { MapState, WorldMap } from '../map/map';
-import type { Layers } from '../map/settings';
+import type { ModLayer } from '../map/mod-layers';
+import { isModLayerShown } from '../map/settings';
 import { Check, Clock, LayersIcon, Link, Moon, Sun } from './icons';
 import { Toggle } from './SettingsPanel';
 
@@ -47,7 +49,7 @@ export function ViewPicker({ map, state }: { map: WorldMap; state: MapState }) {
 }
 
 // MarkerKind is a kind of markers, each of which is a layer that can be shown or hidden
-export type MarkerKind = keyof Layers;
+export type MarkerKind = 'players' | 'banners';
 
 export const MARKER_KINDS: MarkerKind[] = ['players', 'banners'];
 
@@ -55,29 +57,57 @@ export const MARKER_KIND_NAMES: Record<MarkerKind, string> = { players: 'Players
 
 // markerKinds gives the kinds of markers that the shown world has: players if its server sends
 // them, and banners if any have been named
-export function markerKinds({ players, banners }: MapState): MarkerKind[] {
+function markerKinds({ players, banners }: MapState): MarkerKind[] {
   const kinds: MarkerKind[] = [];
   if (players) kinds.push('players');
   if (banners?.length) kinds.push('banners');
   return kinds;
 }
 
+// ListedModLayer is a layer that another mod puts on the shown world's maps, with its colour
+interface ListedModLayer {
+  layer: ModLayer;
+  colour: string;
+}
+
+// listedModLayers gives the layers that other mods put on the shown world's maps, leaving out those
+// with no areas, as showing them would show nothing
+function listedModLayers({ modLayers = [] }: MapState): ListedModLayer[] {
+  return modLayers
+    .map((layer, place) => ({ layer, colour: layerColour(layer, place) }))
+    .filter(({ layer }) => layer.areas.length > 0);
+}
+
+// hasLayers gives whether the shown world has any layers to show or hide
+export function hasLayers(state: MapState): boolean {
+  return markerKinds(state).length > 0 || listedModLayers(state).length > 0;
+}
+
 // LayersButton opens the layers to show or hide, if the shown world has any
 export function LayersButton({ state, open, onClick }: { state: MapState; open: boolean; onClick: () => void }) {
-  if (markerKinds(state).length === 0) return undefined;
+  if (!hasLayers(state)) return undefined;
   return <button className="icon-button" aria-label="Layers" title="Layers" aria-expanded={open} onClick={onClick}>
     <LayersIcon aria-hidden="true" />
   </button>;
 }
 
-// LayersPicker shows or hides each kind of marker that the shown world has, under a title
+// LayersPicker shows or hides each kind of marker that the shown world has, and each layer that
+// other mods put on its maps, under a title. A mod's layer has its colour beside its name.
 export function LayersPicker({ map, state }: { map: WorldMap; state: MapState }) {
   return <section className="controls layers" aria-label="Layers">
     <h2>Layers</h2>
     {markerKinds(state).map(kind =>
       <Toggle key={kind} label={MARKER_KIND_NAMES[kind]} checked={state.layers[kind]}
         onChange={shown => map.setLayers({ [kind]: shown })} />)}
+    {listedModLayers(state).map(({ layer: { id, name }, colour }) =>
+      <Toggle key={id} label={<>{name}<LayerSwatch colour={colour} /></>} checked={isModLayerShown(state.layers, id)}
+        onChange={shown => map.setModLayerShown(id, shown)} />)}
   </section>;
+}
+
+// LayerSwatch is a square in a layer's colour, as its areas are drawn: tinted, with a solid edge
+function LayerSwatch({ colour }: { colour: string }) {
+  return <span className="layer-swatch" style={{ borderColor: colour, backgroundColor: `${colour}66` }} />;
 }
 
 // shownTimes gives the times of day that can be picked for the shown map, which are none if it has

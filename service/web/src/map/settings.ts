@@ -48,10 +48,13 @@ export const DEFAULT_SETTINGS: Settings = {
 
 const CROSSHAIRS: readonly Crosshair[] = ['auto', 'turning', 'always', 'never'];
 
-// Layers is which kinds of markers a visitor has on the map, which is kept in their browser
+// Layers is which layers a visitor has on the map, which is kept in their browser
 export interface Layers {
   players: boolean;
   banners: boolean;
+  // mods has whether each of the layers that other mods put on maps is shown, by its ID. Any that
+  // isn't in it is shown.
+  mods: Record<string, boolean>;
 }
 
 // Where the settings are kept in the browser, and the relief zoom and resolution that have been
@@ -97,7 +100,17 @@ export function keepSettings(settings: Settings) {
 // readLayers gives the layers kept in the browser, with any that are missing or wrong on
 export function readLayers(): Layers {
   const kept = readJson(LAYERS_KEY) as Partial<Record<keyof Layers, unknown>>;
-  return { players: kept.players !== false, banners: kept.banners !== false };
+  const mods = typeof kept.mods === 'object' && kept.mods !== null ? kept.mods : {};
+  return {
+    players: kept.players !== false,
+    banners: kept.banners !== false,
+    mods: Object.fromEntries(Object.entries(mods).filter(([, shown]) => typeof shown === 'boolean')),
+  };
+}
+
+// isModLayerShown gives whether a layer that another mod puts on maps is shown, by its ID
+export function isModLayerShown(layers: Layers, id: string): boolean {
+  return layers.mods[id] !== false;
 }
 
 // keepLayers keeps the layers in the browser

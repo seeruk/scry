@@ -83,12 +83,30 @@ tasks.test {
     useJUnitPlatform()
 }
 
+// A mod that only the test worlds' server has, which puts areas on the maps of the worlds that
+// `make.sh` makes through the API, as another mod would
+val testWorlds = sourceSets.create("testWorlds") {
+    compileClasspath += sourceSets.main.get().compileClasspath + sourceSets.main.get().output
+    runtimeClasspath += sourceSets.main.get().runtimeClasspath + sourceSets.main.get().output
+}
+
+// Only `make.sh` runs it, so the build checks that it still compiles
+tasks.check {
+    dependsOn(testWorlds.classesTaskName)
+}
+
 // A server for making the test worlds with, apart from the one in run/. Every game version shares
 // it, as a server would when it's updated.
 loom {
+    mods {
+        register("scry-test-worlds") {
+            sourceSet(testWorlds)
+        }
+    }
     runs {
         register("testWorlds") {
             server()
+            source(testWorlds)
             runDir("../../build/test-worlds")
             ideConfigGenerated(false)
         }

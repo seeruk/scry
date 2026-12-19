@@ -32,6 +32,53 @@ const CUT_OFF = 0.4;
 // BLOCKED_SHADE is how much darker a corner gets for each block that's in the way of its light
 const BLOCKED_SHADE = 0.15;
 
+// AREA_TINT is how much of an area's colour is mixed into what's in it, and AREA_EDGE how much into
+// what's along its edge
+const AREA_TINT = 0.3;
+const AREA_EDGE = 0.9;
+
+// AREA_UNIFORMS are the areas that are drawn, and how they're drawn over what's in them
+const AREA_UNIFORMS = `
+// hasAreas is whether any of what's drawn is in an area
+uniform bool hasAreas;
+// areas has the area that each cell of what's drawn is in, as its index plus 1, or 0 if it's in
+// none, with a cell around it on each side
+uniform highp usampler2D areas;
+// areaColours has the colour of each area, by its index, in rows of ${FACES_WIDTH}
+uniform sampler2D areaColours;
+// edgeWidth is how wide an area's edge is, in cells
+uniform float edgeWidth;
+
+uint areaIn(ivec2 cell) {
+  return texelFetch(areas, cell + 1, 0).r;
+}
+
+// Mixes the colour of the area that a point's in, if it's in one, into the colour that's drawn
+// there, which is multiplied by its alpha. The point's in a cell, and how far it is across the cell
+// from its north-western corner is from 0 to 1 each way. Along the area's edge, i.e. near a cell
+// that isn't in it, much more is mixed in.
+vec3 withArea(vec3 rgb, float alpha, ivec2 cell, vec2 within) {
+  if (!hasAreas) return rgb;
+  uint own = areaIn(cell);
+  if (own == 0u) return rgb;
+  uint index = own - 1u;
+  vec3 colour = texelFetch(areaColours, ivec2(index % ${FACES_WIDTH}u, index / ${FACES_WIDTH}u), 0).rgb;
+  // Only the cells next to it are known, so an edge is at most a cell wide
+  float width = min(edgeWidth, 1.0);
+  bvec2 nearStart = lessThan(within, vec2(width)), nearEnd = greaterThan(within, vec2(1.0 - width));
+  bool west = nearStart.x && areaIn(cell + ivec2(-1, 0)) != own;
+  bool east = nearEnd.x && areaIn(cell + ivec2(1, 0)) != own;
+  bool north = nearStart.y && areaIn(cell + ivec2(0, -1)) != own;
+  bool south = nearEnd.y && areaIn(cell + ivec2(0, 1)) != own;
+  // An inside corner's only on the cell diagonally out of it
+  bool corner = nearStart.x && nearStart.y && areaIn(cell + ivec2(-1, -1)) != own
+    || nearEnd.x && nearStart.y && areaIn(cell + ivec2(1, -1)) != own
+    || nearStart.x && nearEnd.y && areaIn(cell + ivec2(-1, 1)) != own
+    || nearEnd.x && nearEnd.y && areaIn(cell + ivec2(1, 1)) != own;
+  bool edge = west || east || north || south || corner;
+  return mix(rgb, colour * alpha, edge ? ${glslFloat(AREA_EDGE)} : ${glslFloat(AREA_TINT)});
+}`;
+
 // LIGHT_UNIFORMS is how a map's lit at the moment, and how bright that makes what's drawn
 const LIGHT_UNIFORMS = `
 // The colours of daylight and of light from blocks, each made darker by how weak it is
@@ -85,6 +132,8 @@ flat out float depth;
 flat out uint place;
 // worldY is how high the face is in the world
 out float worldY;
+// inTile is where the face is across the tile, in blocks from its north-western corner
+out vec2 inTile;
 
 // The face's words
 uvec4 face;
@@ -130,6 +179,7 @@ void main() {
   depth = float(face.y >> 26);
   place = face.x;
   worldY = block.y + grown.y;
+  inTile = block.xz + grown.xz;
 
   int tintIndex = int(face.z >> 28 | face.w >> 28 << 4);
   vec3 tint = texelFetch(tints, ivec2(tintIndex, 0), 0).rgb;
@@ -146,13 +196,15 @@ void main() {
   colour = tint * brightness(fromBlocks, fromSky) * shade;
 }`;
 
-// fragmentShader colours a face in a layer from the atlas, and fades whatever's deep in water. Both
-// the atlas and what it gives have their colours multiplied by their alpha. As the camera tips
-// over, textures fade into their average colour, which is what reliefs have. Only a cut-out's
-// shader discards pixels, as the graphics chip can't skip hidden pixels for one that might.
+// fragmentShader colours a face in a layer from the atlas, fades whatever's deep in water, and
+// draws the areas it's in. Both the atlas and what it gives have their colours multiplied by their
+// alpha. As the camera tips over, textures fade into their average colour, which is what reliefs
+// have. Only a cut-out's shader discards pixels, as the graphics chip can't skip hidden pixels for
+// one that might.
 export function fragmentShader(layer: Layer): string {
   return `#version 300 es
 precision highp float;
+precision highp int;
 precision highp sampler2DArray;
 
 uniform sampler2DArray atlas;
@@ -160,11 +212,14 @@ uniform sampler2DArray atlas;
 uniform float tipped;
 // smoothEdges blends the edges of textures' see-through parts by how much of each pixel they cover
 uniform bool smoothEdges;
+${AREA_UNIFORMS}
 
 in vec2 uv;
 flat in vec4 cell;
 in vec3 colour;
 flat in float depth;
+flat in uint place;
+in vec2 inTile;
 
 out vec4 result;
 
@@ -185,6 +240,8 @@ void main() {
   // Each texture fills a cell whose size is a power of 2, so its average is the one pixel the cell
   // shrinks to in the atlas's mipmaps
   vec4 average = textureLod(atlas, vec3(cell.xy + cell.z / 2.0, cell.w), log2(cell.z * ${LAYER_SIZE}.0));
+  ivec2 block = ivec2(place & 127u, place >> 7 & 127u);
+  vec2 within = clamp(inTile - vec2(block), 0.0, 1.0);
 ${MAIN_ENDS[layer]}
 }`;
 }
@@ -194,15 +251,18 @@ ${MAIN_ENDS[layer]}
 const MAIN_ENDS: Record<Layer, string> = {
   solid: `
   vec3 rgb = mix(texel.rgb, average.rgb, tipped) * colour;
-  result = vec4(mix(rgb, deepWater, 1.0 - exp(-depth / 11.0)), 1.0);`,
+  rgb = mix(rgb, deepWater, 1.0 - exp(-depth / 11.0));
+  result = vec4(withArea(rgb, 1.0, block, within), 1.0);`,
   cutout: `
   float alpha = coverage(texel.a);
   // Pixels with nothing in them can't be coloured, as their colour's divided by their alpha
   if (alpha <= 0.0 || texel.a <= 0.0) discard;
   vec3 rgb = mix(texel.rgb / texel.a, average.rgb / max(average.a, 0.0001), tipped) * colour;
-  result = vec4(mix(rgb, deepWater, 1.0 - exp(-depth / 11.0)), alpha);`,
+  rgb = mix(rgb, deepWater, 1.0 - exp(-depth / 11.0));
+  result = vec4(withArea(rgb, 1.0, block, within), alpha);`,
   translucent: `
-  result = mix(texel, average, tipped) * vec4(colour, 1.0);`,
+  result = mix(texel, average, tipped) * vec4(colour, 1.0);
+  result.rgb = withArea(result.rgb, result.a, block, within);`,
 };
 
 // pickFragmentShader gives the block that a face in a layer is on, and how high the face is, where
@@ -266,7 +326,8 @@ void main() {
   gl_Position = matrix * vec4(offset + vec3(corner.x, 0.0, corner.y) * width, 1.0);
 }`;
 
-// RELIEF_FRAGMENT_SHADER colours a relief's pixel, and hillshades it by how its heights slope
+// RELIEF_FRAGMENT_SHADER colours a relief's pixel, hillshades it by how its heights slope, and
+// draws the areas it's in
 export const RELIEF_FRAGMENT_SHADER = `#version 300 es
 precision highp float;
 precision highp int;
@@ -278,6 +339,7 @@ uniform isampler2D heights;
 uniform sampler2D light;
 uniform float pixelWidth;
 ${LIGHT_UNIFORMS}
+${AREA_UNIFORMS}
 
 in vec2 at;
 
@@ -309,7 +371,8 @@ void main() {
   // A relief's pixels are all under the sky, so they're in full daylight, whatever its strength
   float blockLight = texelFetch(light, pixel, 0).r * 255.0;
   float hillshade = clamp(1.0 + (lit - 1.0) * ${glslFloat(CONTRAST)}, ${glslFloat(DARKEST)}, ${glslFloat(LIGHTEST)});
-  result = vec4(colour.rgb * brightness(blockLight, 15.0) * hillshaded(hillshade, blockLight), 1.0);
+  vec3 rgb = colour.rgb * brightness(blockLight, 15.0) * hillshaded(hillshade, blockLight);
+  result = vec4(withArea(rgb, 1.0, pixel, clamp(at - vec2(pixel), 0.0, 1.0)), 1.0);
 }`;
 
 // glslFloat writes a number so that GLSL reads it as a float, even if it's whole

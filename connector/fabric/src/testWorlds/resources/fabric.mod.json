@@ -1,0 +1,16 @@
+{
+    "schemaVersion": 1,
+    "id": "scry-test-worlds",
+    "version": "${version}",
+    "name": "Scry's test worlds",
+    "license": "MPL-2.0",
+    "environment": "*",
+    "entrypoints": {
+        "main": [
+            "dev.seeruk.scry.testworlds.TestWorldLayers"
+        ]
+    },
+    "depends": {
+        "scry-api": "*"
+    }
+}

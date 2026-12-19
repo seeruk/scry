@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { MAX_RELIEF_ZOOM, MIN_RELIEF_ZOOM } from '../map/camera';
 import type { MapState, WorldMap } from '../map/map';
 import { type Crosshair, crosshairOn, type Resolution, type Settings } from '../map/settings';
@@ -102,7 +103,7 @@ function Options<Value extends string | number>({ label, value, options, disable
 
 // Toggle is a checkbox with its label, which can be clicked anywhere on its row
 export function Toggle({ label, checked, disabled = false, onChange }: {
-  label: string;
+  label: ReactNode;
   checked: boolean;
   disabled?: boolean;
   onChange: (checked: boolean) => void;

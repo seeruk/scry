@@ -1,6 +1,6 @@
 # The test world's scenes, for what the debug world's grid doesn't show: fluids next to other
-# blocks, biomes' colours, light, and named banners. They're in an empty world, west of where the
-# grid is in the other, with the ground at Y 63.
+# blocks, biomes' colours, light, named banners, and the ground under the areas in layers.json.
+# They're in an empty world, west of where the grid is in the other, with the ground at Y 63.
 
 # Nothing changes by itself, e.g. grass spreading, or ice melting near light
 gamerule random_tick_speed 0
@@ -135,3 +135,10 @@ execute in minecraft:the_nether run fill -1 100 -1 1 102 1 air
 execute in minecraft:the_nether run setblock 0 100 0 purple_banner[rotation=0]{CustomName:"Nether"}
 execute in minecraft:the_end run fill 30 40 30 30 74 30 end_stone
 execute in minecraft:the_end run setblock 30 75 30 magenta_banner[rotation=0]{CustomName:"End"}
+# Ground for the areas in layers.json, with a hill and a pond for them to cover
+fill -208 62 148 -113 62 207 stone
+fill -208 63 148 -113 63 207 grass_block
+fill -196 64 164 -172 64 188 stone
+fill -192 65 168 -176 65 184 stone
+fill -188 66 172 -180 66 180 stone
+fill -150 63 190 -140 63 200 water

@@ -35,13 +35,13 @@ afterEach(() => {
 
 function openStream() {
   const received: Change[] = [], statuses: WorldStatus[] = [], connected: boolean[] = [];
-  const banners = { changed: 0 };
+  const banners = { changed: 0 }, layers = { changed: 0 };
   const stream = new ChangeStream(
     'one', change => received.push(change), status => statuses.push(status), is => connected.push(is),
-    () => banners.changed++,
+    () => banners.changed++, () => layers.changed++,
   );
   stream.open();
-  return { stream, received, statuses, connected, banners, source: FakeSource.made[0]! };
+  return { stream, received, statuses, connected, banners, layers, source: FakeSource.made[0]! };
 }
 
 test('changes are given as the service sends them', () => {
@@ -66,6 +66,13 @@ test("it says the banners may have changed when they have, and once it's caught 
   source.send('ready', '7', {});
   source.send('banners', '', {});
   expect(banners.changed).toBe(2);
+});
+
+test("it says mods' layers may have changed when they have, and once it's caught up", () => {
+  const { layers, source } = openStream();
+  source.send('ready', '7', {});
+  source.send('layers', '', {});
+  expect(layers.changed).toBe(2);
 });
 
 test("it says when it's connected, and when it's lost the connection", () => {

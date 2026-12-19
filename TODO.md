@@ -14,9 +14,6 @@ with markers later:
 
 - **Try `scry-api` in Resource Zones,** on a branch, read from the local Maven repository, until
   there's a version on Maven Central for bundle's CI to read.
-- **Draw areas on the page,** on the ground as `lab/prototype-map` does, in both views and in
-  reliefs. Mods' layers go in the layers popover, and pointing at an area or tapping it shows its
-  name and description. The test worlds get a scene with areas.
 - **Release `scry-api` on Maven Central,** as soon as Resource Zones works with it, so bundle's mods
   can be released against it. The release workflow releases it at a version with no tag yet,
   tagged apart from Scry's, e.g. `api-v0.1.0`, signed with the key in its secrets.

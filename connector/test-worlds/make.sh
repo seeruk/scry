@@ -10,7 +10,8 @@
 # zip of a world someone's played, it imports that world as it is, in a store of its own too.
 #
 # The test worlds have a cave map of the Overworld too, as well as the maps the connector has by
-# default.
+# default. They have the areas in layers.json on their maps, and the world to explore has those in
+# explore-layers.json, which a mod that only their server has sets through the API.
 #
 # The server runs the game version in git (`vcsVersion` in settings.gradle.kts). With `--version`
 # first, it runs another of the game versions listed there, e.g. `--version 26.4.1`.
@@ -74,7 +75,8 @@ accept_eula() {
   echo "eula=true" > "$run/eula.txt"
 }
 
-# configure_connector points the connector at the service started here
+# configure_connector points the connector at the service started here, and gives the test worlds
+# maps of their own
 configure_connector() {
   mkdir -p "$run/config/scry"
   cat > "$run/config/scry/config.yml" <<EOF
@@ -108,6 +110,20 @@ maps:
     kind: surface
 EOF
   fi
+}
+
+# place_layers gives the test worlds' mod the areas to put on the maps of the worlds being made,
+# which a played world has none of
+place_layers() {
+  rm -rf "$run/config/scry-test-worlds"
+  local layers
+  case $worlds in
+    tests) layers=layers.json ;;
+    explore) layers=explore-layers.json ;;
+    *) return ;;
+  esac
+  mkdir -p "$run/config/scry-test-worlds"
+  cp "$connector/test-worlds/$layers" "$run/config/scry-test-worlds/layers.json"
 }
 
 # start_service builds the service, and starts it with an empty store, and a config with its world
@@ -249,7 +265,7 @@ make_scenes() {
   start_server scenes minecraft:flat \
     '{"layers":[{"block":"minecraft:air","height":1}],"biome":"minecraft:plains"}'
   # The scenes are all in these chunks, and the Nether's and the End's are made around 0, 0
-  console "forceload add -208 0 -113 143" \
+  console "forceload add -208 0 -113 207" \
     "execute in minecraft:the_nether run forceload add -128 -128 127 127" \
     "execute in minecraft:the_end run forceload add -128 -128 127 127"
   sleep 20
@@ -312,6 +328,7 @@ make_world() {
 mkdir -p "$run"
 accept_eula
 configure_connector
+place_layers
 trap cleanup EXIT
 start_service
 case $worlds in

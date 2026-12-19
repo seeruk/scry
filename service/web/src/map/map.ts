@@ -2,6 +2,7 @@ import type { DrawnLooks } from '../looks/looks';
 import type { TilePos } from '../tile/mesh';
 import type { Reply, Request } from '../tile/worker';
 import { type Place, readPlace, type Time, type View, writePlace } from './address';
+import { areaAt, type PlacedArea, placeAreas } from './areas';
 import { fetchBanners, type NamedBanner } from './banners';
 import { type Angle, Camera, GROUND, MAX_ZOOM, MIN_ZOOM, nextCorner } from './camera';
 import { type Change, ChangeStream } from './changes';
@@ -11,6 +12,7 @@ import { Glides } from './glides';
 import { type Light, type Lighting, lightAt, mixLight, pinnedTicks } from './lighting';
 import { backgroundOf, type MapDetails, samePlace } from './maps';
 import { isLowOnMemory } from './memory';
+import { fetchModLayers, type ModLayer } from './mod-layers';
 import {
   frameAim, FrameCounter, leastFrameTime, measureScreenFrame, ReliefZoomFinder, ResolutionFinder, STILL,
 } from './pace';
@@ -18,8 +20,8 @@ import { easedHeight, type Found, heightNear, isMiddle, type Point, SCREEN_MIDDL
 import { Reliefs } from './reliefs';
 import { MOST_PICKED, type PickedBlock, Renderer } from './renderer';
 import {
-  crosshairOn, keepFoundReliefZoom, keepFoundResolution, keepLayers, keepSettings, type Layers, readFoundReliefZoom,
-  readFoundResolution, readLayers, readSettings, type Resolution, type Settings,
+  crosshairOn, isModLayerShown, keepFoundReliefZoom, keepFoundResolution, keepLayers, keepSettings, type Layers,
+  readFoundReliefZoom, readFoundResolution, readLayers, readSettings, type Resolution, type Settings,
 } from './settings';
 import type { PlayerPlace, PlayerStatus, WorldStatus } from './status';
 import { Tiles } from './tiles';
@@ -135,7 +137,10 @@ export interface MapState {
   // banners is the named banners on the shown world's maps, sorted by name, which is undefined
   // until they're loaded
   banners: NamedBanner[] | undefined;
-  // layers is which kinds of markers are shown on the map
+  // modLayers is the layers that other mods put on the shown world's maps, which is undefined until
+  // they're loaded
+  modLayers: ModLayer[] | undefined;
+  // layers is which layers are shown on the map
   layers: Layers;
   // following is the ID of the player the camera follows, if it follows one
   following: string | undefined;
@@ -149,6 +154,13 @@ export interface Marker {
   at: Point;
   covered: boolean;
   named: boolean;
+}
+
+// NamedArea is the area whose name is shown, as it's pointed at, or was tapped, and where on the
+// screen it's shown
+export interface NamedArea {
+  area: PlacedArea;
+  at: Point;
 }
 
 // TimeOnServer is the day and time on the server, as the game shows it, and whether its clock's
@@ -166,11 +178,13 @@ export interface Pointed {
 }
 
 // Spot is a point on the screen that's picked: the pointer, the middle of the screen, the point the
-// map was last zoomed or turned around, or a marker, with its ID
-type Spot = { kind: 'pointer' | 'middle' | 'around'; at: Point } | { kind: 'marker'; at: Point; marker: string };
+// map was last zoomed or turned around, where a finger tapped an area, or a marker, with its ID
+type Spot =
+  | { kind: 'pointer' | 'middle' | 'around' | 'area'; at: Point }
+  | { kind: 'marker'; at: Point; marker: string };
 
 // SPOTS_WITHOUT_MARKERS is how many spots there can be that aren't markers
-const SPOTS_WITHOUT_MARKERS = 3;
+const SPOTS_WITHOUT_MARKERS = 4;
 
 // Position is a point in the world, in blocks
 type Position = [x: number, y: number, z: number];
@@ -218,6 +232,14 @@ export class WorldMap {
   // is in the world, by their IDs, and covered has the IDs of those that something's in front of
   private markers: Marker[] = [];
   private markerPlaces = new Map<string, Position>();
+  // areas are the areas on the shown map, from the layers that are shown, in the order they're
+  // drawn
+  private areas: PlacedArea[] = [];
+  // areaTap is where a finger last tapped to name an area, until the next tap, and the place on
+  // the surface it tapped, which is undefined until that's been picked. namedArea is the area
+  // whose name is shown, if there is one.
+  private areaTap: { at: Point; place: Position | undefined } | undefined;
+  private namedArea: NamedArea | undefined;
   private covered = new Set<string>();
   // tapped is the ID of the marker that was last tapped or clicked, and namedBanner the banner that
   // was last gone to, until the map's moved, if there are any
@@ -281,8 +303,8 @@ export class WorldMap {
       settings, reliefZoom: this.reliefZoomFor(settings), resolution: this.resolutionFor(settings),
       screenFrameRate: undefined, stage: 'loading', problem: undefined,
       turning: false, turningAround: SCREEN_MIDDLE, turnIsCovered: false,
-      online: undefined, connected: undefined, players: undefined, banners: undefined, layers: readLayers(),
-      following: undefined,
+      online: undefined, connected: undefined, players: undefined, banners: undefined, modLayers: undefined,
+      layers: readLayers(), following: undefined,
     };
     this.camera.reliefZoom = this.state.reliefZoom;
     void measureScreenFrame().then(time => {
@@ -331,6 +353,9 @@ export class WorldMap {
 
   // markersOnMap gives where the shown map's markers are on the screen
   markersOnMap = (): readonly Marker[] => this.markers;
+
+  // areaNamed gives the area whose name is shown, if there is one
+  areaNamed = (): NamedArea | undefined => this.namedArea;
 
   // north gives which way north is on the screen, along the ground, in radians clockwise from up
   north(): number {
@@ -490,14 +515,22 @@ export class WorldMap {
     this.updateAfterMove();
   }
 
-  // setLayers shows or hides kinds of markers, and keeps which are shown in the browser
+  // setLayers shows or hides layers, and keeps which are shown in the browser
   setLayers(changes: Partial<Layers>) {
     const kinds = Object.keys(changes) as (keyof Layers)[];
     if (kinds.every(kind => this.state.layers[kind] === changes[kind])) return;
     const layers = { ...this.state.layers, ...changes };
     keepLayers(layers);
     this.changeState({ layers });
+    if (changes.mods) this.showAreas();
     this.moveMarkersSoon();
+  }
+
+  // setModLayerShown shows or hides a layer that another mod puts on maps, by its ID, and keeps
+  // which are shown in the browser
+  setModLayerShown(id: string, shown: boolean) {
+    if (isModLayerShown(this.state.layers, id) === shown) return;
+    this.setLayers({ mods: { ...this.state.layers.mods, [id]: shown } });
   }
 
   // setView swings the camera round to a view. The isometric view goes back to how it was turned
@@ -598,16 +631,19 @@ export class WorldMap {
     this.changes?.close();
     this.changes = world.archived ? undefined : new ChangeStream(
       world.id, change => this.receiveChange(change), status => this.receiveStatus(status),
-      connected => this.changeState({ connected }), () => this.loadBanners(world),
+      connected => this.changeState({ connected }), () => this.loadBanners(world), () => this.loadModLayers(world),
     );
-    // An archived world's banners never change, so they're only loaded once
-    if (world.archived) this.loadBanners(world);
+    // An archived world's banners and layers never change, so they're only loaded once
+    if (world.archived) {
+      this.loadBanners(world);
+      this.loadModLayers(world);
+    }
     this.followChangesIfVisible();
     this.renderer.removeLooks();
     const time = this.timeIn(world, this.pickedTime);
     this.changeState({
       world, map: undefined, time, stage: 'loading', problem: undefined, online: undefined, connected: undefined,
-      players: undefined, banners: undefined,
+      players: undefined, banners: undefined, modLayers: undefined,
     });
     this.tapped = undefined;
     this.namedBanner = undefined;
@@ -635,9 +671,10 @@ export class WorldMap {
     this.camera.centreOn(x, y + EYE_HEIGHT, z);
   }
 
-  // Shows a map of a world, forgetting the one that was shown
+  // Shows a map of a world, forgetting the one that was shown, and where an area was tapped on it
   private show(world: WorldDetails, map: MapDetails) {
     this.hide();
+    this.areaTap = undefined;
     this.shown = {
       map,
       tiles: this.tilesOf(world, map),
@@ -648,6 +685,7 @@ export class WorldMap {
     this.drawnLight = undefined;
     this.fade = undefined;
     this.changeState({ map: map.id });
+    this.showAreas();
     this.redraw();
   }
 
@@ -878,6 +916,29 @@ export class WorldMap {
     }, RETRY_DELAY));
   }
 
+  // Loads the layers that other mods put on a world's maps, if it's still shown once they're
+  // loaded, or tries again in a while if they can't be
+  private loadModLayers(world: WorldDetails) {
+    fetchModLayers(world).then(modLayers => {
+      if (world !== this.state.world) return;
+      this.changeState({ modLayers });
+      this.showAreas();
+    }, () => setTimeout(() => {
+      if (world === this.state.world) this.loadModLayers(world);
+    }, RETRY_DELAY));
+  }
+
+  // Draws the areas on the shown map, from the layers that are shown
+  private showAreas() {
+    const { modLayers = [], layers } = this.state;
+    const dimension = this.shown?.map.dimension;
+    const isShown = ({ id }: ModLayer) => isModLayerShown(layers, id);
+    this.areas = dimension === undefined ? [] : placeAreas(modLayers, dimension, isShown);
+    this.renderer.setAreas(this.areas);
+    this.redraw();
+    this.moveMarkersSoon();
+  }
+
   // Keeps the times on the clocks, fading the light if the shown map's clock isn't where it was
   // thought to be
   private keepClocks(times: ClockTime[], now: number) {
@@ -947,8 +1008,9 @@ export class WorldMap {
     });
   }
 
-  // Works out where the shown map's markers are on the screen, and which are named. While they
-  // move, they're picked again every so often, to find which are covered.
+  // Works out where the shown map's markers are on the screen, and which are named, along with the
+  // area that's named. While they move, they're picked again every so often, to find which are
+  // covered.
   private moveMarkers(now: number) {
     this.markerPlaces = this.markerPlacesAt(now);
     const { following } = this.state;
@@ -960,6 +1022,7 @@ export class WorldMap {
     const pointed = this.pointer && nearestMarker(markers, this.pointer, MARKER_REACH);
     if (pointed) pointed.named = true;
     this.markers = markers;
+    this.namedArea = pointed ? undefined : this.areaToName();
     for (const listener of this.moveListeners) listener();
     if (markers.length > 0 && now - this.lastPick >= MARKER_PICK_DELAY) this.pickSoon();
   }
@@ -985,11 +1048,39 @@ export class WorldMap {
     return places;
   }
 
+  // Gives the area to name: the one under the pointer, if there is one, or else the one where a
+  // finger last tapped, with where its name goes on the screen
+  private areaToName(): NamedArea | undefined {
+    if (this.pointer && this.pointed) {
+      const area = areaAt(this.areas, this.pointed.x, this.pointed.z);
+      if (area) return { area, at: this.pointer };
+    }
+    const place = this.areaTap?.place;
+    if (!place) return undefined;
+    const area = areaAt(this.areas, Math.floor(place[0]), Math.floor(place[2]));
+    return area && { area, at: this.camera.screenPointOf(...place) };
+  }
+
   // tapAt names the marker nearest where a finger tapped or the mouse clicked, if one's near enough,
-  // until another's tapped, or nothing is
+  // until another's tapped, or nothing is. A finger that taps no marker names the area it tapped
+  // instead, if there is one, until the next tap.
   private tapAt(at: Point, finger: boolean) {
     this.tapped = nearestMarker(this.markers, at, finger ? TAP_REACH : MARKER_REACH)?.id;
+    this.areaTap = undefined;
+    if (finger && !this.tapped) this.tapArea(at);
     this.moveMarkersSoon();
+  }
+
+  // Keeps where a finger tapped to name an area, and finds the surface it tapped. Seen from
+  // straight above, only the column of blocks can be told apart, so that's found straight away.
+  private tapArea(at: Point) {
+    if (!this.isFromAbove()) {
+      this.areaTap = { at, place: undefined };
+      this.pickSoon();
+      return;
+    }
+    const { x, z } = this.camera.columnAt(...at);
+    this.areaTap = { at, place: [x + 0.5, GROUND, z + 0.5] };
   }
 
   // Picks the spots again soon, as they or the map have moved
@@ -1041,6 +1132,7 @@ export class WorldMap {
     const spots: Spot[] = [{ kind: 'middle', at: SCREEN_MIDDLE }];
     if (this.pointer && !fromAbove) spots.push({ kind: 'pointer', at: this.pointer });
     if (this.around && now < this.around.until) spots.push({ kind: 'around', at: this.around.at });
+    if (this.areaTap && !this.areaTap.place) spots.push({ kind: 'area', at: this.areaTap.at });
     const onScreen = this.markers.filter(({ at: [right, down] }) =>
       Math.abs(right) <= this.camera.width / 2 && Math.abs(down) <= this.camera.height / 2);
     for (const { id, at } of onScreen.slice(0, MOST_PICKED - SPOTS_WITHOUT_MARKERS)) {
@@ -1068,6 +1160,7 @@ export class WorldMap {
     this.found = this.picking.map(({ at }, i) => ({ at, block: blocks[i] }));
     this.changeState({ turnIsCovered: this.isTurnCovered() });
     this.recordCovered(blocks);
+    this.recordAreaTap(blocks);
     if (!this.readoutPoint() || this.isFromAbove()) return;
     const readout = this.picking.findIndex(({ kind }) => kind === (this.pointer ? 'pointer' : 'middle'));
     if (readout >= 0) this.showPointed(blocks[readout]);
@@ -1101,11 +1194,24 @@ export class WorldMap {
     return blockTowards - camera.towards(...place) > COVERING_GAP;
   }
 
+  // Keeps the surface that was picked where a finger last tapped to name an area, or forgets the
+  // tap if there was nothing there. One that was picked for an earlier tap is ignored.
+  private recordAreaTap(blocks: (PickedBlock | undefined)[]) {
+    const tap = this.areaTap;
+    const spot = this.picking.findIndex(({ kind, at }) => kind === 'area' && at === tap?.at);
+    if (!tap || spot < 0) return;
+    const block = blocks[spot];
+    this.areaTap = block && { at: tap.at, place: [block.x + 0.5, block.surface, block.z + 0.5] };
+    this.moveMarkersSoon();
+  }
+
+  // Shows what's under the pointer, and names the area it's in
   private showPointed(pointed: Pointed | undefined) {
     const before = this.pointed;
     if (before?.x === pointed?.x && before?.y === pointed?.y && before?.z === pointed?.z) return;
     this.pointed = pointed;
     for (const listener of this.pointedListeners) listener();
+    this.moveMarkersSoon();
   }
 
   private draw(now: number) {

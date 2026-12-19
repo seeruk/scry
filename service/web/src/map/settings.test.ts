@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { MAX_RELIEF_ZOOM } from './camera';
 import {
-  crosshairOn, DEFAULT_SETTINGS, keepFoundResolution, keepLayers, keepSettings, readFoundResolution, readLayers,
-  readSettings,
+  crosshairOn, DEFAULT_SETTINGS, isModLayerShown, keepFoundResolution, keepLayers, keepSettings, readFoundResolution,
+  readLayers, readSettings,
 } from './settings';
 
 // A stand-in for the browser's storage, which tests don't have
@@ -53,9 +53,16 @@ test('crosshairs are always shown on touch screens if they show by themselves, a
 });
 
 test("the layers that were kept are read back, and they're all on until then", () => {
-  expect(readLayers()).toEqual({ players: true, banners: true });
-  keepLayers({ players: false, banners: true });
-  expect(readLayers()).toEqual({ players: false, banners: true });
-  localStorage.setItem('scry.layers', JSON.stringify({ players: 'no' }));
-  expect(readLayers()).toEqual({ players: true, banners: true });
+  expect(readLayers()).toEqual({ players: true, banners: true, mods: {} });
+  keepLayers({ players: false, banners: true, mods: { 'a:zones': false } });
+  expect(readLayers()).toEqual({ players: false, banners: true, mods: { 'a:zones': false } });
+  localStorage.setItem('scry.layers', JSON.stringify({ players: 'no', mods: { 'a:zones': 'no', 'b:claims': true } }));
+  expect(readLayers()).toEqual({ players: true, banners: true, mods: { 'b:claims': true } });
+});
+
+test("mods' layers are shown unless they've been hidden", () => {
+  const layers = { players: true, banners: true, mods: { 'a:zones': false, 'b:claims': true } };
+  expect(isModLayerShown(layers, 'a:zones')).toBe(false);
+  expect(isModLayerShown(layers, 'b:claims')).toBe(true);
+  expect(isModLayerShown(layers, 'c:towns')).toBe(true);
 });
