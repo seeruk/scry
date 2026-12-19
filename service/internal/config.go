@@ -18,6 +18,7 @@ import (
 	"github.com/seeruk/go-errslog"
 	"github.com/seeruk/koanfenv"
 	"github.com/seeruk/koanfsecrets"
+	"github.com/seeruk/scry/service/internal/layer"
 	"github.com/seeruk/scry/service/internal/status"
 	"github.com/seeruk/scry/service/internal/world"
 )
@@ -27,10 +28,10 @@ var (
 	connectorKey = regexp.MustCompile(`^[!-~]+$`)
 	// The same as for map IDs, as both name folders
 	worldID = regexp.MustCompile(`^[a-z0-9_-]+$`)
-	// As the game allows them
-	dimensionID = regexp.MustCompile(`^[a-z0-9_.-]+:[a-z0-9_./-]+$`)
-	colour      = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
-	yamlLine    = regexp.MustCompile(`line \d+`)
+	// A namespace and a path, as the game's IDs have, e.g. dimensions'
+	gameID   = regexp.MustCompile(`^[a-z0-9_.-]+:[a-z0-9_./-]+$`)
+	colour   = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+	yamlLine = regexp.MustCompile(`line \d+`)
 )
 
 // Config holds all of the service's configuration.
@@ -78,6 +79,9 @@ type WorldConfig struct {
 	// ShowBanners is whether visitors can see the named banners that the world's connector sends,
 	// which they can if it isn't set.
 	ShowBanners *bool `koanf:"show_banners"`
+	// ShowLayers is whether visitors can see the layers of areas that the world's connector sends,
+	// which they can if it isn't set.
+	ShowLayers *bool `koanf:"show_layers"`
 	// Accent is the colour of selected controls in the world, e.g. "#a4cc87", which is the page's
 	// own if it isn't set.
 	Accent string `koanf:"accent"`
@@ -86,6 +90,9 @@ type WorldConfig struct {
 	// Dimensions has the names of the world's dimensions, where they differ from what its connector
 	// sends.
 	Dimensions []DimensionConfig `koanf:"dimensions"`
+	// Layers has the names and colours of the world's layers, where they differ from what its
+	// connector sends.
+	Layers []LayerConfig `koanf:"layers"`
 }
 
 // MapConfig holds how visitors see one of a world's maps.
@@ -107,6 +114,16 @@ type DimensionConfig struct {
 	Name string `koanf:"name"`
 }
 
+// LayerConfig holds how visitors see one of a world's layers.
+type LayerConfig struct {
+	// ID identifies the layer, e.g. "seers-resource-zones:zones".
+	ID string `koanf:"id"`
+	// Name is the layer's name, as visitors see it, which is the connector's if it isn't set.
+	Name string `koanf:"name"`
+	// Colour is the layer's colour, e.g. "#4fa3e0", which is the connector's if it isn't set.
+	Colour string `koanf:"colour"`
+}
+
 // Shown returns what visitors can see of the world's players.
 func (c WorldConfig) Shown() status.Shown {
 	return status.Shown{Players: orTrue(c.ShowPlayers), Stats: orTrue(c.ShowPlayerStats)}
@@ -117,7 +134,12 @@ func (c WorldConfig) ShowsBanners() bool {
 	return orTrue(c.ShowBanners)
 }
 
-// Listing returns how visitors see the world's maps.
+// ShowsLayers returns whether visitors can see the world's layers.
+func (c WorldConfig) ShowsLayers() bool {
+	return orTrue(c.ShowLayers)
+}
+
+// Listing returns how visitors see the world's maps and layers.
 func (c WorldConfig) Listing() world.Listing {
 	maps := make(map[string]world.MapListing, len(c.Maps))
 	for _, m := range c.Maps {
@@ -127,7 +149,11 @@ func (c WorldConfig) Listing() world.Listing {
 	for _, dimension := range c.Dimensions {
 		names[dimension.ID] = dimension.Name
 	}
-	return world.Listing{Accent: strings.ToLower(c.Accent), Maps: maps, DimensionNames: names}
+	layers := make(map[string]world.LayerListing, len(c.Layers))
+	for _, l := range c.Layers {
+		layers[l.ID] = world.LayerListing{Name: l.Name, Colour: strings.ToLower(l.Colour)}
+	}
+	return world.Listing{Accent: strings.ToLower(c.Accent), Maps: maps, DimensionNames: names, Layers: layers}
 }
 
 // orTrue returns a setting, or true if it isn't set
@@ -221,7 +247,10 @@ func checkWorld(i int, world WorldConfig) error {
 	if err := checkMaps(world); err != nil {
 		return err
 	}
-	return checkDimensions(world)
+	if err := checkDimensions(world); err != nil {
+		return err
+	}
+	return checkLayers(world)
 }
 
 // checkMaps returns an error for the first of a world's maps that can't be used
@@ -246,7 +275,7 @@ func checkDimensions(world WorldConfig) error {
 	ids := map[string]bool{}
 	for i, dimension := range world.Dimensions {
 		switch {
-		case !dimensionID.MatchString(dimension.ID):
+		case !gameID.MatchString(dimension.ID):
 			return fmt.Errorf("world %q's dimensions[%d] needs an id, like minecraft:the_nether", world.ID, i)
 		case ids[dimension.ID]:
 			return fmt.Errorf("world %q has two dimensions with the id %q", world.ID, dimension.ID)
@@ -254,6 +283,26 @@ func checkDimensions(world WorldConfig) error {
 			return fmt.Errorf("world %q's dimension %q needs a name", world.ID, dimension.ID)
 		}
 		ids[dimension.ID] = true
+	}
+	return nil
+}
+
+// checkLayers returns an error for the first of a world's layers that can't be used
+func checkLayers(world WorldConfig) error {
+	ids := map[string]bool{}
+	for i, l := range world.Layers {
+		switch {
+		case !gameID.MatchString(l.ID):
+			return fmt.Errorf("world %q's layers[%d] needs an id, like seers-resource-zones:zones", world.ID, i)
+		case ids[l.ID]:
+			return fmt.Errorf("world %q has two layers with the id %q", world.ID, l.ID)
+		case l.Name != "" && !layer.IsText(l.Name, layer.MaxNameLength):
+			return fmt.Errorf("world %q's layer %q has a name that's blank, or longer than %d characters",
+				world.ID, l.ID, layer.MaxNameLength)
+		case l.Colour != "" && !colour.MatchString(l.Colour):
+			return fmt.Errorf("world %q's layer %q has a colour that isn't like #4fa3e0", world.ID, l.ID)
+		}
+		ids[l.ID] = true
 	}
 	return nil
 }

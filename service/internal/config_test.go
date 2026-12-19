@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/seeruk/go-errslog"
@@ -73,10 +74,20 @@ func TestLoadConfig(t *testing.T) {
 		must.False(t, config.Worlds[1].ShowsBanners())
 	})
 
+	t.Run("should show layers unless they're turned off", func(t *testing.T) {
+		config, err := LoadConfig(writeConfig(t, "worlds: ["+
+			"{id: one, name: One, key: one-key}, "+
+			"{id: two, name: Two, key: two-key, show_layers: false}]"))
+		must.NoError(t, err)
+		must.True(t, config.Worlds[0].ShowsLayers())
+		must.False(t, config.Worlds[1].ShowsLayers())
+	})
+
 	t.Run("should list a world's maps as its config says", func(t *testing.T) {
 		config, err := LoadConfig(writeConfig(t, "worlds: [{id: one, name: One, key: one-key, accent: '#A4CC87', "+
 			"maps: [{id: nether, name: The Nether, accent: '#d97878'}, {id: end, name: The End}], "+
-			"dimensions: [{id: aether:the_aether, name: The Aether}]}]"))
+			"dimensions: [{id: aether:the_aether, name: The Aether}], "+
+			"layers: [{id: 'seers-resource-zones:zones', name: Mining zones, colour: '#4FA3E0'}, {id: 'a:b', name: B}]}]"))
 		must.NoError(t, err)
 		must.Eq(t, world.Listing{
 			Accent: "#a4cc87",
@@ -85,6 +96,10 @@ func TestLoadConfig(t *testing.T) {
 				"end":    {Name: "The End"},
 			},
 			DimensionNames: map[string]string{"aether:the_aether": "The Aether"},
+			Layers: map[string]world.LayerListing{
+				"seers-resource-zones:zones": {Name: "Mining zones", Colour: "#4fa3e0"},
+				"a:b":                        {Name: "B"},
+			},
 		}, config.Worlds[0].Listing())
 	})
 
@@ -116,6 +131,13 @@ func TestLoadConfig(t *testing.T) {
 			"the same dimension": "worlds: [{id: one, name: One, key: test-key, " +
 				"dimensions: [{id: 'a:b', name: B}, {id: 'a:b', name: C}]}]",
 			"unnamed dimension": "worlds: [{id: one, name: One, key: test-key, dimensions: [{id: 'a:b'}]}]",
+			"layer ID":          "worlds: [{id: one, name: One, key: test-key, layers: [{id: zones, name: Zones}]}]",
+			"the same layer": "worlds: [{id: one, name: One, key: test-key, " +
+				"layers: [{id: 'a:b', name: B}, {id: 'a:b', name: C}]}]",
+			"layer name is too long": "worlds: [{id: one, name: One, key: test-key, " +
+				"layers: [{id: 'a:b', name: '" + strings.Repeat("a", 51) + "'}]}]",
+			"layer colour is a name": "worlds: [{id: one, name: One, key: test-key, " +
+				"layers: [{id: 'a:b', colour: blue}]}]",
 		}
 
 		for name, contents := range tests {

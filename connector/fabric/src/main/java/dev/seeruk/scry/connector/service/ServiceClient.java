@@ -161,6 +161,24 @@ public final class ServiceClient implements AutoCloseable {
         return Optional.empty();
     }
 
+    /**
+     * Sends the layers that other mods put on maps, replacing all of what the service already has.
+     *
+     * @param layers The layers, as JSON.
+     * @return How long the service asked to wait before sending more, if these came too soon.
+     * @throws IOException if the service can't be reached, or doesn't accept them
+     */
+    public Optional<Duration> sendLayers(String layers) throws IOException, InterruptedException {
+        final var reply = send(request("/layers")
+            .header("Content-Type", "application/json")
+            .PUT(HttpRequest.BodyPublishers.ofString(layers)));
+        if (reply.status() == 429) {
+            return Optional.of(retryAfter(reply));
+        }
+        checkAccepted(reply);
+        return Optional.empty();
+    }
+
     // A second, unless the service says to wait longer, up to a minute
     private static Duration retryAfter(Reply reply) {
         final var seconds = reply.headers().firstValue("Retry-After")

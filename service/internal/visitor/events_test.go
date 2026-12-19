@@ -70,6 +70,18 @@ func TestHandler_events(t *testing.T) {
 		must.Eq(t, "", banners.id)
 	})
 
+	t.Run("should say whenever layers change", func(t *testing.T) {
+		handler, one, _ := newHandler(t)
+		events, _ := openReadyEvents(t, handler)
+
+		must.NoError(t, one.Layers.Replace([]byte(zones)))
+		layers := events.next(t)
+
+		must.Eq(t, "layers", layers.name)
+		must.Eq(t, "{}", layers.data)
+		must.Eq(t, "", layers.id)
+	})
+
 	t.Run("should leave out maps that visitors can't see", func(t *testing.T) {
 		handler, one, _ := newHandler(t)
 		events, _ := openReadyEvents(t, handler)

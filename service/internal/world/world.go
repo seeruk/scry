@@ -5,6 +5,7 @@ import (
 	"github.com/seeruk/scry/service/internal/banner"
 	"github.com/seeruk/scry/service/internal/change"
 	"github.com/seeruk/scry/service/internal/face"
+	"github.com/seeruk/scry/service/internal/layer"
 	"github.com/seeruk/scry/service/internal/looks"
 	"github.com/seeruk/scry/service/internal/maplist"
 	"github.com/seeruk/scry/service/internal/relief"
@@ -25,7 +26,10 @@ type World struct {
 	Archived bool
 	// ShowsBanners is whether visitors can see the named banners that its connector sends.
 	ShowsBanners bool
-	// Listing is how visitors see the world's maps, where it differs from what its connector sends.
+	// ShowsLayers is whether visitors can see the layers of areas that its connector sends.
+	ShowsLayers bool
+	// Listing is how visitors see the world's maps and layers, where it differs from what its
+	// connector sends.
 	Listing Listing
 
 	// Status has what's live on the world's server, e.g. its players.
@@ -36,14 +40,15 @@ type World struct {
 	Looks   *looks.Store
 	Reliefs *relief.Store
 	Banners *banner.Store
+	Layers  *layer.Store
 	// ReliefBuilder builds the world's reliefs again when its tiles or looks change.
 	ReliefBuilder *relief.Builder
 	// Changes has when the world's tiles and reliefs have changed.
 	Changes *change.Feed
 }
 
-// Listing is how visitors see a world's maps, from the service's config, over what its connector
-// sends.
+// Listing is how visitors see a world's maps and layers, from the service's config, over what its
+// connector sends.
 type Listing struct {
 	// Accent is the colour of selected controls, e.g. "#a4cc87", which is empty for the page's own.
 	Accent string
@@ -51,6 +56,8 @@ type Listing struct {
 	Maps map[string]MapListing
 	// DimensionNames has the names of dimensions, by their IDs.
 	DimensionNames map[string]string
+	// Layers has the names and colours of layers, by their IDs.
+	Layers map[string]LayerListing
 }
 
 // MapListing is how visitors see one of a world's maps. Anything that's empty is left as it is.
@@ -61,11 +68,19 @@ type MapListing struct {
 	Accent string
 }
 
+// LayerListing is how visitors see one of a world's layers. Anything that's empty is left as it is.
+type LayerListing struct {
+	// Name is the layer's name.
+	Name string
+	// Colour is the layer's colour, e.g. "#4fa3e0".
+	Colour string
+}
+
 // New returns a world with what's stored for it in folder. Its ID, name, key, whether it's
-// archived, what's shown of its players, whether its banners are shown, and its listing are as they
-// are in the service's config.
+// archived, what's shown of its players, whether its banners and layers are shown, and its listing
+// are as they are in the service's config.
 func New(
-	id, name, key string, archived bool, shown status.Shown, showsBanners bool, listing Listing,
+	id, name, key string, archived bool, shown status.Shown, showsBanners, showsLayers bool, listing Listing,
 	folder *storage.Folder,
 ) *World {
 	tileStore := tile.NewStore(folder)
@@ -81,6 +96,7 @@ func New(
 		Key:           key,
 		Archived:      archived,
 		ShowsBanners:  showsBanners,
+		ShowsLayers:   showsLayers,
 		Listing:       listing,
 		Status:        status.NewStore(shown, faceStore.DefaultSkins),
 		Faces:         faceStore,
@@ -89,6 +105,7 @@ func New(
 		Looks:         looksStore,
 		Reliefs:       reliefStore,
 		Banners:       banner.NewStore(folder),
+		Layers:        layer.NewStore(folder),
 		ReliefBuilder: relief.NewBuilder(tileStore, looksStore, reliefStore, folder, publishReliefs(changes)),
 		Changes:       changes,
 	}

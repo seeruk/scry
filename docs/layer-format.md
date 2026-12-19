@@ -68,10 +68,10 @@ The connector leaves out areas in a dimension that has no map in its config, and
 is in `hidden` in its config's `layers`.
 
 The message can be up to 1 MB. The service replies with 400 if any of it is wrong, e.g. a name
-that's too long, or a rectangle whose west is east of its east. It takes one message a second for
-each world, and replies to any more with 429, with how many seconds to wait in `Retry-After`. If
-the connector can't send them, it tries again, waiting longer each time (up to a minute), always
-with the newest layers.
+that's too long, or a rectangle whose west is east of its east. It takes two messages at once for
+each world, then one a second, and replies to any more with 429, with how many seconds to wait in
+`Retry-After`. If the connector can't send them, it tries again, waiting longer each time (up to a
+minute), always with the newest layers.
 
 ## To pages
 

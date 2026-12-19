@@ -3,10 +3,12 @@ package dev.seeruk.scry.connector;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import dev.seeruk.scry.api.internal.LayerStore;
 import dev.seeruk.scry.connector.config.ConfigFiles;
 import dev.seeruk.scry.connector.config.ConnectorConfig;
 import dev.seeruk.scry.connector.sending.ChangedChunks;
 import dev.seeruk.scry.connector.sending.ChunkSender;
+import dev.seeruk.scry.connector.layers.LayerSender;
 import dev.seeruk.scry.connector.looks.LooksSender;
 import dev.seeruk.scry.connector.service.ServiceClient;
 import dev.seeruk.scry.connector.status.HiddenPlayers;
@@ -55,6 +57,7 @@ public final class ScryConnector implements ModInitializer {
     private Optional<ChunkSender> sender = Optional.empty();
     private Optional<LooksSender> looks = Optional.empty();
     private Optional<StatusSender> status = Optional.empty();
+    private Optional<LayerSender> layers = Optional.empty();
     // Who's hidden is kept whether or not there's a service, and is empty if it couldn't be read
     private Optional<HiddenPlayers> hidden = Optional.empty();
 
@@ -67,6 +70,9 @@ public final class ScryConnector implements ModInitializer {
         ServerLifecycleEvents.SERVER_STARTED.register(server -> connect(server, config));
         ServerLifecycleEvents.SERVER_STOPPING.register(_ -> disconnect());
         ServerLifecycleEvents.SERVER_STOPPING.register(_ -> stopWritingHiddenPlayers());
+        // Mods set their layers again when a server starts. Sending stopped as the server was
+        // stopping, so clearing them isn't sent, and the service keeps showing them
+        ServerLifecycleEvents.SERVER_STOPPED.register(_ -> LayerStore.clear());
         ServerTickEvents.END_SERVER_TICK.register(server -> onEndServerTick(server, config));
         BlockChangedCallback.EVENT.register((level, pos) -> recordChange(level, ChunkPos.pack(pos)));
         ServerChunkEvents.CHUNK_LOAD.register(this::recordChangeIfGenerated);
@@ -117,6 +123,8 @@ public final class ScryConnector implements ModInitializer {
         ));
         looks.get().start();
         status = Optional.of(new StatusSender(client, config, hidden));
+        layers = Optional.of(new LayerSender(client, config));
+        layers.get().start();
     }
 
     // Every few ticks, as many as the status's config says, if the server's at its usual pace
@@ -130,10 +138,12 @@ public final class ScryConnector implements ModInitializer {
     // The status goes first, so the service hears that the server's stopping straight away
     private void disconnect() {
         status.ifPresent(StatusSender::stop);
+        layers.ifPresent(LayerSender::stop);
         looks.ifPresent(LooksSender::stop);
         sender.ifPresent(ChunkSender::stop);
         service.ifPresent(ServiceClient::close);
         status = Optional.empty();
+        layers = Optional.empty();
         looks = Optional.empty();
         sender = Optional.empty();
         changed = Optional.empty();

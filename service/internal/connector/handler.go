@@ -16,6 +16,7 @@ import (
 
 	"github.com/seeruk/go-errslog"
 	"github.com/seeruk/scry/service/internal/chunk"
+	"github.com/seeruk/scry/service/internal/layer"
 	"github.com/seeruk/scry/service/internal/looks"
 	"github.com/seeruk/scry/service/internal/maplist"
 	"github.com/seeruk/scry/service/internal/status"
@@ -35,7 +36,9 @@ const (
 	maxMapsSize = 1 << 20
 	// A status is about 300 bytes for each player who's on
 	maxStatusSize = 1 << 20
-	// retryAfter is how many seconds a connector's told to wait after sending statuses too often
+	// Layers are tens of KB for a server's zones or claims
+	maxLayersSize = 1 << 20
+	// retryAfter is how many seconds a connector's told to wait after sending too often
 	retryAfter = "1"
 )
 
@@ -47,6 +50,7 @@ var formats = map[string]int{
 	"asset_pack": looks.AssetPackFormat,
 	"biomes":     looks.BiomesFormat,
 	"status":     status.Format,
+	"layers":     layer.Format,
 }
 
 type handler struct {
@@ -69,6 +73,7 @@ func NewHandler(worlds *world.List) http.Handler {
 		h.receive("asset pack", maxAssetPackSize, storeAssetPack))
 	mux.HandleFunc("PUT /connector/worlds/{world}/biomes", h.receive("biomes", maxBiomesSize, storeBiomes))
 	mux.HandleFunc("PUT /connector/worlds/{world}/status", h.receive("status", maxStatusSize, storeStatus))
+	mux.HandleFunc("PUT /connector/worlds/{world}/layers", h.receive("layers", maxLayersSize, storeLayers))
 	return mux
 }
 
@@ -259,6 +264,24 @@ func storeStatus(from *world.World, _ *http.Request, body []byte) (int, error) {
 	if err != nil {
 		return http.StatusBadRequest, err
 	}
+	return http.StatusNoContent, nil
+}
+
+func storeLayers(from *world.World, r *http.Request, body []byte) (int, error) {
+	err := from.Layers.Replace(body)
+	if errors.Is(err, layer.ErrFormat) {
+		return unsupportedFormat(err, "layers")
+	}
+	if errors.Is(err, layer.ErrTooSoon) {
+		return http.StatusTooManyRequests, err
+	}
+	if errors.Is(err, layer.ErrDamaged) {
+		return http.StatusBadRequest, err
+	}
+	if err != nil {
+		return http.StatusInternalServerError, err
+	}
+	slog.DebugContext(r.Context(), "stored layers", "world", from.ID, "bytes", len(body))
 	return http.StatusNoContent, nil
 }
 

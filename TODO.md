@@ -12,10 +12,6 @@ and everything can be imported again.
 For other mods to put areas on maps (ADR 0019 and ADR 0021), starting with Resource Zones' zones,
 with markers later:
 
-- **Send, keep, and serve layers,** as `docs/layer-format.md` says. The connector sends them all
-  when the server starts and whenever one changes, with a game test that sets a layer from a test
-  mod. The service keeps them in a file, serves them, and tells pages when they change. Both
-  configs can hide them, and the service's can set a layer's name and colour again, by its ID.
 - **Try `scry-api` in Resource Zones,** on a branch, read from the local Maven repository, until
   there's a version on Maven Central for bundle's CI to read.
 - **Draw areas on the page,** on the ground as `lab/prototype-map` does, in both views and in

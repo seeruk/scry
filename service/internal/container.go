@@ -124,7 +124,7 @@ func (c *Container) Worlds() *world.List {
 			}
 			worlds = append(worlds, world.New(
 				config.ID, config.Name, config.Key, config.Archived, config.Shown(), config.ShowsBanners(),
-				config.Listing(), folder,
+				config.ShowsLayers(), config.Listing(), folder,
 			))
 		}
 		if len(worlds) == 0 {

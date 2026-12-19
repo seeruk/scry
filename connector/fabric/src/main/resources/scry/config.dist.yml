@@ -103,3 +103,9 @@ players:
 banners:
   # Whether named banners are sent at all.
   show: true
+
+# Other mods can put layers of areas on the maps, e.g. zones or claims, which are sent unless
+# they're in a dimension with no map.
+layers:
+  # The IDs of layers not to send at all, e.g. `seers-resource-zones:zones`.
+  hidden: []

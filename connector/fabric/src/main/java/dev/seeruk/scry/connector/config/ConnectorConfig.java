@@ -24,10 +24,11 @@ import java.util.Optional;
  * @param status How the status is sent.
  * @param players What's sent about players.
  * @param banners What's sent about banners.
+ * @param layers Which of other mods' layers are sent.
  */
 public record ConnectorConfig(
     Service service, List<MapSettings> maps, List<DimensionSettings> dimensions, AssetPack assetPack, Imports imports,
-    Changes changes, Status status, Players players, Banners banners
+    Changes changes, Status status, Players players, Banners banners, Layers layers
 ) {
     static final Codec<ConnectorConfig> CODEC = RecordCodecBuilder.create(instance -> instance.group(
         Service.CODEC.fieldOf("service").forGetter(ConnectorConfig::service),
@@ -40,7 +41,8 @@ public record ConnectorConfig(
         Changes.CODEC.fieldOf("changes").forGetter(ConnectorConfig::changes),
         Status.CODEC.fieldOf("status").forGetter(ConnectorConfig::status),
         Players.CODEC.fieldOf("players").forGetter(ConnectorConfig::players),
-        Banners.CODEC.fieldOf("banners").forGetter(ConnectorConfig::banners)
+        Banners.CODEC.fieldOf("banners").forGetter(ConnectorConfig::banners),
+        Layers.CODEC.fieldOf("layers").forGetter(ConnectorConfig::layers)
     ).apply(instance, ConnectorConfig::new));
 
     private static DataResult<List<MapSettings>> checkMapIds(List<MapSettings> maps) {
@@ -267,5 +269,23 @@ public record ConnectorConfig(
         static final Codec<Banners> CODEC = RecordCodecBuilder.create(instance -> instance.group(
             Codec.BOOL.fieldOf("show").forGetter(Banners::shown)
         ).apply(instance, Banners::new));
+    }
+
+    /**
+     * @param hidden The IDs of the layers that aren't sent at all, e.g.
+     *     {@code seers-resource-zones:zones}.
+     */
+    public record Layers(List<String> hidden) {
+        // A namespace and a path, as the game's IDs have
+        private static final String ID = "[a-z0-9_.-]+:[a-z0-9_./-]+";
+
+        private static final Codec<String> ID_CODEC = Codec.STRING.validate(id -> id.matches(ID)
+            ? DataResult.success(id)
+            : DataResult.error(() -> "A layer's ID is a namespace and a path, like seers-resource-zones:zones, "
+                + "unlike '" + id + "'"));
+
+        static final Codec<Layers> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+            ID_CODEC.listOf().fieldOf("hidden").forGetter(Layers::hidden)
+        ).apply(instance, Layers::new));
     }
 }

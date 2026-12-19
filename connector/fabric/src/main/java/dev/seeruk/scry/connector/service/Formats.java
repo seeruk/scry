@@ -14,10 +14,11 @@ public final class Formats {
     public static final int ASSET_PACK = 1;
     public static final int BIOMES = 1;
     public static final int STATUS = 1;
+    public static final int LAYERS = 1;
 
     // By the names that the service gives them
     private static final Map<String, Integer> SENT = Map.of(
-        "maps", MAPS, "chunks", CHUNKS, "asset_pack", ASSET_PACK, "biomes", BIOMES, "status", STATUS
+        "maps", MAPS, "chunks", CHUNKS, "asset_pack", ASSET_PACK, "biomes", BIOMES, "status", STATUS, "layers", LAYERS
     );
 
     private Formats() {}

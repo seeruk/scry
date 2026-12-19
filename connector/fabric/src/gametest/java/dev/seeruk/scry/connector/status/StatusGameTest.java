@@ -124,7 +124,8 @@ public class StatusGameTest {
             new ConnectorConfig.Changes(Duration.ofSeconds(2), Duration.ofSeconds(10), 4),
             new ConnectorConfig.Status(Duration.ofSeconds(1)),
             new ConnectorConfig.Players(players, stats),
-            new ConnectorConfig.Banners(true)
+            new ConnectorConfig.Banners(true),
+            new ConnectorConfig.Layers(List.of())
         );
     }
 

@@ -37,7 +37,7 @@ public class ServiceClientTest {
     private String retryAfter;
     private String text = "";
     private int formatsStatus = 200;
-    private String formats = "{\"maps\":1,\"chunks\":1,\"asset_pack\":1,\"biomes\":1,\"status\":1}";
+    private String formats = "{\"maps\":1,\"chunks\":1,\"asset_pack\":1,\"biomes\":1,\"status\":1,\"layers\":1}";
     private HttpServer service;
 
     @BeforeEach
@@ -156,6 +156,20 @@ public class ServiceClientTest {
     }
 
     @Test
+    void sendsTheLayersAndGivesHowLongToWaitIfTheyCameTooSoon() throws IOException, InterruptedException {
+        status = 429;
+        retryAfter = "2";
+        try (final var client = client("")) {
+            assertEquals(Optional.of(Duration.ofSeconds(2)), client.sendLayers("{}"));
+        }
+
+        final var request = requests.getFirst();
+        assertEquals("PUT", request.method());
+        assertEquals("/connector/worlds/one/layers", request.path());
+        assertArrayEquals("{}".getBytes(), request.body());
+    }
+
+    @Test
     void failsIfTheServiceIsNotThere() throws IOException, InterruptedException {
         try (final var client = client("")) {
             client.sendChunks("overworld", new byte[]{1, 2, 3});
@@ -184,7 +198,7 @@ public class ServiceClientTest {
 
     @Test
     void sendsNothingIfTheServiceDoesNotReadItsFormats() throws InterruptedException {
-        formats = "{\"maps\":1,\"chunks\":0,\"asset_pack\":1,\"biomes\":1,\"status\":1}";
+        formats = "{\"maps\":1,\"chunks\":0,\"asset_pack\":1,\"biomes\":1,\"status\":1,\"layers\":1}";
 
         assertSendsNothing();
     }

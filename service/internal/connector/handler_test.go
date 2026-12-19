@@ -277,6 +277,43 @@ func TestHandler_status(t *testing.T) {
 	})
 }
 
+func TestHandler_layers(t *testing.T) {
+	tests := map[string]struct {
+		body string
+		want int
+	}{
+		"layers":             {body: `{"format":1,"layers":[]}`, want: http.StatusNoContent},
+		"unsupported format": {body: `{"format":2,"layers":[]}`, want: http.StatusUnsupportedMediaType},
+		"damaged":            {body: `{"format":1,"layers":[{"id":"zones"}]}`, want: http.StatusBadRequest},
+	}
+
+	for name, tt := range tests {
+		t.Run("should only accept layers that can be used: "+name, func(t *testing.T) {
+			handler, _ := newHandler(t)
+			must.Eq(t, tt.want, send(handler, request(http.MethodPut, "layers", []byte(tt.body))).Code)
+		})
+	}
+
+	t.Run("should keep them in the world's folder", func(t *testing.T) {
+		handler, folder := newHandler(t)
+
+		send(handler, request(http.MethodPut, "layers", []byte(`{"format":1,"layers":[]}`)))
+
+		must.FileExists(t, filepath.Join(folder, "worlds/one/layers.json"))
+	})
+
+	t.Run("should tell the connector to wait if it sends too often", func(t *testing.T) {
+		handler, _ := newHandler(t)
+		var reply *httptest.ResponseRecorder
+		for range 3 {
+			reply = send(handler, request(http.MethodPut, "layers", []byte(`{"format":1,"layers":[]}`)))
+		}
+
+		must.Eq(t, http.StatusTooManyRequests, reply.Code)
+		must.Eq(t, "1", reply.Header().Get("Retry-After"))
+	})
+}
+
 func TestHandler_formats(t *testing.T) {
 	t.Run("should list the newest version of each format that it reads, without a key", func(t *testing.T) {
 		handler, _ := newHandler(t)
@@ -286,7 +323,7 @@ func TestHandler_formats(t *testing.T) {
 		must.Eq(t, http.StatusOK, reply.Code)
 		var listed map[string]int
 		must.NoError(t, json.Unmarshal(reply.Body.Bytes(), &listed))
-		must.Eq(t, map[string]int{"maps": 1, "chunks": 1, "asset_pack": 1, "biomes": 1, "status": 1}, listed)
+		must.Eq(t, map[string]int{"maps": 1, "chunks": 1, "asset_pack": 1, "biomes": 1, "status": 1, "layers": 1}, listed)
 	})
 
 	t.Run("should say which version it reads up to when it refuses a format", func(t *testing.T) {
@@ -311,7 +348,7 @@ func newHandler(t *testing.T) (http.Handler, string) {
 		worldFolder, err := opened.OpenFolder("worlds/" + id)
 		must.NoError(t, err)
 		shown := status.Shown{Players: true, Stats: true}
-		return world.New(id, id, key, archived, shown, true, world.Listing{}, worldFolder)
+		return world.New(id, id, key, archived, shown, true, true, world.Listing{}, worldFolder)
 	}
 	one, other, old := open("one", "test-key", false), open("other", "other-key", false), open("old", "old-key", true)
 	return NewHandler(world.NewList(one, other, old)), folder

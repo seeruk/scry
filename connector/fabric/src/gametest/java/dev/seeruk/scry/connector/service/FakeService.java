@@ -45,6 +45,7 @@ public final class FakeService {
         formats.addProperty("asset_pack", Formats.ASSET_PACK);
         formats.addProperty("biomes", Formats.BIOMES);
         formats.addProperty("status", Formats.STATUS);
+        formats.addProperty("layers", Formats.LAYERS);
         final var body = formats.toString().getBytes(StandardCharsets.UTF_8);
         exchange.sendResponseHeaders(200, body.length);
         exchange.getResponseBody().write(body);
