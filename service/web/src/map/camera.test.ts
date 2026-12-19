@@ -23,8 +23,10 @@ function onScreen(camera: Camera, tile: { x: number; z: number }, east = 0, up =
   };
 }
 
-// hasBlockOnScreen looks for a tile's blocks on the screen, checking every 8th each way
+// hasBlockOnScreen looks for a tile's blocks on the screen, checking every 8th each way. Most tiles
+// are far from the screen, so it checks first whether a tile is past one of the screen's edges.
 function hasBlockOnScreen(camera: Camera, tile: { x: number; z: number }, bottom: number, top: number) {
+  if (isPastAnEdge(camera, tile, bottom, top)) return false;
   for (let east = 0; east <= 128; east += 8) {
     for (let south = 0; south <= 128; south += 8) {
       for (let y = bottom; y <= top; y += 8) {
@@ -34,6 +36,16 @@ function hasBlockOnScreen(camera: Camera, tile: { x: number; z: number }, bottom
     }
   }
   return false;
+}
+
+// isPastAnEdge returns whether every corner of a tile, from bottom to top, is past the same edge of
+// the screen. The camera has no perspective, so none of the tile's blocks are on the screen then.
+function isPastAnEdge(camera: Camera, tile: { x: number; z: number }, bottom: number, top: number) {
+  const corners = [0, 128].flatMap((east) => [0, 128].flatMap((south) =>
+    [bottom, top].map((y) => onScreen(camera, tile, east, y - 63, south))));
+  const [halfWidth, halfHeight] = [camera.width / 2, camera.height / 2];
+  return corners.every(({ right }) => right >= halfWidth) || corners.every(({ right }) => right <= -halfWidth)
+    || corners.every(({ down }) => down >= halfHeight) || corners.every(({ down }) => down <= -halfHeight);
 }
 
 test('a chunk can be seen if any of it is on the screen, or a model in it could be', () => {
