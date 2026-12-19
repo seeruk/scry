@@ -5,7 +5,7 @@ Stores what the [connector](../connector) sends, and serves the maps, with the p
 ## Running it
 
 The page is built into the service, so build that first, in `web/`. It needs
-[Node.js](https://nodejs.org) 22.12 or newer:
+[Node.js](https://nodejs.org) 26:
 
 ```sh
 npm ci

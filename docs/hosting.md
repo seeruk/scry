@@ -21,7 +21,7 @@ their health, and cave maps.
 ## Getting Scry
 
 There are no releases yet, so build both parts from this repo for now. Building needs
-[Java 25](https://adoptium.net), [Node.js](https://nodejs.org) 22.12 or newer, and
+[Java 25](https://adoptium.net), [Node.js](https://nodejs.org) 26, and
 [Go](https://go.dev) 1.27 or newer.
 
 Build the connector in `connector/`:

@@ -7,16 +7,25 @@ and everything can be imported again.
 
 Like bundle's, but tailored to the connector, the service, and their two licences:
 
-- **Scripts for versions and changelogs,** to bump a version as a `-SNAPSHOT`, drop the
-  `-SNAPSHOT` to release it, and name a changelog's Unreleased section after the version. Decide
-  first whether the connector and the service share a version, or each has its own (they only
-  share a format, ADR 0005).
-- **A release workflow,** run on push, that releases each part at a version with no tag yet, with
-  its changelog's section as the notes, and an attestation for each file:
-  - a connector jar for each game version, e.g. `scry-fabric-0.1.0+26.4.jar`;
-  - `scryd` for Linux, macOS, and Windows, on amd64 and arm64, with the page built in;
-  - maybe a container image for the service.
+- **One version for Scry** (ADR 0020), in a `VERSION` file at the top of the repo, which Gradle
+  reads, and `scryd --version` prints. `CHANGELOG.md`, next to it, has what changed in the
+  connector and the service, and how to upgrade.
+- **Scripts for versions and changelogs,** e.g. `tools/bump-version.sh`, to bump the version as a
+  `-SNAPSHOT`, drop the `-SNAPSHOT` to release it, and name the changelog's Unreleased section
+  after the version.
+- **A check in CI** that fails if a released version's tag is on another commit.
+- **A release workflow,** run on push, that releases a version with no tag yet, with its changelog's
+  section as the notes:
+  - a connector jar for each line of the game (ADR 0015), e.g. `scry-fabric-0.1.0+26.4.jar`, with
+    the asset exporter in it;
+  - `scryd` for Linux, macOS, and Windows, on amd64 and arm64, with the page built in, in a
+    `.tar.gz` (or a `.zip` for Windows) with its licence;
+  - a container image of the service, `ghcr.io/seeruk/scry`, for amd64 and arm64, tagged with the
+    version and its minor version, e.g. `0.1.0` and `0.1`;
+  - `SHA256SUMS`, and an attestation for each file.
 - **Steps to check a release** in the README, with `gh attestation verify`, as bundle has.
+- **Install from releases in `docs/hosting.md`,** instead of building, with the container image
+  as another way to run the service.
 - **Publish the connector on Modrinth** too, maybe.
 
 ## API
@@ -43,5 +52,6 @@ For other mods to put areas and markers on maps (ADR 0019), starting with Resour
 
 ## Not decided
 
+- Blocks added by mods, which have models and textures of their own.
 - A 3D view, e.g. a prototype in `lab/` with reliefs drawn as height maps past the tiles near the
   camera, and fog past that.

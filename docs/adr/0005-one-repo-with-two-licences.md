@@ -11,7 +11,8 @@ if we need to. Their licences depend on what they run with:
 
 `main` has the newest version of everything. Connectors are released from it for each version of
 the game that Scry supports (see ADR 0015), so worlds on older versions still send the newest
-formats. The service is only ever released from `main` too.
+formats. The service is only ever released from `main` too, and every part has the same version
+(see ADR 0020).
 
 From the first release on, the service keeps working with older connectors, as servers don't all
 update at once. It converts what they send to the newest formats as it arrives, and upgrades what

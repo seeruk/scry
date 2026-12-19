@@ -76,11 +76,12 @@ above it. Tiles that change close together are made together, so the levels abov
 once for all of them.
 
 Their colours come from the asset pack and biomes, so they're all made again when either changes.
-`reliefs.json` in the storage folder has what they were last made from. Deleting it has them all
-made again when the service starts.
+`reliefs.json` in each world's folder has what its reliefs were last made from. Deleting it has
+that world's all made again when the service starts.
 
 ## Changing it
 
 Reliefs are only ever made by the service, so a change only has to keep the page reading what the
-service writes. The format's version is in `reliefs.json` too, so a new one has every relief made
-again. That makes it worth a new version when only how they're made changes, e.g. their colours.
+service writes. The format's version is in `reliefs.json` too, with `drawing`, the version of how
+they're made from tiles, so a new version of either has every relief made again. When only how
+they're made changes, e.g. their colours, raise `drawing` instead of the format's version.

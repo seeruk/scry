@@ -38,7 +38,8 @@ it doesn't read that version, saying the newest one it does.
 A clock's `ticks` is the time since it started, and `ticks_per_second` is how fast it's going,
 which is 0 if it's stopped, e.g. by a game rule.
 
-`players` is left out if players aren't shown at all, and is empty if nobody who can be shown is on.
+`players` is left out if players aren't shown at all, or if the connector couldn't read who's
+hidden, and is empty if nobody who can be shown is on.
 A player that an op's hidden completely isn't in it. For each player:
 
 | Field | What it means |
@@ -57,8 +58,9 @@ or in a dimension with no map. The `stats` are `health` and `absorption`, in hal
 The colour's the one set with `/waypoint`, if there is one, and otherwise the game's own, from
 their UUID.
 
-The service replies with 429 if a world's statuses come more often than every 250 ms, with how many
-seconds to wait in `Retry-After`. The connector sends nothing more until then.
+The service takes up to 4 of a world's statuses at once, e.g. after they've been held up on the way,
+then one every 250 ms. It replies to any more with 429, with how many seconds to wait in
+`Retry-After`. The connector sends nothing more until then.
 
 ## To pages
 
@@ -83,7 +85,8 @@ as the connector sent them, without `skin`, which is replaced by their `face`:
 {"id": "57eaf18c-…", "name": "SeerUK", "colour": "#33d6b4", "face": "1a4af718…", "place": {…}, "stats": {…}}
 ```
 
-The `stats` are left out if the service's config doesn't show them.
+`face` is left out if the player has no skin of their own, and there's no asset pack yet to give
+them one of the game's. The `stats` are left out if the service's config doesn't show them.
 
 ## Faces
 

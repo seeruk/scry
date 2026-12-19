@@ -10,8 +10,8 @@ rewrites the code in place, so commits are only made with that version active.
 Each line of the game (e.g. 26.4) gets one jar for each platform, built for the line's first
 version, and named for both, e.g. `scry-fabric-0.1.0+26.4.jar`. The line's later versions are built
 and tested too, but only to check that its jar still works on them. If it doesn't, the line is split
-there. There's one version of Scry, and every jar is released from `main`. The service and the page
-don't depend on the game version, and every version draws the same maps.
+there. There's one version of Scry (see ADR 0020), and every jar is released from `main`. The
+service and the page don't depend on the game version, and every version draws the same maps.
 
 Scry starts with 26.4, and older versions are added later, where they can be. Each tries to have
 every feature, but an older version can go without one if it has to, and newer versions are never
@@ -23,8 +23,9 @@ each connector has the one for its own version.
 Each platform has a Stonecutter branch of its own (a Gradle project with its own `src/`), and uses
 its own APIs, e.g. Fabric's events and commands. What doesn't depend on a platform is shared, and
 where platforms differ, each gets its own adapter or copy of the code, not a layer over all of them.
-For now there's only Fabric, so everything's in its branch, and only `ScryConnector` uses Fabric's
-API. When a second platform comes, what doesn't depend on Fabric moves to a `common` branch.
+For now there's only Fabric, so everything's in its branch, and only `ScryConnector` and
+`BlockChangedCallback` use Fabric's API. When a second platform comes, what doesn't depend on Fabric
+moves to a `common` branch.
 
 ## Consequences
 

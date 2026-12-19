@@ -25,7 +25,7 @@ the connector, along with a restart, as the map only goes as far as what the gam
 An import goes through every chunk that's been explored, and never generates new ones. It runs by
 itself when a map is new, carries on after a restart, and can be started with a command.
 
-An import goes a tile at a time, starting around the world's spawn, up to 100 chunks a second by
+An import goes a tile at a time, starting around the dimension's spawn, up to 100 chunks a second by
 default. Once the server's using 60% of the time it has for each tick, the limit starts to drop,
 down to a twentieth of it when there's no time left. Changes wait longer between sends in the
 same way.

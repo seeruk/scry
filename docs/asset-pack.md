@@ -43,8 +43,9 @@ does, and 400 if it isn't a pack. It can be up to 128 MB. Visitors' browsers get
 from `GET /worlds/<world>/asset-pack`.
 
 If the server can't make one (e.g. it's short on memory, or can't reach Mojang), make it on another
-machine, and put it in the service's storage folder as `asset-pack.zip`. Leave the connector's
-`accept_minecraft_eula` as false, or it'll replace yours with its own.
+machine, and put it in the world's folder in the service's storage folder, e.g. as
+`worlds/cubic-oasis-2/asset-pack.zip`. Leave the connector's `accept_minecraft_eula` as false, or
+it'll replace yours with its own.
 
 ## Making one yourself
 

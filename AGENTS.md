@@ -1,8 +1,7 @@
 # Scry
 
 Live web maps of a Minecraft server: a connector on the server sends visible blocks to a Go service,
-and the browser draws them with WebGL. The plan in `README.md` is the order to build it in, and
-its first ten steps are done.
+and the browser draws them with WebGL. What's next is in `TODO.md`, in order.
 
 ## Layout
 
@@ -33,8 +32,8 @@ Mojang's files in it.
 
 Run `go test -race ./...` and `golangci-lint run ./...` in `service/`.
 
-Run `npm test` and `npm run build` in `service/web/`. The service has the page built into it, so
-build the page before the service.
+Run `npm test`, `npm run check`, and `npm run build` in `service/web/`. The service has the page
+built into it, so build the page before the service.
 
 Run `connector/test-worlds/make.sh` to make the test worlds and import them into a store of their
 own. One has every block state, and the other has scenes for fluids, biomes, and light. Look at
