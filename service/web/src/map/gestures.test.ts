@@ -140,24 +140,24 @@ const point = (clientX: number, clientY: number) => ({ clientX, clientY });
 
 test("a quick touch that doesn't move far is a tap", () => {
   const taps = new Taps();
-  taps.touchDown(1, point(100, 100), 0);
-  taps.touchMove(1, point(105, 103));
-  expect(taps.touchUp(1, 200)).toBe(true);
+  taps.down(1, point(100, 100), 0);
+  taps.move(1, point(105, 103));
+  expect(taps.up(1, 200)).toBe(true);
 });
 
 test("a touch that moves the map, or lasts too long, isn't a tap", () => {
   const taps = new Taps();
-  taps.touchDown(1, point(100, 100), 0);
-  taps.touchMove(1, point(120, 100));
-  expect(taps.touchUp(1, 200)).toBe(false);
-  taps.touchDown(2, point(100, 100), 1000);
-  expect(taps.touchUp(2, 2000)).toBe(false);
+  taps.down(1, point(100, 100), 0);
+  taps.move(1, point(120, 100));
+  expect(taps.up(1, 200)).toBe(false);
+  taps.down(2, point(100, 100), 1000);
+  expect(taps.up(2, 2000)).toBe(false);
 });
 
 test("neither finger of a pinch taps, even if one's let go first", () => {
   const taps = new Taps();
-  taps.touchDown(1, point(100, 100), 0);
-  taps.touchDown(2, point(200, 200), 10);
-  expect(taps.touchUp(2, 100)).toBe(false);
-  expect(taps.touchUp(1, 150)).toBe(false);
+  taps.down(1, point(100, 100), 0);
+  taps.down(2, point(200, 200), 10);
+  expect(taps.up(2, 100)).toBe(false);
+  expect(taps.up(1, 150)).toBe(false);
 });

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { MAX_RELIEF_ZOOM, MIN_RELIEF_ZOOM } from './camera';
-import { frameAim, FrameCounter, ReliefZoomFinder, ResolutionFinder } from './pace';
+import { frameAim, FrameCounter, ReliefZoomFinder, ResolutionFinder, SETTLING_FRAMES } from './pace';
 
 // framesOf records frames that each come `sinceLast` milliseconds after the last, aiming for each
 // to take as long as at 60 frames a second unless `aim` says otherwise, and says whether any of
@@ -48,7 +48,7 @@ test('full resolution is tried once no frames are late at half, and kept if few 
   expect(finder.resolution).toBe('half');
   expect(framesOf(finder, 60, 16.7)).toBe(true);
   expect(finder.resolution).toBe('full');
-  expect(framesOf(finder, 5, 30) || framesOf(finder, 55, 16.7)).toBe(false);
+  expect(framesOf(finder, SETTLING_FRAMES, 16.7) || framesOf(finder, 5, 30) || framesOf(finder, 55, 16.7)).toBe(false);
   expect(finder.resolution).toBe('full');
 });
 
@@ -56,8 +56,24 @@ test("half resolution is gone back to if too many frames are late at full, and f
   const finder = new ResolutionFinder('full');
   expect(framesOf(finder, 60, 40)).toBe(true);
   expect(finder.resolution).toBe('half');
-  expect(framesOf(finder, 60, 16.7)).toBe(false);
+  expect(framesOf(finder, SETTLING_FRAMES + 60, 16.7)).toBe(false);
   expect(finder.resolution).toBe('half');
+});
+
+test('the first few frames at a new resolution are left out', () => {
+  const finder = new ResolutionFinder('half');
+  framesOf(finder, 60, 16.7);
+  // Enough late frames to go back to half, if they counted
+  expect(framesOf(finder, 7, 40) || framesOf(finder, SETTLING_FRAMES + 60, 16.7)).toBe(false);
+  expect(finder.resolution).toBe('full');
+});
+
+test('restarting forgets the frames watched before', () => {
+  const finder = new ResolutionFinder('full');
+  framesOf(finder, 55, 40);
+  finder.restart();
+  expect(framesOf(finder, SETTLING_FRAMES + 60, 16.7)).toBe(false);
+  expect(finder.resolution).toBe('full');
 });
 
 test('only frames drawn in the last second are counted', () => {

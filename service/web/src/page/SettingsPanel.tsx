@@ -1,6 +1,6 @@
 import { MAX_RELIEF_ZOOM, MIN_RELIEF_ZOOM } from '../map/camera';
 import type { MapState, WorldMap } from '../map/map';
-import { type Crosshair, crosshairOn, type Settings } from '../map/settings';
+import { type Crosshair, crosshairOn, type Resolution, type Settings } from '../map/settings';
 
 const CROSSHAIRS: Record<Exclude<Crosshair, 'auto'>, string> = {
   turning: 'Turning',
@@ -8,21 +8,27 @@ const CROSSHAIRS: Record<Exclude<Crosshair, 'auto'>, string> = {
   never: 'Never',
 };
 
-const CROSSHAIR_OPTIONS = Object.entries(CROSSHAIRS) as [Crosshair, string][];
+const CROSSHAIR_OPTIONS = Object.entries(CROSSHAIRS) as [Exclude<Crosshair, 'auto'>, string][];
+
+const RESOLUTION_OPTIONS: [Resolution, string][] = [['full', 'Full'], ['half', 'Half']];
 
 // SettingsPanel lets visitors change how maps are drawn on their device. Settings that are found
 // for the device say what was found.
 export function SettingsPanel({ map, state }: { map: WorldMap; state: MapState }) {
   const { settings, reliefZoom, screenFrameRate } = state;
   const set = (changes: Partial<Settings>) => map.setSettings(changes);
-  const resolution = state.resolution === 'full' ? 'Full' : 'Half';
   return <div className="settings">
-    <section aria-label="Graphics">
+    <section className="controls" aria-label="Graphics">
       <h2>Graphics</h2>
       <Choice label="Frame rate" value={settings.frameRate} onChange={frameRate => set({ frameRate })}
         options={[[60, '60'], [30, '30'], ['screen', screenFrameRate ? `Screen (${screenFrameRate})` : 'Screen']]} />
-      <Choice label="Resolution" value={settings.resolution} onChange={resolution => set({ resolution })}
-        options={[['auto', `Auto (${resolution})`], ['full', 'Full'], ['half', 'Half']]} />
+      <fieldset>
+        <legend>Resolution</legend>
+        <Toggle label="Automatic" checked={settings.resolution === 'auto'}
+          onChange={auto => set({ resolution: auto ? 'auto' : state.resolution })} />
+        <Options label="Resolution" value={state.resolution} options={RESOLUTION_OPTIONS}
+          disabled={settings.resolution === 'auto'} onChange={resolution => set({ resolution })} />
+      </fieldset>
       <Toggle label="Anti-aliasing (loads the page again)" checked={settings.antialiasing}
         onChange={antialiasing => set({ antialiasing })} />
       <Toggle label="Smooth edges on leaves and the like" checked={settings.smoothEdges && settings.antialiasing}
@@ -30,7 +36,7 @@ export function SettingsPanel({ map, state }: { map: WorldMap; state: MapState }
       <Toggle label="Smooth lighting" checked={settings.smoothLighting}
         onChange={smoothLighting => set({ smoothLighting })} />
     </section>
-    <section aria-label="Map behaviour">
+    <section className="controls" aria-label="Map behaviour">
       <h2>Map behaviour</h2>
       <fieldset>
         <legend>Switch to the flat map</legend>
@@ -49,10 +55,15 @@ export function SettingsPanel({ map, state }: { map: WorldMap; state: MapState }
       <Choice label="Switching maps goes to" value={settings.switchMapsTo}
         onChange={switchMapsTo => set({ switchMapsTo })}
         options={[['last-place', 'Where I was'], ['same-place', 'The same place']]} />
-      <Choice label="Crosshair" value={settings.crosshair} onChange={crosshair => set({ crosshair })}
-        options={[['auto', `Auto (${CROSSHAIRS[crosshairOn('auto')]})`], ...CROSSHAIR_OPTIONS]} />
+      <fieldset>
+        <legend>Crosshair</legend>
+        <Toggle label="Automatic" checked={settings.crosshair === 'auto'}
+          onChange={auto => set({ crosshair: auto ? 'auto' : crosshairOn('auto') })} />
+        <Options label="Crosshair" value={crosshairOn(settings.crosshair)} options={CROSSHAIR_OPTIONS}
+          disabled={settings.crosshair === 'auto'} onChange={crosshair => set({ crosshair })} />
+      </fieldset>
     </section>
-    <section aria-label="Advanced">
+    <section className="controls" aria-label="Advanced">
       <h2>Advanced</h2>
       <Toggle label="Show the frame rate" checked={settings.showFrameRate}
         onChange={showFrameRate => set({ showFrameRate })} />
@@ -67,12 +78,25 @@ function Choice<Value extends string | number>({ label, value, options, onChange
   options: [Value, string][];
   onChange: (value: Value) => void;
 }) {
-  return <div className="choice">
-    <span>{label}</span>
-    <div className="segmented" role="group" aria-label={label}>
-      {options.map(([option, name]) =>
-        <button key={option} aria-pressed={option === value} onClick={() => onChange(option)}>{name}</button>)}
-    </div>
+  return <fieldset>
+    <legend>{label}</legend>
+    <Options label={label} value={value} options={options} onChange={onChange} />
+  </fieldset>;
+}
+
+// Options has a button for each of a setting's options, with the one for its value pressed
+function Options<Value extends string | number>({ label, value, options, disabled = false, onChange }: {
+  label: string;
+  value: Value;
+  options: [Value, string][];
+  disabled?: boolean;
+  onChange: (value: Value) => void;
+}) {
+  return <div className="segmented" role="group" aria-label={label}>
+    {options.map(([option, name]) =>
+      <button key={option} aria-pressed={option === value} disabled={disabled} onClick={() => onChange(option)}>
+        {name}
+      </button>)}
   </div>;
 }
 

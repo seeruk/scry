@@ -12,8 +12,8 @@ import { Close, Eye, Keyboard, MapIcon, MapPin, SettingsCog } from './icons';
 import { Following, PlayerMarkers, PlayersButton, PlayersList } from './Players';
 import { SettingsPanel } from './SettingsPanel';
 import {
-  CopyLink, LayersButton, LayersPicker, MARKER_KIND_NAMES, type MarkerKind, markerKinds, Shortcuts, shownTimes,
-  TimeButton, TimePicker, ViewPicker,
+  CopyLink, LayersButton, LayersPicker, MARKER_KIND_NAMES, MARKER_KINDS, type MarkerKind, markerKinds, Shortcuts,
+  shownTimes, TimeButton, TimePicker, ViewPicker,
 } from './ViewControls';
 import { MapPicker, WorldPanel } from './WorldPanel';
 
@@ -144,8 +144,7 @@ function Toolbar({ map, state, opened, toggle, close }: Panels) {
 function PhoneControls({ map, state, opened, toggle, close }: Panels) {
   // Which kind of markers are listed is kept while the page is open, even when the sheet's closed
   const [listed, setListed] = useState<MarkerKind>('players');
-  const tabs = TABS.filter(({ opens }) => opens !== 'markers' || markerKinds(state).length > 0);
-  const open = tabs.find(({ opens }) => opens === opened);
+  const open = TABS.find(({ opens }) => opens === opened);
   return <>
     {open && <Sheet title={open.name} onClose={close}>
       {open.opens === 'maps' && <MapPicker map={map} state={state} onPicked={close} />}
@@ -154,7 +153,7 @@ function PhoneControls({ map, state, opened, toggle, close }: Panels) {
       {open.opens === 'settings' && <SettingsPanel map={map} state={state} />}
     </Sheet>}
     <nav className="tabs" aria-label="Controls">
-      {tabs.map(({ opens, name, icon: Icon }) =>
+      {TABS.map(({ opens, name, icon: Icon }) =>
         <button key={opens} aria-expanded={opened === opens} onClick={() => toggle(opens)}>
           <Icon aria-hidden="true" />{name}
         </button>)}
@@ -163,24 +162,23 @@ function PhoneControls({ map, state, opened, toggle, close }: Panels) {
 }
 
 // MarkersSheet lists the players or the banners in the shown world, on a phone, with a switch
-// between them if it has both
+// between them. The switch is always there, even when there's nothing to list, so it's clear what
+// isn't listed.
 function MarkersSheet({ map, state, listed, onList }: {
   map: WorldMap;
   state: MapState;
   listed: MarkerKind;
   onList: (kind: MarkerKind) => void;
 }) {
-  const kinds = markerKinds(state);
-  const shown = kinds.includes(listed) ? listed : kinds[0];
   return <div className="markers-sheet">
-    {kinds.length > 1 && <div className="segmented" role="group" aria-label="Markers">
-      {kinds.map(kind =>
-        <button key={kind} aria-pressed={shown === kind} onClick={() => onList(kind)}>
+    <div className="segmented" role="group" aria-label="Markers">
+      {MARKER_KINDS.map(kind =>
+        <button key={kind} aria-pressed={listed === kind} onClick={() => onList(kind)}>
           {MARKER_KIND_NAMES[kind]}
         </button>)}
-    </div>}
-    {shown === 'players' && <PlayersList map={map} state={state} />}
-    {shown === 'banners' && <BannersList map={map} state={state} />}
+    </div>
+    {listed === 'players' && <PlayersList map={map} state={state} />}
+    {listed === 'banners' && <BannersList map={map} state={state} />}
   </div>;
 }
 
@@ -191,10 +189,7 @@ function ViewSheet({ map, state }: { map: WorldMap; state: MapState }) {
     {shownTimes(state).length > 0 && <TimePicker map={map} state={state} />}
     <CopyLink labelled />
     <Shortcuts />
-    {markerKinds(state).length > 0 && <section className="layers-section" aria-label="Layers">
-      <h2>Layers</h2>
-      <LayersPicker map={map} state={state} />
-    </section>}
+    {markerKinds(state).length > 0 && <LayersPicker map={map} state={state} />}
   </div>;
 }
 

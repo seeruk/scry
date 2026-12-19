@@ -41,10 +41,15 @@ export function PlayersButton({ state, open, onClick }: { state: MapState; open:
 }
 
 // PlayersList lists who's playing on the shown world's server, by the dimension they're in, to go
-// to or follow. Those who can't be shown on a map are greyed out, together at the end.
+// to or follow, or says why nobody's listed. Those who can't be shown on a map are greyed out,
+// together at the end.
 export function PlayersList({ map, state }: { map: WorldMap; state: MapState }) {
-  const { world, players } = state;
-  if (!world || !players) return undefined;
+  const { world, online, players } = state;
+  if (!world) return undefined;
+  if (world.archived) return <p className="empty">Nobody plays on this world any more.</p>;
+  if (online === undefined) return undefined;
+  if (!online) return <p className="empty">The server's offline.</p>;
+  if (!players) return <p className="empty">This world's players aren't shown.</p>;
   if (players.length === 0) return <p className="empty">Nobody's playing.</p>;
   return <div className="marker-list">
     {groupsOf(world, players).map(({ id, name, players }) =>

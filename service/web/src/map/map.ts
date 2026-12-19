@@ -83,7 +83,8 @@ const COVERING_GAP = 1;
 // How often markers are checked for being covered while they glide, in milliseconds
 const MARKER_PICK_DELAY = 250;
 
-// How close the pointer has to be to a marker to point at it, and a tap to tap it, in CSS pixels
+// How close the pointer has to be to a marker to point at it, and a finger's tap to tap it, in CSS
+// pixels. A finger can be further away, as it covers what it's tapping.
 const MARKER_REACH = 14;
 const TAP_REACH = 24;
 
@@ -141,8 +142,8 @@ export interface MapState {
 }
 
 // Marker is where a player's or banner's marker is on the screen, by the player's or banner's ID,
-// and whether something's in front of what it marks. Its name is shown if it's pointed at, tapped,
-// followed, or a banner that's just been gone to.
+// and whether something's in front of what it marks. Its name is shown if it's pointed at, tapped
+// or clicked, followed, or a banner that's just been gone to.
 export interface Marker {
   id: string;
   at: Point;
@@ -218,8 +219,8 @@ export class WorldMap {
   private markers: Marker[] = [];
   private markerPlaces = new Map<string, Position>();
   private covered = new Set<string>();
-  // tapped is the ID of the marker that was last tapped, and namedBanner the banner that was last
-  // gone to, until the map's moved, if there are any
+  // tapped is the ID of the marker that was last tapped or clicked, and namedBanner the banner that
+  // was last gone to, until the map's moved, if there are any
   private tapped: string | undefined;
   private namedBanner: string | undefined;
   private readonly moveListeners = new Set<() => void>();
@@ -298,7 +299,7 @@ export class WorldMap {
     new ResizeObserver(() => this.resize(canvas)).observe(canvas);
     listenForGestures(canvas, this);
     listenForPointing(canvas, pointer => this.pointAt(pointer));
-    listenForTaps(canvas, at => this.tapAt(at));
+    listenForTaps(canvas, (at, finger) => this.tapAt(at, finger));
     // Phones can take the graphics chip away from a page that's in the background. The address has
     // where the map was, so starting again is enough.
     canvas.addEventListener('webglcontextlost', event => event.preventDefault());
@@ -521,6 +522,7 @@ export class WorldMap {
       return;
     }
     this.changeState({ settings });
+    if (settings.resolution === 'auto' && was.resolution !== 'auto') this.resolutionFinder.restart();
     this.renderer.setSmoothEdges(settings.smoothEdges);
     this.useReliefZoom(this.reliefZoomFor(settings));
     this.useResolution(this.resolutionFor(settings));
@@ -983,10 +985,10 @@ export class WorldMap {
     return places;
   }
 
-  // tapAt names the marker nearest where a finger tapped, if one's near enough, until another's
-  // tapped, or nothing is
-  private tapAt(at: Point) {
-    this.tapped = nearestMarker(this.markers, at, TAP_REACH)?.id;
+  // tapAt names the marker nearest where a finger tapped or the mouse clicked, if one's near enough,
+  // until another's tapped, or nothing is
+  private tapAt(at: Point, finger: boolean) {
+    this.tapped = nearestMarker(this.markers, at, finger ? TAP_REACH : MARKER_REACH)?.id;
     this.moveMarkersSoon();
   }
 

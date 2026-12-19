@@ -35,8 +35,8 @@ const KEY_TURN_SPEED = 1.5;
 const FAST_PAN = 3;
 // The longest that one frame moves the map for, in seconds, so it doesn't jump after a slow frame
 const LONGEST_STEP = 0.1;
-// The furthest a finger can move, in CSS pixels, and the longest it can touch the screen for, in
-// milliseconds, for its touch to be a tap
+// The furthest a finger or the mouse can move, in CSS pixels, and the longest it can press for, in
+// milliseconds, for its press to be a tap
 const TAP_MOVE = 10;
 const TAP_TIME = 500;
 
@@ -268,47 +268,51 @@ export function listenForPointing(
   canvas.addEventListener('pointerleave', () => follow(undefined));
 }
 
-// listenForTaps gives where a finger taps the canvas, from the canvas's middle
-export function listenForTaps(canvas: HTMLCanvasElement, tap: (at: [right: number, down: number]) => void) {
+// listenForTaps gives where a finger taps the canvas, or the mouse's main button clicks it, from the
+// canvas's middle, and whether it was a finger
+export function listenForTaps(
+  canvas: HTMLCanvasElement, tap: (at: [right: number, down: number], finger: boolean) => void,
+) {
   const taps = new Taps();
   canvas.addEventListener('pointerdown', event => {
-    if (event.pointerType === 'touch') taps.touchDown(event.pointerId, event, event.timeStamp);
+    if (event.button === 0) taps.down(event.pointerId, event, event.timeStamp);
   });
-  canvas.addEventListener('pointermove', event => taps.touchMove(event.pointerId, event));
+  canvas.addEventListener('pointermove', event => taps.move(event.pointerId, event));
   canvas.addEventListener('pointerup', event => {
-    if (taps.touchUp(event.pointerId, event.timeStamp)) tap(fromMiddle(canvas, event.clientX, event.clientY));
+    if (!taps.up(event.pointerId, event.timeStamp)) return;
+    tap(fromMiddle(canvas, event.clientX, event.clientY), event.pointerType === 'touch');
   });
   canvas.addEventListener('pointercancel', event => taps.forget(event.pointerId));
 }
 
-// Taps finds which touches are taps: a quick touch by one finger, that doesn't move far, with no
-// other finger touching the screen while it does
+// Taps finds which presses are taps: a quick press by one finger, or by the mouse, that doesn't move
+// far, with nothing else pressing while it does
 export class Taps {
-  private readonly touching = new Set<number>();
-  // tapping is the touch that's a tap so far, if there is one, with where and when it started
+  private readonly pressing = new Set<number>();
+  // tapping is the press that's a tap so far, if there is one, with where and when it started
   private tapping: { id: number; from: ScreenPoint; at: number } | undefined;
 
-  touchDown(id: number, { clientX, clientY }: { clientX: number; clientY: number }, time: number) {
-    this.touching.add(id);
-    this.tapping = this.touching.size === 1 ? { id, from: { x: clientX, y: clientY }, at: time } : undefined;
+  down(id: number, { clientX, clientY }: { clientX: number; clientY: number }, time: number) {
+    this.pressing.add(id);
+    this.tapping = this.pressing.size === 1 ? { id, from: { x: clientX, y: clientY }, at: time } : undefined;
   }
 
-  touchMove(id: number, { clientX, clientY }: { clientX: number; clientY: number }) {
+  move(id: number, { clientX, clientY }: { clientX: number; clientY: number }) {
     const { tapping } = this;
     if (tapping?.id !== id) return;
     if (Math.hypot(clientX - tapping.from.x, clientY - tapping.from.y) > TAP_MOVE) this.tapping = undefined;
   }
 
-  // touchUp gives whether a touch that's ended was a tap
-  touchUp(id: number, time: number): boolean {
+  // up gives whether a press that's ended was a tap
+  up(id: number, time: number): boolean {
     const tapped = this.tapping?.id === id && time - this.tapping.at <= TAP_TIME;
     this.forget(id);
     return tapped;
   }
 
-  // forget forgets a touch, e.g. once the browser's taken it over to scroll
+  // forget forgets a press, e.g. once the browser's taken it over to scroll
   forget(id: number) {
-    this.touching.delete(id);
+    this.pressing.delete(id);
     if (this.tapping?.id === id) this.tapping = undefined;
   }
 }

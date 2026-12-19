@@ -123,15 +123,16 @@ function WorldMaps({ world, shown, onPick }: {
   onPick: (id: string) => void;
 }) {
   if (world.maps.length === 0) return <p className="none">There are no maps yet.</p>;
-  return dimensionsOf(world).map(({ id, name, maps }) =>
-    <div key={id} className="dimension" role="group" aria-label={name}>
-      {maps.length > 1 && <h3>{name}</h3>}
-      {maps.map(each =>
-        <button key={each.id} className="row" aria-pressed={each.id === shown} onClick={() => onPick(each.id)}>
-          <span>{each.name}</span>
-          <span className="tag">{KINDS[each.kind]}</span>
-        </button>)}
-    </div>);
+  return dimensionsOf(world).map(({ id, name, maps }) => {
+    const rows = maps.map(each =>
+      <button key={each.id} className="row" aria-pressed={each.id === shown} onClick={() => onPick(each.id)}>
+        <span>{each.name}</span>
+        <span className="tag">{KINDS[each.kind]}</span>
+      </button>);
+    return <div key={id} className="dimension" role="group" aria-label={name}>
+      {maps.length > 1 ? <><h3>{name}</h3><div className="dimension-maps">{rows}</div></> : rows}
+    </div>;
+  });
 }
 
 // dimensionsOf gives a world's dimensions, each with its maps, in the order of their first maps

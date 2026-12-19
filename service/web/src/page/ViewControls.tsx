@@ -49,6 +49,8 @@ export function ViewPicker({ map, state }: { map: WorldMap; state: MapState }) {
 // MarkerKind is a kind of markers, each of which is a layer that can be shown or hidden
 export type MarkerKind = keyof Layers;
 
+export const MARKER_KINDS: MarkerKind[] = ['players', 'banners'];
+
 export const MARKER_KIND_NAMES: Record<MarkerKind, string> = { players: 'Players', banners: 'Banners' };
 
 // markerKinds gives the kinds of markers that the shown world has: players if its server sends
@@ -68,13 +70,14 @@ export function LayersButton({ state, open, onClick }: { state: MapState; open: 
   </button>;
 }
 
-// LayersPicker shows or hides each kind of marker that the shown world has
+// LayersPicker shows or hides each kind of marker that the shown world has, under a title
 export function LayersPicker({ map, state }: { map: WorldMap; state: MapState }) {
-  return <div className="layers" role="group" aria-label="Layers">
+  return <section className="controls layers" aria-label="Layers">
+    <h2>Layers</h2>
     {markerKinds(state).map(kind =>
       <Toggle key={kind} label={MARKER_KIND_NAMES[kind]} checked={state.layers[kind]}
         onChange={shown => map.setLayers({ [kind]: shown })} />)}
-  </div>;
+  </section>;
 }
 
 // shownTimes gives the times of day that can be picked for the shown map, which are none if it has
@@ -124,7 +127,7 @@ export function CopyLink({ labelled = false }: { labelled?: boolean }) {
   // Icons beside text are smaller
   const icon = labelled ? 'small' : undefined;
   return <>
-    <button className={labelled ? 'with-icon' : 'icon-button'} aria-label={labelled ? undefined : label}
+    <button className={labelled ? 'with-icon copy-link' : 'icon-button'} aria-label={labelled ? undefined : label}
       title={label} onClick={() => void copy()}>
       {copied ? <Check className={icon} aria-hidden="true" /> : <Link className={icon} aria-hidden="true" />}
       {labelled && label}

@@ -9,6 +9,10 @@ const MOST_LATE = 6;
 // A frame is late if it comes this many times later than it should
 const LATE = 1.5;
 
+// How many frames are left out once the resolution changes, or starts being found again, as the
+// first few after a change are slower, e.g. while what's drawn into is made again
+export const SETTLING_FRAMES = 10;
+
 // How long the map has to go without moving to be still, in milliseconds. Frames that come any
 // later than this came after it was still, so they aren't timed.
 export const STILL = 250;
@@ -25,11 +29,24 @@ const MOVE_OUT = 1.05;
 class LateFrames {
   private frames = 0;
   private late = 0;
+  // settling is how many more frames to leave out before the run starts
+  private settling = 0;
+
+  // restart starts a new run, once `settling` more frames have been left out
+  restart(settling: number) {
+    this.frames = 0;
+    this.late = 0;
+    this.settling = settling;
+  }
 
   // recordFrame records how long it's been since the last frame, which is late if it's well over
   // `aim`, both in milliseconds. At the end of each run, it gives how many in the run were late.
   recordFrame(sinceLast: number, aim: number): number | undefined {
     if (sinceLast > STILL) return undefined;
+    if (this.settling > 0) {
+      this.settling--;
+      return undefined;
+    }
     this.frames++;
     if (sinceLast > aim * LATE) this.late++;
     if (this.frames < FRAMES_WATCHED) return undefined;
@@ -65,13 +82,20 @@ export class ReliefZoomFinder {
 
 // ResolutionFinder finds whether blocks can be drawn at full resolution on the device, by how often
 // frames are late at each. Once it's gone back to half, it stays there, so it doesn't keep
-// switching on a device that's only just too slow for full.
+// switching on a device that's only just too slow for full. Each resolution is judged only by
+// frames drawn at it, once they've settled.
 export class ResolutionFinder {
   private readonly frames = new LateFrames();
   private tooSlowForFull = false;
 
   // `resolution` is the resolution to start from
   constructor(public resolution: Resolution) {}
+
+  // restart forgets the frames watched so far, as they may have been drawn at another resolution
+  // (e.g. before finding it was turned back on), and leaves out the next few
+  restart() {
+    this.frames.restart(SETTLING_FRAMES);
+  }
 
   // recordFrame records how long it's been since the last frame, aiming for each to take `aim` at
   // most, both in milliseconds. Once enough have been watched, it moves to full resolution if none
@@ -82,11 +106,13 @@ export class ResolutionFinder {
 
     if (this.resolution === 'half' && late === 0 && !this.tooSlowForFull) {
       this.resolution = 'full';
+      this.restart();
       return true;
     }
     if (this.resolution === 'full' && late > MOST_LATE) {
       this.resolution = 'half';
       this.tooSlowForFull = true;
+      this.restart();
       return true;
     }
     return false;

@@ -1,5 +1,7 @@
 :root {
   color-scheme: dark;
+  /* The box that browsers show over what's tapped is square, which doesn't fit rounded buttons */
+  -webkit-tap-highlight-color: transparent;
   --base: #171c1b;
   --surface: #222926;
   --border: #36413a;
@@ -12,6 +14,9 @@
   /* The accent's set from the shown world or map, and on-accent is text that can be read on it */
   --accent: #a4cc87;
   --on-accent: var(--base);
+  /* Shading behind switches and settings' rows, and a tint over what's under the pointer */
+  --shade: rgb(0 0 0 / 25%);
+  --hover-tint: linear-gradient(rgb(255 255 255 / 8%) 0 0);
   --sans: 'IBM Plex Sans', system-ui, sans-serif;
   --mono: 'IBM Plex Mono', ui-monospace, monospace;
   --edge: 12px;
@@ -65,6 +70,8 @@ h3 {
 }
 
 button {
+  position: relative;
+  isolation: isolate;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -81,21 +88,36 @@ button {
   cursor: pointer;
   user-select: none;
   touch-action: manipulation;
-  transition: background-color 150ms, color 150ms;
+  transition: color 150ms;
+}
+
+/* A pressed button's accent is a layer under its text, which fades in and out. Fading its
+   background colour instead can show the colour it faded from for a frame as it ends. */
+button::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity 150ms;
+}
+
+button[aria-pressed='true']::before {
+  opacity: 1;
 }
 
 /* A tint over what's below, so a button that's also a panel keeps the panel's colour */
 button:hover:not(:disabled) {
-  background-image: linear-gradient(rgb(255 255 255 / 8%) 0 0);
+  background-image: var(--hover-tint);
 }
 
 button[aria-expanded='true'] {
   background-image: linear-gradient(rgb(255 255 255 / 10%) 0 0);
 }
 
-button[aria-pressed='true'],
-button[aria-pressed='true']:hover {
-  background: var(--accent);
+button[aria-pressed='true'] {
   color: var(--on-accent);
 }
 
@@ -130,7 +152,7 @@ svg.small {
   gap: 2px;
   padding: 2px;
   border-radius: 7px;
-  background: rgb(0 0 0 / 25%);
+  background: var(--shade);
 }
 
 .segmented button {
@@ -228,9 +250,15 @@ svg.small {
   margin-bottom: 4px;
 }
 
+/* What's in a popover is 16px from its sides, unless it reaches out, e.g. a list */
 .popover-body {
   overflow-y: auto;
-  padding: 8px;
+  padding: 8px 16px;
+}
+
+/* A popover that's only a switch is like a row of buttons, so it reaches out as far as lists do */
+.popover-body > .segmented {
+  margin-inline: -8px;
 }
 
 /* A popover that's over its button's panel is lined up with the button, and as far below it as the
@@ -403,9 +431,20 @@ svg.small {
   gap: 4px;
 }
 
+/* Lists reach out past the padding of what they're in, by half, so there's room around the text
+   in their rows' highlights. Their titles are lined up with what's around the list. */
+.picker,
+.marker-list {
+  margin-inline: -8px;
+}
+
+.picker h3,
+.marker-list h2 {
+  padding-inline: 8px;
+}
+
 .picker section,
-.marker-list section,
-.settings section {
+.marker-list section {
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -418,16 +457,18 @@ svg.small {
   border-top: 1px solid var(--border);
 }
 
-/* Lines in lists are as far from what's on each side of them as the popover's padding, with the
-   gap that's above them */
+/* Lines between sections are as far from what's on each side of them as the popover's padding,
+   with the gap that's above them */
 .picker section + section,
 .dimension + .dimension,
-.marker-list section + section {
+.marker-list section + section,
+.settings section + section {
   padding-top: 8px;
 }
 
 .picker section + section,
-.marker-list section + section {
+.marker-list section + section,
+.settings section + section {
   margin-top: 4px;
 }
 
@@ -492,8 +533,10 @@ svg.small {
   padding: 6px 0 2px;
 }
 
-/* A world's maps hang from a line a little in from its name, as long as they are */
-.world-map-list {
+/* A world's maps hang from a line a little in from its name, as long as they are, and so do a
+   dimension's */
+.world-map-list,
+.dimension-maps {
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -519,7 +562,7 @@ svg.small {
 
 h2,
 h3 {
-  padding: 4px 8px 2px;
+  padding: 4px 0 2px;
   color: var(--muted);
   font-size: 12px;
   font-weight: 500;
@@ -563,13 +606,14 @@ button[aria-pressed='true'] .tag {
   font-weight: 500;
 }
 
+/* At most as wide as what it's in, and the space past it that lists reach out into */
 .marker-list {
   width: 320px;
-  max-width: 100%;
+  max-width: calc(100% + 16px);
 }
 
 .empty {
-  margin: 8px;
+  margin: 8px 0;
   color: var(--muted);
 }
 
@@ -668,8 +712,9 @@ button[aria-pressed='true'] .tag {
   display: none;
 }
 
-.marker[data-covered] {
-  opacity: 0.4;
+/* A covered marker's faded, unless it's named, as then it's the one being looked at */
+.marker[data-covered]:not([data-named]) {
+  opacity: 0.6;
 }
 
 .marker .name {
@@ -714,10 +759,6 @@ button[aria-pressed='true'] .tag {
   display: flex;
   flex-direction: column;
   gap: 8px;
-}
-
-.markers-sheet > .segmented {
-  align-self: flex-start;
 }
 
 /* The compass, zooming, and turning */
@@ -776,7 +817,7 @@ button[aria-pressed='true'] .tag {
   align-items: center;
   gap: 6px 16px;
   margin: 0 0 4px;
-  padding: 2px 8px;
+  padding: 2px 0;
 }
 
 .shortcuts dl div {
@@ -825,22 +866,26 @@ kbd {
 /* Settings */
 
 .settings {
-  width: 360px;
+  width: 344px;
   max-width: 100%;
-  gap: 8px;
 }
 
-.settings section {
+/* Groups of controls under a title, with as much space below them as above the title */
+.controls {
+  display: flex;
+  flex-direction: column;
   gap: 6px;
-  padding: 0 8px 4px;
+  padding-bottom: 4px;
 }
 
-.settings section + section {
-  padding-top: 8px;
+.controls h2 {
+  padding-bottom: 0;
 }
 
-.settings h2 {
-  padding: 4px 0 0;
+/* The lines between the settings' sections reach out as far as lists do */
+.settings section {
+  margin-inline: -8px;
+  padding-inline: 8px;
 }
 
 .settings fieldset {
@@ -857,66 +902,69 @@ kbd {
   margin-bottom: 4px;
 }
 
-.choice {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+/* Settings on more than one line have space after them, so it's clear where each ends, unless
+   they're the last in their section */
+.settings fieldset:not(:last-child) {
+  margin-bottom: 8px;
 }
 
-.choice .segmented button {
+.settings .segmented button {
   flex: 1 1 auto;
   padding: 0 8px;
 }
 
+/* Tickboxes and sliders sit in rows as wide as what they're in, shaded like switches, and faded
+   like buttons when they're disabled */
+.toggle,
 .slider {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+  min-height: var(--control);
+  padding: 0 10px;
+  border-radius: 7px;
+  background: var(--shade);
 }
 
+.toggle:has(input:disabled),
+.slider:has(input:disabled) {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.toggle input,
 .slider input {
-  flex: 1;
   accent-color: var(--accent);
 }
 
+/* A tickbox's row can be clicked anywhere, so it's tinted under the pointer like a button */
 .toggle {
-  display: flex;
-  align-items: center;
   gap: 8px;
-  min-height: 28px;
   cursor: pointer;
+  user-select: none;
+}
+
+.toggle:hover:not(:has(input:disabled)) {
+  background-image: var(--hover-tint);
 }
 
 .toggle input {
   width: 18px;
   height: 18px;
   margin: 0;
-  accent-color: var(--accent);
 }
 
-.toggle:has(input:disabled) {
-  opacity: 0.4;
-  cursor: default;
+.slider {
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.slider input {
+  flex: 1;
 }
 
 .layers {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 160px;
-  padding: 0 4px;
-}
-
-.layers-section {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
   align-self: stretch;
-}
-
-.layers-section .layers {
-  padding: 0;
+  min-width: 160px;
 }
 
 /* Messages and crosshairs over the map */
@@ -1079,9 +1127,10 @@ kbd {
     font-weight: 600;
   }
 
+  /* What's in a sheet is as far from its sides as what's in a popover */
   .sheet-body {
     overflow-y: auto;
-    padding: 4px 8px 12px;
+    padding: 4px 16px 12px;
   }
 
   .sheet .marker-list,
@@ -1096,6 +1145,21 @@ kbd {
     flex-direction: column;
     align-items: flex-start;
     gap: 12px;
-    padding: 4px 8px;
+    padding-top: 4px;
+  }
+
+  /* Copying a link is as wide as the sheet, and lighter than it, so it looks like a button */
+  .sheet .copy-link {
+    align-self: stretch;
+    background: rgb(255 255 255 / 8%);
+  }
+
+  /* Switches are as wide as the sheet, with their options sharing it evenly */
+  .sheet .segmented {
+    align-self: stretch;
+  }
+
+  .sheet .segmented button {
+    flex: 1 1 0;
   }
 }
