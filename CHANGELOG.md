@@ -3,6 +3,10 @@
 What's changed in each version of Scry, for its connectors and its service, which share a version
 (see ADR 0020).
 
+## Unreleased
+
+No changes yet.
+
 ## 0.1.3
 
 ### Connector
