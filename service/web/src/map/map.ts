@@ -14,14 +14,15 @@ import { backgroundOf, type MapDetails, samePlace } from './maps';
 import { isLowOnMemory } from './memory';
 import { fetchModLayers, type ModLayer } from './mod-layers';
 import {
-  frameAim, FrameCounter, leastFrameTime, measureScreenFrame, ReliefZoomFinder, ResolutionFinder, STILL,
+  drawnFrameRate, frameAim, FrameCounter, isDueToDraw, measureScreenFrame, ReliefZoomFinder, ResolutionFinder,
+  STILL,
 } from './pace';
 import { easedHeight, type Found, heightNear, isMiddle, type Point, SCREEN_MIDDLE } from './picks';
 import { Reliefs } from './reliefs';
 import { MOST_PICKED, type PickedBlock, Renderer } from './renderer';
 import {
   crosshairOn, isModLayerShown, keepFoundReliefZoom, keepFoundResolution, keepLayers, keepSettings, type Layers,
-  readFoundReliefZoom, readFoundResolution, readLayers, readSettings, type Resolution, type Settings,
+  readFoundReliefZoom, readFoundResolution, readLayers, readSettings, type FrameRate, type Resolution, type Settings,
 } from './settings';
 import type { PlayerPlace, PlayerStatus, WorldStatus } from './status';
 import { Tiles } from './tiles';
@@ -69,9 +70,6 @@ const MOST_TICKS_OUT = 100;
 
 // How often to draw the map again as its day goes by, in milliseconds
 const DAY_REDRAW_DELAY = 1000;
-
-// How much earlier than the frame rate a frame can come, in milliseconds
-const EARLY_FRAME = 4;
 
 // How far above a player's feet their marker is, in blocks: as high as their eyes are in the game
 const EYE_HEIGHT = 1.62;
@@ -122,8 +120,9 @@ export interface MapState {
   // resolution is how many of the screen's pixels are drawn, which is found for the device if it's
   // set to `auto`
   resolution: Resolution;
-  // screenFrameRate is how many frames a second the screen shows, once it's been measured
-  screenFrameRate: number | undefined;
+  // drawnFrameRates is how many frames a second are drawn at each frame rate, once the screen's
+  // been measured
+  drawnFrameRates: Record<FrameRate, number> | undefined;
   // stage is `waiting` while the service doesn't have what the world's maps are drawn with yet
   stage: 'loading' | 'waiting' | 'ready';
   // problem is why something couldn't be loaded, if it's still missing
@@ -311,7 +310,7 @@ export class WorldMap {
       worlds: undefined, world: undefined, map: undefined, view: 'isometric', time: 'live',
       canZoomIn: true, canZoomOut: true,
       settings, reliefZoom: this.reliefZoomFor(settings), resolution: this.resolutionFor(settings),
-      screenFrameRate: undefined, stage: 'loading', problem: undefined,
+      drawnFrameRates: undefined, stage: 'loading', problem: undefined,
       turning: false, turningAround: SCREEN_MIDDLE, turnIsCovered: false,
       online: undefined, connected: undefined, players: undefined, banners: undefined, modLayers: undefined,
       layers: readLayers(), following: undefined,
@@ -320,7 +319,8 @@ export class WorldMap {
     void measureScreenFrame().then(time => {
       if (time === undefined) return;
       this.screenFrame = time;
-      this.changeState({ screenFrameRate: Math.round(1000 / time) });
+      const drawn = (frameRate: FrameRate) => drawnFrameRate(frameRate, time);
+      this.changeState({ drawnFrameRates: { 60: drawn(60), 30: drawn(30), screen: drawn('screen') } });
     });
     this.renderer = new Renderer(canvas, settings, this.state.resolution);
     this.ask({ kind: 'worlds' });
@@ -996,9 +996,8 @@ export class WorldMap {
   private redraw() {
     this.frame ??= requestAnimationFrame(now => {
       this.frame = undefined;
-      // Frames don't come exactly on time, so they're let through a little early
-      if (now - this.lastDrawn < leastFrameTime(this.state.settings.frameRate) - EARLY_FRAME) this.redraw();
-      else this.draw(now);
+      if (isDueToDraw(now - this.lastDrawn, this.state.settings.frameRate)) this.draw(now);
+      else this.redraw();
     });
   }
 

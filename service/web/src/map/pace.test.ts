@@ -1,6 +1,8 @@
 import { expect, test } from 'vitest';
 import { MAX_RELIEF_ZOOM, MIN_RELIEF_ZOOM } from './camera';
-import { frameAim, FrameCounter, ReliefZoomFinder, ResolutionFinder, SETTLING_FRAMES } from './pace';
+import {
+  drawnFrameRate, frameAim, FrameCounter, ReliefZoomFinder, ResolutionFinder, screenFrameOf, SETTLING_FRAMES,
+} from './pace';
 
 // framesOf records frames that each come `sinceLast` milliseconds after the last, aiming for each
 // to take as long as at 60 frames a second unless `aim` says otherwise, and says whether any of
@@ -29,6 +31,27 @@ test('frames are aimed to come as often as the screen shows them, if that is les
   // A screen that shows 120 frames a second
   expect(frameAim(60, 1000 / 120)).toBe(1000 / 60);
   expect(frameAim('screen', 1000 / 120)).toBe(1000 / 120);
+});
+
+test('frames are drawn as close to the frame rate as the screen allows', () => {
+  // Every other frame on a screen that shows 144 frames a second, as every third would be 48
+  expect(drawnFrameRate(60, 1000 / 144)).toBe(72);
+  expect(drawnFrameRate(30, 1000 / 144)).toBe(29);
+  expect(drawnFrameRate('screen', 1000 / 144)).toBe(144);
+  expect(drawnFrameRate(60, 1000 / 120)).toBe(60);
+  expect(drawnFrameRate(30, 1000 / 120)).toBe(30);
+  expect(drawnFrameRate(60, 1000 / 60)).toBe(60);
+  expect(drawnFrameRate(60, 1000 / 30)).toBe(30);
+});
+
+test("the screen's frames are measured from times that are rounded, and ones that came late are left out", () => {
+  // At 120 frames a second, rounded to a tenth of a millisecond as browsers do, so most come 8.2
+  // milliseconds apart, with one late
+  const times = [0, 8.2, 16.4, 24.6, 32.8, 41, 49.2, 57.7, 66.2, 74.7, 83.3, 100];
+  expect(1000 / screenFrameOf(times)!).toBeCloseTo(120, 0);
+
+  expect(screenFrameOf([0, 0, 0])).toBeUndefined();
+  expect(screenFrameOf([0, 1000, 2000])).toBeUndefined();
 });
 
 test("frames after the map's still don't count, and the zoom stays within its limits", () => {

@@ -5,7 +5,10 @@ What's changed in each version of Scry, for its connectors and its service, whic
 
 ## Unreleased
 
-No changes yet.
+### Service
+
+- The frame rate options in the page's settings say how many frames a second they really draw, as
+  a screen may not show frames at the rate that's picked, e.g. 72 instead of 60 on one at 144 Hz.
 
 ## 0.1.2
 

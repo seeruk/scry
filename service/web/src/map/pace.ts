@@ -20,6 +20,10 @@ export const STILL = 250;
 // How many frames the screen's pace is measured over
 const SCREEN_FRAMES = 10;
 
+// How much earlier than the frame rate a frame can be drawn, in milliseconds, as frames don't come
+// exactly on time
+const EARLY_FRAME = 4;
+
 // How much the relief zoom's moved in when too many frames are late, and out when none are. It's
 // moved in faster, so a slow device isn't slow for long.
 const MOVE_IN = 1.2;
@@ -132,15 +136,42 @@ export function leastFrameTime(frameRate: FrameRate): number {
   return frameRate === 'screen' ? 0 : 1000 / frameRate;
 }
 
-// measureScreenFrame finds how long the screen shows each frame for, in milliseconds, from the
-// middle of a few frames with nothing drawn. It's undefined if they're too slow to be the screen's,
-// e.g. while the page is in the background.
+// isDueToDraw gives whether it's long enough since the last frame was drawn, `sinceLast`
+// milliseconds ago, to draw another at `frameRate`
+export function isDueToDraw(sinceLast: number, frameRate: FrameRate): boolean {
+  return sinceLast >= leastFrameTime(frameRate) - EARLY_FRAME;
+}
+
+// drawnFrameRate gives how many frames a second are drawn at `frameRate`, where the screen shows
+// each frame for `screenFrame` milliseconds. Frames can only be drawn when the screen shows a new
+// one, so each is drawn on the first of the screen's frames where it's due, e.g. on every other
+// one at 60 frames a second on a screen that shows 144, which is 72 frames a second.
+export function drawnFrameRate(frameRate: FrameRate, screenFrame: number): number {
+  let screenFrames = 1;
+  while (!isDueToDraw(screenFrames * screenFrame, frameRate)) screenFrames++;
+  return Math.round(1000 / (screenFrames * screenFrame));
+}
+
+// measureScreenFrame finds how long the screen shows each frame for, in milliseconds, from a few
+// frames with nothing drawn
 export async function measureScreenFrame(): Promise<number | undefined> {
   const times: number[] = [];
   for (let i = 0; i <= SCREEN_FRAMES; i++) times.push(await new Promise<number>(requestAnimationFrame));
+  return screenFrameOf(times);
+}
+
+// screenFrameOf finds how long the screen shows each frame for, in milliseconds, from when a few
+// frames came. Browsers round the times (e.g. to a tenth of a millisecond), so it's the average of
+// the times between frames that are close to the middle one, which leaves out frames that came late
+// as the page was busy. It's undefined if they're too slow to be the screen's, e.g. while the page
+// is in the background, or if they came all at once.
+export function screenFrameOf(times: number[]): number | undefined {
   const between = times.slice(1).map((time, i) => time - times[i]!).sort((a, b) => a - b);
   const middle = between[Math.floor(between.length / 2)]!;
-  return middle < STILL ? middle : undefined;
+  if (middle <= 0 || middle >= STILL) return undefined;
+
+  const close = between.filter(time => Math.abs(time - middle) < middle / 4);
+  return close.reduce((sum, time) => sum + time, 0) / close.length;
 }
 
 // FrameCounter counts how many frames have been drawn in the last second

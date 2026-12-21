@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { MAX_RELIEF_ZOOM, MIN_RELIEF_ZOOM } from '../map/camera';
 import type { MapState, WorldMap } from '../map/map';
-import { type Crosshair, crosshairOn, type Resolution, type Settings } from '../map/settings';
+import { type Crosshair, crosshairOn, type FrameRate, type Resolution, type Settings } from '../map/settings';
 
 const CROSSHAIRS: Record<Exclude<Crosshair, 'auto'>, string> = {
   turning: 'Turning',
@@ -13,16 +13,23 @@ const CROSSHAIR_OPTIONS = Object.entries(CROSSHAIRS) as [Exclude<Crosshair, 'aut
 
 const RESOLUTION_OPTIONS: [Resolution, string][] = [['full', 'Full'], ['half', 'Half']];
 
+// frameRateOptions gives each frame rate's option, named for how many frames a second it draws once
+// that's known, as it may not be the frame rate it aims for
+function frameRateOptions(drawn: Record<FrameRate, number> | undefined): [FrameRate, string][] {
+  if (!drawn) return [[60, '60'], [30, '30'], ['screen', 'Screen']];
+  return [[60, `${drawn[60]}`], [30, `${drawn[30]}`], ['screen', `Screen (${drawn.screen})`]];
+}
+
 // SettingsPanel lets visitors change how maps are drawn on their device. Settings that are found
 // for the device say what was found.
 export function SettingsPanel({ map, state }: { map: WorldMap; state: MapState }) {
-  const { settings, reliefZoom, screenFrameRate } = state;
+  const { settings, reliefZoom, drawnFrameRates } = state;
   const set = (changes: Partial<Settings>) => map.setSettings(changes);
   return <div className="settings">
     <section className="controls" aria-label="Graphics">
       <h2>Graphics</h2>
       <Choice label="Frame rate" value={settings.frameRate} onChange={frameRate => set({ frameRate })}
-        options={[[60, '60'], [30, '30'], ['screen', screenFrameRate ? `Screen (${screenFrameRate})` : 'Screen']]} />
+        options={frameRateOptions(drawnFrameRates)} />
       <fieldset>
         <legend>Resolution</legend>
         <Toggle label="Automatic" checked={settings.resolution === 'auto'}
