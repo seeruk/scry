@@ -199,6 +199,35 @@ svg.small {
   align-items: flex-start;
 }
 
+.top-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+/* Who's followed is beside the world, and leaves room for the buttons in the top right, which are
+   at most about 190px wide without their names, with 3 faces and 2-digit counts. The player's name
+   is cut short if there isn't room. */
+@media (min-width: 641px) {
+  .top-row {
+    max-width: calc(100vw - var(--left) - var(--right) - 200px);
+  }
+
+  .top-row .world-panel {
+    flex: none;
+  }
+
+  .top-row .following {
+    min-width: 0;
+  }
+
+  .top-row .following > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
 .top-right {
   top: var(--top);
   right: var(--right);
@@ -206,9 +235,13 @@ svg.small {
   align-items: flex-end;
 }
 
+/* It's placed from the middle, so it's made as wide as what's in it, rather than wrapping to fit in
+   the half of the screen past the middle */
 .top-middle {
   top: var(--top);
   left: 50%;
+  width: max-content;
+  max-width: calc(100vw - var(--left) - var(--right));
   translate: -50%;
 }
 
@@ -604,6 +637,13 @@ button[aria-pressed='true'] .tag {
 .markers-button .count {
   font-family: var(--mono);
   font-weight: 500;
+}
+
+/* Narrower screens have just the icons and counts, e.g. phones on their side */
+@media (max-width: 1200px) {
+  .markers-button .name {
+    display: none;
+  }
 }
 
 /* At most as wide as what it's in, and the space past it that lists reach out into */

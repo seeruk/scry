@@ -9,6 +9,9 @@ What's changed in each version of Scry, for its connectors and its service, whic
 
 - The frame rate options in the page's settings say how many frames a second they really draw, as
   a screen may not show frames at the rate that's picked, e.g. 72 instead of 60 on one at 144 Hz.
+- Who you're following is shown beside the world, rather than in the middle of the top, and the
+  Banners and Players buttons only have their icons and counts on screens up to 1200px wide, so
+  they fit on phones on their side.
 
 ## 0.1.2
 

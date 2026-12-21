@@ -35,7 +35,7 @@ export function PlayersButton({ state, open, onClick }: { state: MapState; open:
         {players.slice(0, MOST_FACES).map(player => <Face key={player.id} world={world.id} player={player} />)}
       </span>
       : <Users aria-hidden="true" />}
-    <span>Players</span>
+    <span className="name">Players</span>
     <span className="count">{players.length}</span>
   </button>;
 }

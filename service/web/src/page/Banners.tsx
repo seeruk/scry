@@ -27,7 +27,7 @@ export function BannersButton({ state, open, onClick }: { state: MapState; open:
     aria-label={`${banners.length} ${banners.length === 1 ? 'banner' : 'banners'}: show where they are`}
     onClick={onClick}>
     <Flag aria-hidden="true" />
-    <span>Banners</span>
+    <span className="name">Banners</span>
     <span className="count">{banners.length}</span>
   </button>;
 }

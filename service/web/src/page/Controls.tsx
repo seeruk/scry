@@ -69,12 +69,16 @@ export function Controls({ map }: { map: WorldMap }) {
     <PlayerMarkers map={map} state={state} />
     <Crosshairs state={state} />
     <div className="corner top-left">
-      <WorldPanel map={map} state={state} open={opened === 'maps'} onOpen={() => toggle('maps')} />
+      {/* Who's followed is beside the world, so it's out of the way of the buttons on the right */}
+      <div className="top-row">
+        <WorldPanel map={map} state={state} open={opened === 'maps'} onOpen={() => toggle('maps')} />
+        {!narrow && <Following map={map} state={state} />}
+      </div>
       {!narrow && opened === 'maps' && <Popover label="Maps" side="left" opens="down" over>
         <MapPicker map={map} state={state} onPicked={close} />
       </Popover>}
     </div>
-    <div className="top-middle"><Following map={map} state={state} /></div>
+    {narrow && <div className="top-middle"><Following map={map} state={state} /></div>}
     {/* Phones open the players and banners from their tab along the bottom */}
     {!narrow && <div className="corner top-right">
       <div className="corner-buttons">
