@@ -61,9 +61,9 @@ its own too. Put `--version` and a game version first to run that version's serv
   the connector, before anything is sent, not in the service or the page.
 - **The server's main thread only copies what it has to** (ADR 0012). Everything else the connector
   does happens on another thread.
-- **What's sent and stored can change freely until the first release** (ADR 0005). Change the
-  connector, the service, and the page together, and import everything again, with nothing kept for
-  older connectors. After the first release, the service has to keep reading what they send.
+- **The service keeps reading what released connectors send, and what it's stored** (ADR 0005).
+  Changing either needs a new version of its format. The service has to convert older versions of
+  what's sent as it arrives, and upgrade stores to the newest when it starts.
 - **List changes owners would notice in `CHANGELOG.md`** (ADR 0020), in its Unreleased section,
   under `### Upgrading`, `### Connector`, or `### Service`. CI fails once the connector or the
   service changes after a release, until `tools/bump-version.sh` has moved the version on, and once

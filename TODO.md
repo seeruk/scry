@@ -1,21 +1,6 @@
 # To do
 
-What's next, in order. Scry isn't released yet, so any of these can change what's sent or stored,
-and everything can be imported again.
-
-## Releases
-
-- **Publish the connector on Modrinth** too, maybe, from the release workflow.
-
-## API
-
-For other mods to put areas on maps (ADR 0019 and ADR 0021), starting with Resource Zones' zones,
-with markers later:
-
-- **Release `scry-api` on Maven Central,** with Scry's first release, so bundle's mods can be
-  released against it. Resource Zones works with it already, on a branch that reads it from the
-  local Maven repository. The release workflow releases it at a version with no tag yet, tagged
-  apart from Scry's, e.g. `api-v0.1.0`, signed with the key in its secrets.
+What's next, in order.
 
 ## Worlds
 
@@ -30,5 +15,7 @@ with markers later:
 ## Not decided
 
 - Blocks added by mods, which have models and textures of their own.
+- Markers from other mods, added through the API like their areas (ADR 0021).
+- Publishing the connector on Modrinth.
 - A 3D view, e.g. a prototype in `lab/` with reliefs drawn as height maps past the tiles near the
   camera, and fog past that.
