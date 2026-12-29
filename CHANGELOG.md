@@ -3,6 +3,16 @@
 What's changed in each version of Scry, for its connectors and its service, which share a version
 (see ADR 0020).
 
+## Unreleased
+
+### Connector
+
+- Updated the mod icon to match the new `earth` icon.
+
+### Service
+
+- Updated the web favicon and touch icon to match the new `earth` icon.
+
 ## 0.1.4
 
 ### Connector

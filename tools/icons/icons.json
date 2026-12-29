@@ -1,0 +1,14 @@
+{
+    "outputs": {
+        "modIcon": "../../connector/fabric/src/main/resources/assets/scry/icon.png",
+        "touchIcon": "../../service/web/src/page/touch-icon.png",
+        "favicon": "../../service/web/src/page/icon.svg"
+    },
+    "size": 512,
+    "touchIconSize": 180,
+    "radius": 96,
+    "symbolScale": 0.6,
+    "symbolColour": "#ffffff",
+    "colour": "#3f76b0",
+    "symbol": "earth"
+}
