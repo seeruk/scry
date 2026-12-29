@@ -3,9 +3,18 @@
 What's changed in each version of Scry, for its connectors and its service, which share a version
 (see ADR 0020).
 
-## Unreleased
+## 0.1.4
 
-No changes yet.
+### Connector
+
+- Added a mod icon matching the service's crystal-ball map icon.
+
+### Service
+
+- Added `scryd -formats`, which prints the supported connector format versions as JSON.
+- Releases now include `release-meta.json` (covering connector jars, `scryd` archives, the container
+  image digest, and supported format versions), and `scry-api` publishes a GitHub Release alongside
+  Maven Central.
 
 ## 0.1.3
 

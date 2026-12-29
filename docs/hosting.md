@@ -56,8 +56,8 @@ storage:
   path: /opt/scry/data
 
 worlds:
-  - id: cubic-oasis-2
-    name: "Cubic Oasis: Season 2"
+  - id: my-world
+    name: "My World"
     key: "change-this-to-a-long-secret"
 ```
 
@@ -91,6 +91,9 @@ WantedBy=multi-user.target
 ```
 
 Then start it with `systemctl enable --now scry`. Restart it after changing its config.
+
+On macOS, run `./scryd -config=/path/to/config.yml` from a `launchd` plist (or terminal), and on
+Windows, run `scryd.exe -config=config.yml` via a scheduled task or service wrapper such as NSSM.
 
 ### With the container image
 
@@ -165,7 +168,7 @@ timeout. Keep any other proxy's timeout above 30 seconds too.
    ```yaml
    service:
      address: "https://map.example.com"
-     world: "cubic-oasis-2"
+     world: "my-world"
      key: "change-this-to-a-long-secret"
 
    asset_pack:
@@ -257,10 +260,11 @@ imports have got. They're backed up with the world.
 
 ## Updating
 
-Update the service first, then the connectors. `scryd -version` says which version you have. A
-service reads what older connectors send, but when the server starts, a connector checks that the
-service reads what it sends. If it doesn't, the connector logs which formats the service needs
-updating for, and sends nothing until a restart.
+Update the service first, then the connectors. `scryd -version` says which version you have, and
+`scryd -formats` prints the connector format versions it accepts as JSON. A service reads what older
+connectors send, but when the server starts, a connector checks that the service reads what it
+sends. If it doesn't, the connector logs which formats the service needs updating for, and sends
+nothing until a restart.
 
 Before updating, read the Upgrading section of each release's notes since yours, in
 [`CHANGELOG.md`](../CHANGELOG.md), or on the

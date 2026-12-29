@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net/http"
 	"path"
 	"strings"
@@ -75,6 +76,12 @@ func NewHandler(worlds *world.List) http.Handler {
 	mux.HandleFunc("PUT /connector/worlds/{world}/status", h.receive("status", maxStatusSize, storeStatus))
 	mux.HandleFunc("PUT /connector/worlds/{world}/layers", h.receive("layers", maxLayersSize, storeLayers))
 	return mux
+}
+
+// Formats returns a copy of the newest version that this service reads of each format that
+// connectors send, by the names that connectors know them by.
+func Formats() map[string]int {
+	return maps.Clone(formats)
 }
 
 // serveFormats replies with the newest version of each format that this service reads

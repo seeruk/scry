@@ -4,7 +4,9 @@ Scry has one version, e.g. `0.1.0`, for its connectors and its service, released
 `main` (see ADR 0005), and tagged `v0.1.0`. It's in a `VERSION` file at the top of the repo, which
 the connector's build and the service's both read. `CHANGELOG.md`, next to it, has what changed in
 each part, and how to upgrade. A connector's jar adds the line of the game it's for, e.g.
-`scry-fabric-0.1.0+26.4.jar` (see ADR 0015).
+`scry-fabric-0.1.0+26.4.jar` (see ADR 0015). Each release also includes `release-meta.json`, with
+its artifacts, container image digest, and supported connector format versions (from
+`scryd -formats`), for `mods.seeruk.dev`.
 
 Between releases, the version is the next one as a `-SNAPSHOT`, e.g. `0.2.0-SNAPSHOT`, so nothing
 built from `main` can be mistaken for a release. Once the connector or the service has changed

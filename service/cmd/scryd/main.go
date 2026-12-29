@@ -2,6 +2,7 @@
 package main
 
 import (
+	"encoding/json"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/seeruk/go-daemon"
 	"github.com/seeruk/scry/service/internal"
+	"github.com/seeruk/scry/service/internal/connector"
 )
 
 const gracePeriod = 10 * time.Second
@@ -22,10 +24,17 @@ var version string
 func main() {
 	configPath := flag.String("config", "config.yml", "path to the config file, or empty to only use environment variables")
 	printVersion := flag.Bool("version", false, "print the version, and stop")
+	printFormats := flag.Bool("formats", false, "print the supported connector format versions as JSON, and stop")
 	flag.Parse()
 
 	if *printVersion {
 		fmt.Println(fullVersion())
+		return
+	}
+	if *printFormats {
+		// A map of integers cannot fail to encode
+		data, _ := json.Marshal(connector.Formats())
+		fmt.Println(string(data))
 		return
 	}
 

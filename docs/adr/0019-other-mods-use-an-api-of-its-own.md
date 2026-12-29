@@ -13,8 +13,9 @@ ADR 0007).
 
 The API's released on Maven Central, as `dev.seeruk.scry:scry-api`, so other mods can build against
 it with no repository or login of their own. Its releases are tagged apart from Scry's
-(see ADR 0020), e.g. `api-v0.1.0`. While it's being built, it's published to the local Maven
-repository, with `publishToMavenLocal`, and mods trying it out read it from there.
+(see ADR 0020), e.g. `api-v0.1.0`, and also published as a GitHub Release with its jar,
+`SHA256SUMS`, `release-meta.json`, and an attestation. While it's being built, it's published to
+the local Maven repository, with `publishToMavenLocal`, and mods trying it out read it from there.
 
 ## Consequences
 
