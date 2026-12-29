@@ -32,7 +32,12 @@ function writePng(relPath, width) {
 writePng(config.outputs.modIcon, config.size);
 writePng(config.outputs.touchIcon, config.touchIconSize);
 
+const faviconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="2 2 20 20">
+    <g fill="${config.colour}">${inner}</g>
+  </svg>
+`;
+
 const faviconOut = resolve(scriptDir, config.outputs.favicon);
 mkdirSync(dirname(faviconOut), { recursive: true });
-writeFileSync(faviconOut, svg, "utf8");
+writeFileSync(faviconOut, faviconSvg, "utf8");
 console.log(`wrote ${faviconOut}`);

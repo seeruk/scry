@@ -3,6 +3,18 @@
 What's changed in each version of Scry, for its connectors and its service, which share a version
 (see ADR 0020).
 
+## 0.1.7
+
+### Connector
+
+- Updated the mod icon background colour to `#6BA145` for better contrast.
+
+### Service
+
+- Updated the web favicon to a symbol-only `#6BA145` icon cropped to its artwork bounds.
+- Updated the touch icon background colour to `#6BA145` for better contrast.
+- Added icon metadata to `release-meta.json` for mods.seeruk.dev.
+
 ## 0.1.6
 
 ### Connector

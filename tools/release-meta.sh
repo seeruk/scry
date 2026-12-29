@@ -26,6 +26,7 @@ minor_version=${version%.*}
 published_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 signer_workflow="$repo/.github/workflows/release.yml"
 checksums="$release_dir/SHA256SUMS"
+icons_config=$(cat "$(dirname "$0")/icons/icons.json")
 changelog=$(cat "$notes_file")
 icon_url="https://raw.githubusercontent.com/$repo/$tag/connector/fabric/src/main/resources/assets/scry/icon.png"
 
@@ -155,6 +156,7 @@ jq -n \
     --arg tag "$tag" \
     --arg published_at "$published_at" \
     --arg icon_url "$icon_url" \
+    --argjson icons_config "$icons_config" \
     --argjson formats "$formats_json" \
     --argjson artifacts "$artifacts_json" \
     --arg changelog "$changelog" \
@@ -172,6 +174,11 @@ jq -n \
         sides: {
             server: "required",
             client: "none"
+        },
+        icon: {
+            symbol: $icons_config.symbol,
+            colour: $icons_config.colour,
+            symbolColour: ($icons_config.symbolColour // "#ffffff")
         },
         iconUrl: $icon_url,
         docsPath: "/scry/",
