@@ -30,6 +30,7 @@ downloads the game from Mojang, and makes what it needs on your own machine.
   players, as it's sent to the service and on to pages.
 - [docs/layer-format.md](docs/layer-format.md) describes what other mods put on maps, as it's sent
   to the service and on to pages.
+- [docs/releasing.md](docs/releasing.md) describes how Scry and its API are versioned and released.
 - [docs/adr/](docs/adr) has the decisions behind Scry, and why we made them.
 - [TODO.md](TODO.md) has what's next.
 
